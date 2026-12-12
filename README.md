@@ -126,6 +126,18 @@ curl http://localhost:8080/readyz     # 就绪探针（DB 连通 + 迁移完成�
 登录态不会掉。想自己管密钥（KMS / secrets manager）就照 `.env.example` 显式填；
 要「密钥只能外部注入、缺失即启动失败」，再加 `REQUIRE_EXPLICIT_SECRETS=true`。
 
+**默认管理员账号**（可选，自托管推荐）：两个变量必须同时给，启动时幂等创建 / 校正。
+
+```bash
+DEFAULT_ADMIN=admin@example.com DEFAULT_PASSWORD='换成你自己的口令' docker compose up -d
+# 或写进 .env 后再 up -d
+```
+
+- 账号不存在 → 创建并授予超级管理员；已存在 → 补授超管，口令与环境变量不一致时**同步口令**（旧会话立即失效）。
+- 口令至少 8 位；只给其中一个变量会**启动失败**（半截配置不留到运行时）。
+- 被封禁的默认管理员**不会**因重启自动解封（封禁是治理动作，需由其它超管处理）。
+- 登录页已内置**注册**入口：新注册账号一律普通用户，超管只能由 `DEFAULT_ADMIN` / `SUPERADMIN_EMAILS` / 平台治理页授予。
+
 #### 方式二：`docker run`（不用 compose 文件）
 
 ```bash
@@ -160,6 +172,23 @@ docker run -d --name tripatlas \
   --restart unless-stopped \
   ghcr.io/tripatlas/platform:latest
 ```
+
+要直接得到可登录的管理员（省掉「先注册再改库」）：
+
+```bash
+docker run -d --name tripatlas \
+  -p 8080:8080 \
+  -e DEFAULT_ADMIN=admin@example.com \
+  -e DEFAULT_PASSWORD='换成你自己的口令' \
+  -v tripatlas-data:/app/data \
+  -v tripatlas-backups:/app/backups \
+  --restart unless-stopped \
+  ghcr.io/tripatlas/platform:latest
+```
+
+> `DEFAULT_ADMIN` / `DEFAULT_PASSWORD` 是**启动期种子**：每次启动按环境变量校正账号
+> （创建 / 补授超管 / 同步口令）。改口令后重启即生效，该账号的旧会话会立即失效；
+> 想停用这个机制，把两个变量都去掉再重启即可（已创建的账号不会因此被删除）。
 
 > **`docker run` 的三个坑**
 > 1. **必须挂 `/app/data`**：不挂卷 → 容器一删库和密钥一起没；且容器重建后会**重新生成密钥**，

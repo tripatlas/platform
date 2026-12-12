@@ -18,6 +18,7 @@ import { createLogger } from './logger.js';
 import { AdminRepository } from './modules/admin/repository.js';
 import { syncSuperAdminWhitelist } from './modules/admin/service.js';
 import { SessionRepository, UserRepository } from './modules/auth/repository.js';
+import { ensureDefaultAdmin } from './modules/auth/seedAdmin.js';
 import { ExpenseRepository } from './modules/expenses/repository.js';
 import { ItineraryRepository } from './modules/itinerary/repository.js';
 import { InvitationRepository, MemberRepository } from './modules/members/repository.js';
@@ -77,6 +78,28 @@ async function main(): Promise<void> {
     sync: new SyncRepository(db),
     admin: new AdminRepository(db),
   };
+
+  // ── 默认管理员（`DEFAULT_ADMIN` / `DEFAULT_PASSWORD`）────────────────
+  // 环境变量是默认管理员账号的真相源：启动时幂等创建 / 补授超管 / 校正口令。
+  // 未配置则**什么都不做**（不产生任何超管，最小权限）。
+  if (config.defaultAdminEmail && config.defaultAdminPassword) {
+    const seeded = await ensureDefaultAdmin(
+      { db, users: context.users, sessions: context.sessions, logger },
+      { email: config.defaultAdminEmail, password: config.defaultAdminPassword },
+    );
+    // 日志只记事实与状态，**绝不输出邮箱明文与口令**。
+    logger.info('admin.default_seeded', {
+      created: seeded.created,
+      roleGranted: seeded.roleGranted,
+      passwordSynced: seeded.passwordSynced,
+      banned: seeded.banned,
+    });
+    if (seeded.banned) {
+      logger.warn('admin.default_banned', {
+        detail: '默认管理员账号处于封禁状态，不会自动解封；如需使用请由其它超管解封或更换 DEFAULT_ADMIN',
+      });
+    }
+  }
 
   // 超管白名单：启动时幂等校正（超管的授予方式）；为空则**不产生任何超管**。
   try {

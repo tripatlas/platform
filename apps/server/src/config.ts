@@ -87,6 +87,15 @@ export interface Config {
   rateLimitEnabled: boolean;
   /** 超管白名单邮箱（逗号分隔，启动时幂等同步授予）。 */
   superAdminEmails: string[];
+  /**
+   * 默认管理员邮箱（`DEFAULT_ADMIN`，启动时幂等创建/校正为超级管理员）。
+   *
+   * 与 {@link defaultAdminPassword} **必须同时出现**：只给一个视为配置错误，
+   * 启动即失败（半截配置会让「默认管理员」在部署后既不存在也无法登录）。
+   */
+  defaultAdminEmail: string | null;
+  /** 默认管理员口令（`DEFAULT_PASSWORD`，只在启动种子时使用，绝不写日志/审计）。 */
+  defaultAdminPassword: string | null;
   /** 是否启用容器内定时备份。 */
   backupEnabled: boolean;
   /** 审计保留天数（要求 ≥ 365）。 */
@@ -306,6 +315,56 @@ function randomSecret(): string {
   return randomBytes(64).toString('hex');
 }
 
+/** 默认管理员口令的最短长度（与 `/api/auth/register` 的口令校验保持一致）。 */
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
+
+/** 默认管理员邮箱格式（只做「像邮箱」的基础校验，真正的规范化交给数据库与业务层）。 */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * 解析「默认管理员」账号配置。
+ *
+ * 【为什么必须成对出现】`DEFAULT_ADMIN` / `DEFAULT_PASSWORD` 只有同时给出才有意义：
+ * - 只给邮箱 → 没有口令，账号建不出来（或建出来也登不上）；
+ * - 只给口令 → 没有账号主体，口令无处落地。
+ * 两种半截配置都在**启动时**失败，而不是让运维在登录页上反复试错。
+ *
+ * 【为什么口令有下限】注册接口要求 ≥ 8 位；默认管理员是**超管**，
+ * 更不应该允许比普通注册更弱的口令。显式给错就失败，不静默截断/补位。
+ *
+ * @param env 环境变量集合。
+ * @returns 未配置时返回 `{ email: null, password: null }`。
+ * @throws {ConfigError} 半截配置、邮箱格式非法或口令过短。
+ */
+function resolveDefaultAdmin(env: NodeJS.ProcessEnv): { email: string | null; password: string | null } {
+  // 兼容两种命名：`DEFAULT_ADMIN`（简写，docker run 里更好敲）/ `DEFAULT_ADMIN_EMAIL`。
+  const rawEmail = (env.DEFAULT_ADMIN ?? env.DEFAULT_ADMIN_EMAIL ?? '').trim();
+  const rawPassword = env.DEFAULT_PASSWORD ?? env.DEFAULT_ADMIN_PASSWORD ?? '';
+
+  if (rawEmail === '' && rawPassword === '') return { email: null, password: null };
+
+  if (rawEmail === '') {
+    throw new ConfigError(
+      '已设置 DEFAULT_PASSWORD 但缺少 DEFAULT_ADMIN（默认管理员邮箱）：两者必须同时提供。',
+    );
+  }
+  if (rawPassword === '') {
+    throw new ConfigError(
+      '已设置 DEFAULT_ADMIN 但缺少 DEFAULT_PASSWORD（默认管理员口令）：两者必须同时提供。',
+    );
+  }
+  const email = rawEmail.toLowerCase();
+  if (!EMAIL_PATTERN.test(email)) {
+    throw new ConfigError(`DEFAULT_ADMIN 不是合法邮箱：收到 "${rawEmail}"。`);
+  }
+  if (rawPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    throw new ConfigError(
+      `DEFAULT_PASSWORD 长度不足（需 ≥ ${MIN_ADMIN_PASSWORD_LENGTH} 位，收到 ${rawPassword.length} 位）。`,
+    );
+  }
+  return { email, password: rawPassword };
+}
+
 /**
  * 从环境变量装载配置。
  *
@@ -329,6 +388,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const strictSecrets = readBool(env, 'REQUIRE_EXPLICIT_SECRETS', false);
   const jwt = resolveSecret(env, 'JWT_SECRET', dataDir, strictSecrets);
   const appSecret = resolveSecret(env, 'SECRET_KEY', dataDir, strictSecrets);
+  const defaultAdmin = resolveDefaultAdmin(env);
 
   return {
     nodeEnv,
@@ -351,6 +411,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logFormat: readEnum(env, 'LOG_FORMAT', ['json', 'pretty'] as const, 'json'),
     rateLimitEnabled: readBool(env, 'RATE_LIMIT_ENABLED', true),
     superAdminEmails: readList(env, 'SUPERADMIN_EMAILS').concat(readList(env, 'SUPER_ADMIN_EMAILS')),
+    defaultAdminEmail: defaultAdmin.email,
+    defaultAdminPassword: defaultAdmin.password,
     backupEnabled: readBool(env, 'BACKUP_ENABLED', true),
     auditRetentionDays: readInt(env, 'AUDIT_RETENTION_DAYS', 365),
     maxUploadBytes: readInt(env, 'MAX_UPLOAD_BYTES', 5 * 1024 * 1024),

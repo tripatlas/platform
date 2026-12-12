@@ -869,6 +869,17 @@ export async function remoteSignIn(
   return result;
 }
 
+/** 远端注册（远程模式；注册成功即签发会话）。 */
+export async function remoteSignUp(input: {
+  email: string;
+  password: string;
+  display_name: string;
+}): Promise<{ token: string; user: User }> {
+  const result = await authApi.register(input);
+  setAuthToken(result.token);
+  return result;
+}
+
 /**
  * 把出行人数规整为「可用于人均计算」的值。
  *

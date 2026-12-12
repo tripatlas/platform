@@ -17,7 +17,14 @@ import {
   type ReactNode,
 } from 'react';
 import { getDataMode, initDataLayer, type DataMode } from '../data/repository';
-import { loadSession, persistSession, signIn as doSignIn, signOut as doSignOut } from '../data/session';
+import {
+  loadSession,
+  persistSession,
+  signIn as doSignIn,
+  signOut as doSignOut,
+  signUp as doSignUp,
+  type SignUpInput,
+} from '../data/session';
 import { applySession, setAuthToken } from '../api/client';
 import type { Session } from '../data/types';
 
@@ -35,6 +42,8 @@ export interface SessionContextValue {
   isSuperAdmin: boolean;
   /** 登录。 */
   signIn: (email: string, password: string) => Promise<void>;
+  /** 注册（成功后自动登录）。 */
+  signUp: (input: SignUpInput) => Promise<void>;
   /** 登出。 */
   signOut: () => Promise<void>;
   /** 重新初始化数据层（后端恢复后可用）。 */
@@ -89,6 +98,13 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
     setSession(next);
   }, []);
 
+  /** 注册（成功后自动登录）。 */
+  const signUp = useCallback(async (input: SignUpInput): Promise<void> => {
+    const next = await doSignUp(input);
+    applySession(next);
+    setSession(next);
+  }, []);
+
   /** 登出。 */
   const signOut = useCallback(async (): Promise<void> => {
     await doSignOut();
@@ -104,10 +120,11 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
       error,
       isSuperAdmin: session?.user.platform_role === 'super_admin',
       signIn,
+      signUp,
       signOut,
       refresh: bootstrap,
     }),
-    [session, loading, mode, error, signIn, signOut, bootstrap],
+    [session, loading, mode, error, signIn, signUp, signOut, bootstrap],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

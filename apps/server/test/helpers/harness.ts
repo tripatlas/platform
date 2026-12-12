@@ -71,6 +71,8 @@ export function testConfig(dataDir: string, webDistDir = join(dataDir, 'no-web-d
     logFormat: 'json',
     rateLimitEnabled: true,
     superAdminEmails: [],
+    defaultAdminEmail: null,
+    defaultAdminPassword: null,
     backupEnabled: false,
     auditRetentionDays: 365,
     maxUploadBytes: 5 * 1024 * 1024,

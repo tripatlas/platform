@@ -147,6 +147,11 @@ export class SessionRepository {
     await this.db.exec('DELETE FROM sessions WHERE token_hash = ?', [tokenHash]);
   }
 
+  /** 删除某用户的全部会话（口令变更 / 封禁后强制下线）。 */
+  async deleteByUser(userId: string): Promise<void> {
+    await this.db.exec('DELETE FROM sessions WHERE user_id = ?', [userId]);
+  }
+
   /** 清理过期会话。 */
   async deleteExpired(at: string = nowIso()): Promise<number> {
     return this.db.exec('DELETE FROM sessions WHERE expires_at < ?', [at]);
