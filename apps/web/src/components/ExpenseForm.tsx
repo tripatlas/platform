@@ -75,8 +75,9 @@ export function ExpenseForm({
 }: ExpenseFormProps): JSX.Element {
   const [occurredOn, setOccurredOn] = useState(initial?.occurred_on ?? todayIso());
   const [category, setCategory] = useState<ExpenseCategory>(initial?.category ?? '餐饮');
+  // 默认「未指定」：路上随手记一笔时不该被迫先选渠道
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    initial?.payment_method ?? '微信',
+    initial?.payment_method ?? '未指定',
   );
   const [payerId, setPayerId] = useState<string>(
     initial?.payer_id ?? defaultPayerId ?? members[0]?.id ?? '',

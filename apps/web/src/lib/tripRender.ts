@@ -14,7 +14,7 @@
 
 import { renderTripHtml, type RenderOptions } from '@tripatlas/shared/renderer';
 import type { TripData } from '@tripatlas/shared/types';
-import { hostLayoutCss, scopeCss } from './cssScope';
+import { scopeCss } from './cssScope';
 
 /** 宿主的 CSS 作用域选择器。 */
 export const TRIP_SCOPE = '.trip-render-host';
@@ -72,7 +72,7 @@ export function buildTripArtifacts(
   // 渲染器 CSS 改为注入 <head> 并加作用域，避免污染 App 外壳。
   fragment = removeStyleBlock(fragment, 'trip-css');
 
-  const scopedCss = `${scopeCss(rendererCss, TRIP_SCOPE)}\n${hostLayoutCss(TRIP_SCOPE)}`;
+  const scopedCss = scopeCss(rendererCss, TRIP_SCOPE);
 
   return { fragment, scopedCss, tokensCss };
 }

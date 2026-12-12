@@ -21,7 +21,9 @@ export function token(name: keyof typeof BASE_TOKENS): string {
 }
 
 /** 圆角（px 数值）。 */
-export function tokenRadius(name: '--radius' | '--radius-sm' = '--radius'): number {
+export function tokenRadius(
+  name: '--radius' | '--radius-sm' | '--radius-lg' | '--radius-xl' = '--radius',
+): number {
   return Number.parseInt(BASE_TOKENS[name], 10) || 0;
 }
 
@@ -49,42 +51,99 @@ export const appTheme: Theme = createTheme({
   shape: { borderRadius: tokenRadius('--radius') },
   typography: {
     fontFamily: FONT_FAMILY,
-    fontSize: 13,
-    h1: { fontSize: '1.5rem', fontWeight: 700 },
-    h2: { fontSize: '1.15rem', fontWeight: 700 },
+    fontSize: 14,
+    h1: { fontSize: '1.625rem', fontWeight: 750, letterSpacing: '-0.02em' },
+    h2: { fontSize: '1.15rem', fontWeight: 720 },
     h3: { fontSize: '1rem', fontWeight: 700 },
-    button: { textTransform: 'none', fontWeight: 600 },
+    body1: { fontSize: '0.875rem' },
+    body2: { fontSize: '0.8125rem' },
+    button: { textTransform: 'none', fontWeight: 600, letterSpacing: 0 },
   },
   components: {
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { root: { borderRadius: tokenRadius('--radius-sm') } },
+      styleOverrides: {
+        root: {
+          borderRadius: tokenRadius('--radius-sm'),
+          paddingInline: 14,
+          minHeight: 36,
+          fontWeight: 600,
+        },
+        sizeSmall: { minHeight: 32, paddingInline: 11, fontSize: 13 },
+        containedPrimary: {
+          boxShadow: 'none',
+          '&:hover': { boxShadow: '0 4px 12px rgba(15,118,110,.24)' },
+        },
+        outlined: { borderColor: token('--line-strong') },
+      },
     },
     MuiPaper: {
       styleOverrides: { root: { backgroundImage: 'none' } },
     },
     MuiCard: {
-      styleOverrides: { root: { border: `1px solid ${token('--line')}` } },
+      styleOverrides: {
+        root: {
+          border: `1px solid ${token('--line')}`,
+          borderRadius: tokenRadius('--radius-lg'),
+          boxShadow: token('--shadow-sm'),
+        },
+      },
     },
     MuiChip: {
-      styleOverrides: { root: { borderRadius: 999 } },
+      styleOverrides: {
+        root: { borderRadius: 999, fontWeight: 600 },
+        sizeSmall: { height: 22, fontSize: 11.5 },
+        outlined: { borderColor: token('--line-strong') },
+      },
     },
     MuiTextField: {
       defaultProps: { size: 'small' },
     },
     MuiOutlinedInput: {
       styleOverrides: {
-        root: { borderRadius: tokenRadius('--radius-sm'), backgroundColor: token('--card') },
+        root: {
+          borderRadius: tokenRadius('--radius-sm'),
+          backgroundColor: token('--card'),
+          '& fieldset': { borderColor: token('--line-strong') },
+        },
       },
     },
     MuiTableCell: {
       styleOverrides: {
-        root: { borderColor: token('--line') },
-        head: { backgroundColor: token('--bg'), fontWeight: 700 },
+        root: { borderColor: token('--line'), fontSize: 13 },
+        head: {
+          backgroundColor: token('--bg'),
+          fontWeight: 700,
+          color: token('--sub'),
+          fontSize: 11.5,
+          letterSpacing: '0.02em',
+        },
       },
     },
     MuiTabs: {
-      styleOverrides: { indicator: { height: 2 } },
+      styleOverrides: {
+        root: { minHeight: 42 },
+        indicator: { height: 2.5, borderRadius: 2 },
+      },
+    },
+    MuiTab: {
+      styleOverrides: {
+        root: {
+          textTransform: 'none',
+          fontWeight: 600,
+          fontSize: 13.5,
+          minHeight: 42,
+          paddingInline: 12,
+        },
+      },
+    },
+    MuiTooltip: {
+      styleOverrides: {
+        tooltip: { fontSize: 12, borderRadius: 8, padding: '6px 9px' },
+      },
+    },
+    MuiSnackbar: {
+      defaultProps: { anchorOrigin: { vertical: 'bottom', horizontal: 'center' } },
     },
   },
 });

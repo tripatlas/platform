@@ -128,7 +128,21 @@ export const DEFAULT_COUNT_BASIS: Readonly<Record<BudgetCategory, CountBasis>> =
 export const EXPENSE_CATEGORIES = ['住宿', '交通', '门票', '餐饮', '购物', '娱乐', '其他'] as const;
 
 /** 支付方式（账单 Expense）。 */
-export const PAYMENT_METHODS = ['现金', '微信', '支付宝', '银行卡', '信用卡', '平台代付'] as const;
+/**
+ * 支付方式（账单 Expense）。
+ *
+ * `未指定` 是**合法取值**：路上随手记一笔时，用户往往不记得（或不想选）支付方式，
+ * 强迫先选一个渠道等于把「记一笔」变成一道表单题。记账页默认就是 `未指定`。
+ */
+export const PAYMENT_METHODS = [
+  '未指定',
+  '现金',
+  '微信',
+  '支付宝',
+  '银行卡',
+  '信用卡',
+  '平台代付',
+] as const;
 
 /** 分摊方式（账单 Expense）。 */
 export const SPLIT_MODES = ['equal', 'by_amount', 'by_ratio', 'exclude_all'] as const;

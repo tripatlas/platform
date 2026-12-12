@@ -23,6 +23,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import { summarizeBudget } from '@tripatlas/shared/budget';
 import { avgOf } from '@tripatlas/shared/money';
+import { SPLIT_MODE_LABELS } from '@tripatlas/shared/constants';
 import { ExpenseForm } from '../components/ExpenseForm';
 import { SettlementPanel } from '../components/SettlementPanel';
 import { EmptyState } from '../components/EmptyState';
@@ -57,7 +58,8 @@ export interface ExpenseTabProps {
 
 /** 记账 Tab。 */
 export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.Element {
-  const [view, setView] = useState<'personal' | 'team'>('personal');
+  // 团队优先：有团队视图权限时默认就落在「团队账单」
+  const [view, setView] = useState<'personal' | 'team'>('team');
   const [phaseFilter, setPhaseFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -189,6 +191,17 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
       }}
     >
       <div>
+        {/* 团队优先：先看结算（每人净额 / 最少转账），再看逐笔账单 */}
+        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>结算清单</div>
+          <SettlementPanel
+            settlement={settlement}
+            members={teamMembers}
+            selfOnly={!permissions.can('C10')}
+            currentMemberId={permissions.myMemberId}
+          />
+        </Paper>
+
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <Tabs value={effectiveView} onChange={(_e, next) => setView(next)} sx={{ minHeight: 34 }}>
             <Tab label="个人账单" value="personal" />
@@ -271,7 +284,8 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
                       {money(expense.amount)}
                     </td>
                     <td style={{ padding: 6 }}>
-                      {expense.participants.length} 人 · {expense.split_mode}
+                      {expense.participants.length} 人 ·{' '}
+                      {SPLIT_MODE_LABELS[expense.split_mode] ?? expense.split_mode}
                     </td>
                     <td style={{ padding: 6, textAlign: 'right' }}>
                       <div
@@ -309,15 +323,6 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
           </Paper>
         )}
 
-        <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
-          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>结算清单</div>
-          <SettlementPanel
-            settlement={settlement}
-            members={teamMembers}
-            selfOnly={!permissions.can('C10')}
-            currentMemberId={permissions.myMemberId}
-          />
-        </Paper>
       </div>
 
       <div style={{ display: 'grid', gap: 12 }}>

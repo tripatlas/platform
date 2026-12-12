@@ -37,6 +37,7 @@ export const BASE_TOKENS = {
   /* 背景 */
   '--bg': '#f1f5f9',
   '--card': '#ffffff',
+  '--surface-2': '#f8fafc',
   /* 文字 */
   '--ink': '#1f2933',
   '--sub': '#64748b',
@@ -45,13 +46,20 @@ export const BASE_TOKENS = {
   '--warn-ink': '#9a3412',
   /* 描边 */
   '--line': '#e2e8f0',
+  '--line-strong': '#cfd8e3',
   '--accent-line': '#99c2bd',
   '--soft-line': '#cfe9e5',
   /* 形状与尺寸 */
   '--radius': '11px',
   '--radius-sm': '7px',
+  '--radius-lg': '16px',
+  '--radius-xl': '20px',
   '--side-width': '500px',
   '--side-width-collapsed': '46px',
+  /* 阴影（三档：卡片静止 / 悬浮 / 浮层） */
+  '--shadow-sm': '0 1px 2px rgba(15,23,42,.05),0 1px 3px rgba(15,23,42,.06)',
+  '--shadow-md': '0 4px 10px rgba(15,23,42,.07),0 2px 4px rgba(15,23,42,.05)',
+  '--shadow-lg': '0 16px 40px rgba(15,23,42,.14),0 4px 12px rgba(15,23,42,.08)',
 } as const;
 
 /** 令牌名联合类型。 */

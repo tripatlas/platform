@@ -18,7 +18,8 @@ import { parseImport, type ParseResult } from '@tripatlas/shared/parser';
 import type { AutoFixActionId } from '@tripatlas/shared/parser';
 import { ImportPrecheckPanel, issueKey } from '../components/ImportPrecheckPanel';
 import { SandboxPreview } from '../components/SandboxPreview';
-import { saveItineraryVersion } from '../data/repository';
+import { getPlan, saveItineraryVersion } from '../data/repository';
+import { mergeImportedTrip } from '../lib/importMerge';
 import { usePermissions } from '../hooks/usePermissions';
 
 /** 输入方式。 */
@@ -78,15 +79,25 @@ export function ImportPage(): JSX.Element {
     try {
       // 带上用户选中的动作重新解析一次（默认不自动应用修复，保证往返无损）。
       const final = parseImport(text, { applyFixes: selectedActions });
-      const trip = final.payload?.trip;
-      if (!trip) throw new Error('解析结果不含行程数据，无法导入');
+      const parsedTrip = final.payload?.trip;
+      if (!parsedTrip) throw new Error('解析结果不含行程数据，无法导入');
+
+      /*
+       * 【导入不覆盖计划基础资料】
+       * 名称 / 出发地 / 目的地 / 人数 / 日期以计划为准，文件里只取「行程内容」。
+       */
+      const plan = await getPlan(planId);
+      if (!plan) throw new Error('计划不存在');
+      const merged = mergeImportedTrip(plan, parsedTrip);
+      const trip = merged.trip;
+
       await saveItineraryVersion({
         planId,
         trip,
         ...(final.payload?.phases ? { phases: final.payload.phases } : {}),
         source: 'import',
         importLevel: final.level === 'L3' ? 'L2' : final.level,
-        note: `导入判定 ${final.level}；${selectedActions.length > 0 ? `应用 ${selectedActions.length} 项修复` : '未应用修复'}。`,
+        note: `导入判定 ${final.level}；${selectedActions.length > 0 ? `应用 ${selectedActions.length} 项修复` : '未应用修复'}；已保留计划基础资料。`,
       });
       navigate(`/plans/${planId}/itinerary`);
     } catch (cause) {

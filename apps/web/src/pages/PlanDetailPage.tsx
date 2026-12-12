@@ -3,6 +3,18 @@
  * ---------------------------------------------------------------
  * 页级 Tab：行程 / 记账 / 团队。
  * 行程 Tab 的内容**完全由同源渲染器产出**（见 `ItineraryTab`）。
+ *
+ * 【导航层级（三层，三种形态，永不同形相撞）】
+ * L0 全局导航 → 顶栏（桌面）/ 底部 Tab Bar（移动）
+ * L1 计划分区 → 本页**下划线页签**（行程 / 记账 / 团队）
+ * L2 行程视图 → 渲染器自带的**分段控件**（行程 / 费用 / 总览与提醒）
+ * L3 筛选 → 渲染器自带的**胶囊 chip**（日期 / 方式）
+ *
+ * 【为什么版本切换与导入/导出在页头】
+ * 它们原本占一行「工具条」，而那一行里的 D1..D9 与渲染器自己的日期 chip
+ * 是同一状态的两套 UI —— 用户看到两个日期选择器，且只能点得动其中一个。
+ * 现在工具条整行删除，行程外壳状态（`useTripShell`）提升到页头，
+ * 由页头承载版本切换与导入/导出。
  */
 
 import { useMemo, useState } from 'react';
@@ -16,16 +28,20 @@ import Tabs from '@mui/material/Tabs';
 import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { useAsyncData } from '../hooks/useAsyncData';
 import { usePermissions } from '../hooks/usePermissions';
-import { deletePlan, getActiveItinerary, getPlan } from '../data/repository';
+import { useTripShell } from '../hooks/useTripShell';
+import { deletePlan, getPlan } from '../data/repository';
 import { downloadText } from '../lib/clipboard';
 import { getMapAdapter } from '../lib/mapAdapter';
+import { Icon } from '../components/Icon';
+import { VersionSwitcher } from '../components/VersionSwitcher';
 import { ItineraryTab } from './ItineraryTab';
+import { LiveTripPage } from './LiveTripPage';
 import { ExpenseTab } from './ExpenseTab';
 import { TeamTab } from './TeamTab';
 import type { Plan } from '../data/types';
 
 /** 页级 Tab 标识。 */
-type DetailTab = 'itinerary' | 'expenses' | 'team';
+type DetailTab = 'live' | 'itinerary' | 'expenses' | 'team';
 
 /** 计划详情页。 */
 export function PlanDetailPage(): JSX.Element {
@@ -38,28 +54,32 @@ export function PlanDetailPage(): JSX.Element {
     () => (planId ? getPlan(planId) : Promise.resolve(undefined)),
     [planId],
   );
-  const { data: activeVersion } = useAsyncData(
-    () => (planId ? getActiveItinerary(planId) : Promise.resolve(undefined)),
-    [planId],
-  );
+  const shell = useTripShell(planId ?? null, versionId ?? null);
   const permissions = usePermissions(planId ?? null, plan?.owner_user_id);
+  const version = shell.state.version;
 
   const tab: DetailTab = useMemo(() => {
     if (location.pathname.endsWith('/expenses')) return 'expenses';
     if (location.pathname.endsWith('/team')) return 'team';
-    return 'itinerary';
+    if (location.pathname.endsWith('/itinerary')) return 'itinerary';
+    return 'live';
   }, [location.pathname]);
 
   if (!planId) return <div>缺少计划 id</div>;
 
   if (loading && !plan) {
-    return <div className="ta-muted ta-small" style={{ padding: 20 }}>加载中…</div>;
+    return (
+      <div className="ta-page" style={{ padding: 24 }}>
+        <div className="ta-skeleton" style={{ height: 26, width: 220, marginBottom: 12 }} />
+        <div className="ta-skeleton" style={{ height: 14, width: 320 }} />
+      </div>
+    );
   }
 
   if (!plan) {
     return (
-      <div style={{ padding: 20 }}>
-        <p>计划不存在或已被删除。</p>
+      <div className="ta-page" style={{ padding: 24 }}>
+        <p style={{ marginBottom: 12 }}>计划不存在或已被删除。</p>
         <Button component={Link} to="/plans" variant="contained">
           回到我的计划
         </Button>
@@ -69,7 +89,7 @@ export function PlanDetailPage(): JSX.Element {
 
   /** 导出当前行程为单文件 HTML（与共享包同一份实现）。 */
   const handleExport = (): void => {
-    const data = activeVersion?.data;
+    const data = version?.data;
     if (!data) return;
     const html = renderTripHtml(data);
     downloadText(`${data.title || '行程'}.html`, html, 'text/html;charset=utf-8');
@@ -86,18 +106,46 @@ export function PlanDetailPage(): JSX.Element {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div
-        style={{
-          padding: '10px 18px',
-          background: 'var(--card)',
-          borderBottom: '1px solid var(--line)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <b style={{ fontSize: 16 }}>{plan.title}</b>
+      <div className="ta-detailhead">
+        <div className="ta-detailhead__row">
+          <div style={{ minWidth: 0 }}>
+            <div className="ta-detailhead__title">{plan.title}</div>
+            <div className="ta-detailhead__meta">
+              {plan.origin} 出发
+              {version ? ` · ${version.data.meta.days} 天 ${version.data.meta.nights} 晚` : ''}
+              {plan.date_from ? ` · ${plan.date_from}—${plan.date_to ?? ''}` : ' · 出发日期待定'}
+              {' · 底图：'}
+              {getMapAdapter().displayName}
+            </div>
+          </div>
           <div style={{ flex: 1 }} />
-          {permissions.can('C04') && activeVersion ? (
-            <Button size="small" variant="outlined" onClick={handleExport} data-testid="export-button">
+          {tab === 'itinerary' && shell.state.versions.length > 0 ? (
+            <VersionSwitcher
+              versions={shell.state.versions}
+              currentVersionId={shell.state.versionId}
+              onChange={shell.selectVersion}
+            />
+          ) : null}
+          {tab === 'itinerary' && permissions.can('C03') ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<Icon name="upload" size={16} />}
+              component={Link}
+              to={`/plans/${planId}/import`}
+              data-testid="import-button"
+            >
+              导入
+            </Button>
+          ) : null}
+          {permissions.can('C04') && version ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<Icon name="upload" size={16} />}
+              onClick={handleExport}
+              data-testid="export-button"
+            >
               导出
             </Button>
           ) : null}
@@ -107,7 +155,7 @@ export function PlanDetailPage(): JSX.Element {
             onClick={(event) => setMenuAnchor(event.currentTarget)}
             data-testid="detail-more"
           >
-            ⋯
+            <Icon name="more" size={18} />
           </IconButton>
           <Menu
             anchorEl={menuAnchor}
@@ -131,20 +179,14 @@ export function PlanDetailPage(): JSX.Element {
           </Menu>
         </div>
 
-        <div className="ta-muted ta-small" style={{ marginTop: 2 }}>
-          {plan.origin} 出发
-          {activeVersion ? ` · ${activeVersion.data.meta.days} 天 ${activeVersion.data.meta.nights} 晚` : ''}
-          {plan.date_from ? ` · ${plan.date_from}—${plan.date_to ?? ''}` : ' · 出发日期待定'}
-          {' · 底图：'}
-          {getMapAdapter().displayName}
-        </div>
-
         <Tabs
           value={tab}
           onChange={(_event, next: DetailTab) => navigate(tabPath(next))}
-          sx={{ minHeight: 34, mt: 0.5 }}
           data-testid="detail-tabs"
         >
+          {/* 「今日」是执行视角（当前走到哪一步 + 快捷记账），默认落点；
+              「行程」是浏览视角（整份行程 + 筛选）—— 与 App 端一致 */}
+          <Tab label="今日" value="live" />
           <Tab label="行程" value="itinerary" />
           <Tab label="记账" value="expenses" />
           <Tab label="团队" value="team" />
@@ -152,13 +194,19 @@ export function PlanDetailPage(): JSX.Element {
       </div>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {tab === 'live' ? (
+          version ? (
+            <LiveTripPage planId={planId} trip={version.data} />
+          ) : (
+            <div className="ta-page" style={{ padding: 20 }}>
+              <div className="ta-notice ta-notice--info">
+                这个计划还没有行程。导入 AI 生成的 HTML 后，这里会按时间推进当前节点。
+              </div>
+            </div>
+          )
+        ) : null}
         {tab === 'itinerary' ? (
-          <ItineraryTab
-            planId={planId}
-            plan={plan}
-            versionId={versionId ?? null}
-            permissions={permissions}
-          />
+          <ItineraryTab planId={planId} plan={plan} permissions={permissions} shell={shell} />
         ) : null}
         {tab === 'expenses' ? (
           <ExpenseTab planId={planId} plan={plan} permissions={permissions} />

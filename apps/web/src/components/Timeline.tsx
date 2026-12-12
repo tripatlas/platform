@@ -45,7 +45,7 @@ export function Timeline({
         alignItems: 'center',
         gap: 10,
         flexWrap: 'wrap',
-        padding: '8px 0',
+        padding: '9px 0',
       }}
       data-testid="timeline"
     >
@@ -154,14 +154,17 @@ export function Timeline({
 /** chip 样式。 */
 function chipStyle(active: boolean): React.CSSProperties {
   return {
-    border: '1px solid var(--line)',
+    border: `1px solid ${active ? 'var(--accent)' : 'var(--line-strong)'}`,
     background: active ? 'var(--accent)' : 'var(--card)',
-    color: active ? 'var(--card)' : 'var(--body-ink)',
+    color: active ? '#fff' : 'var(--body-ink)',
     borderRadius: 999,
-    padding: '3px 10px',
-    fontSize: 12,
+    padding: '4px 11px',
+    fontSize: 12.5,
+    fontWeight: active ? 600 : 500,
+    lineHeight: 1.45,
     cursor: 'pointer',
     fontFamily: 'inherit',
+    transition: 'background .16s ease, border-color .16s ease, color .16s ease',
   };
 }
 

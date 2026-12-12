@@ -21,7 +21,20 @@ export type MemberStatus = 'active' | 'exited';
 export type ExpenseCategory = '住宿' | '交通' | '门票' | '餐饮' | '购物' | '娱乐' | '其他';
 
 /** 支付方式（账单 Expense）。 */
-export type PaymentMethod = '现金' | '微信' | '支付宝' | '银行卡' | '信用卡' | '平台代付';
+/**
+ * 支付方式。
+ *
+ * `未指定` 表示「记这笔账时没填支付方式」—— 与「现金」是两件事：
+ * 前者是**未知**，后者是**已知用现金**。统计时不要把它们合并。
+ */
+export type PaymentMethod =
+  | '未指定'
+  | '现金'
+  | '微信'
+  | '支付宝'
+  | '银行卡'
+  | '信用卡'
+  | '平台代付';
 
 /** 分摊方式（账单 Expense）。 */
 export type SplitMode = 'equal' | 'by_amount' | 'by_ratio' | 'exclude_all';

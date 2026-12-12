@@ -5,8 +5,10 @@
  * |---|---|---|
  * | `/login` | 登录 | 公开 |
  * | `/plans` | 计划列表 | 登录 |
- * | `/plans/new` | 计划创建向导 | 登录 |
- * | `/plans/:planId` | 重定向到 `/plans/:planId/itinerary` | 成员 |
+ * | `/plans/new` | 新建计划（只填名称） | 登录 |
+ * | `/plans/:planId/profile` | 补充计划资料 | 成员 |
+ * | `/plans/:planId` | 重定向到 `/plans/:planId/live` | 成员 |
+ * | `/plans/:planId/live` | 行程执行（今日） | 成员 |
  * | `/plans/:planId/itinerary` | 行程 Tab | C01（写需 C03） |
  * | `/plans/:planId/expenses` | 记账 Tab | C05；团队视图需 C08/C10 |
  * | `/plans/:planId/team` | 团队与权限 | 成员管理需 C12；分享需 C13 |
@@ -38,6 +40,7 @@ import { useSession } from './hooks/useSession';
 import { LoginPage } from './pages/LoginPage';
 import { PlanListPage } from './pages/PlanListPage';
 import { PlanFormPage } from './pages/PlanFormPage';
+import { PlanProfilePage } from './pages/PlanProfilePage';
 import { PlanDetailPage } from './pages/PlanDetailPage';
 import { ImportPage } from './pages/ImportPage';
 import { TemplatePage } from './pages/TemplatePage';
@@ -116,6 +119,7 @@ export const router = createBrowserRouter([
       { path: '/', element: <Navigate to="/plans" replace /> },
       { path: '/plans', element: <PlanListPage /> },
       { path: '/plans/new', element: <PlanFormPage /> },
+      { path: '/plans/:planId/profile', element: <PlanProfilePage /> },
       { path: '/plans/:planId/import', element: <ImportPage /> },
       { path: '/templates', element: <TemplatePage /> },
       {
@@ -135,7 +139,8 @@ export const router = createBrowserRouter([
       </RequireAuth>
     ),
     children: [
-      { path: '/plans/:planId', element: <Navigate to="itinerary" replace /> },
+      { path: '/plans/:planId', element: <Navigate to="live" replace /> },
+      { path: '/plans/:planId/live', element: <PlanDetailPage /> },
       { path: '/plans/:planId/itinerary', element: <PlanDetailPage /> },
       { path: '/plans/:planId/expenses', element: <PlanDetailPage /> },
       { path: '/plans/:planId/team', element: <PlanDetailPage /> },

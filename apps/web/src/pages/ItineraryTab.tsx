@@ -4,20 +4,16 @@
  * 【红线 · 同源渲染】行程内容**完全**由 `@tripatlas/shared/renderer`
  * 产出并挂载（`TripSurface`），本文件**不重画任何行程内容**。
  *
- * 页面自有的部分只有三样：
- * 1. 时间轴（按天 / 按阶段）—— 驱动渲染器自己的筛选 chip；
- * 2. 版本切换器；
- * 3. 顶部的导入 / 导出入口。
+ * 【本文件只剩一件事】**给渲染器一个定高容器**。
+ * 版本切换、导入、导出都在页头（`PlanDetailPage`）；
+ * 日期 / 方式筛选、Tab 切换都由渲染器自带的控件负责 ——
+ * 宿主不再画第二套，否则同一个筛选会出现两个控件、两份状态。
  */
 
-import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Button from '@mui/material/Button';
-import { Timeline } from '../components/Timeline';
 import { TripSurface } from '../components/TripSurface';
-import { VersionSwitcher } from '../components/VersionSwitcher';
-import { useTripShell } from '../hooks/useTripShell';
-import { daysBetween, todayIso } from '../lib/date';
+import { useTripShell, type TripShell } from '../hooks/useTripShell';
 import type { Permissions } from '../hooks/usePermissions';
 import type { Plan } from '../data/types';
 
@@ -27,42 +23,42 @@ export interface ItineraryTabProps {
   planId: string;
   /** 计划。 */
   plan: Plan;
-  /** 路由指定的版本 id。 */
-  versionId: string | null;
   /** 权限。 */
   permissions: Permissions;
+  /**
+   * 行程外壳状态。
+   * 由页头（`PlanDetailPage`）持有，保证版本/筛选只有一份状态；
+   * 不传时组件自建一份（便于单测直接挂载本组件）。
+   */
+  shell?: TripShell;
+  /** 路由指定的版本 id（仅在自建 shell 时生效）。 */
+  versionId?: string | null;
 }
 
 /** 行程 Tab。 */
 export function ItineraryTab({
   planId,
-  plan,
-  versionId,
   permissions,
+  shell: injected,
+  versionId = null,
 }: ItineraryTabProps): JSX.Element {
-  const shell = useTripShell(planId, versionId);
-  const [timelineMode, setTimelineMode] = useState<'day' | 'phase'>('day');
+  // Hook 必须无条件调用：注入 shell 时用 null planId 让自建的那份保持惰性。
+  const fallback = useTripShell(injected ? null : planId, versionId);
+  const shell = injected ?? fallback;
   const version = shell.state.version;
 
-  /** 「今天」对应的行程日（行程区间内才标）。 */
-  const todayDayNo = useMemo(() => {
-    const start = version?.data.meta.date_from;
-    if (!start) return null;
-    const today = todayIso();
-    if (today < start) return null;
-    const offset = daysBetween(start, today);
-    if (offset === null || offset < 1) return null;
-    const total = version?.data.meta.days || version?.data.days.length || 0;
-    return offset <= total ? offset : null;
-  }, [version]);
-
   if (shell.state.loading && !version) {
-    return <div className="ta-muted ta-small" style={{ padding: 18 }}>加载行程中…</div>;
+    return (
+      <div style={{ padding: 20 }}>
+        <div className="ta-skeleton" style={{ height: 30, width: '50%', marginBottom: 12 }} />
+        <div className="ta-skeleton" style={{ height: 120 }} />
+      </div>
+    );
   }
 
   if (!version) {
     return (
-      <div style={{ padding: 18, maxWidth: 720 }}>
+      <div className="ta-page" style={{ padding: 20, maxWidth: 720 }}>
         <div className="ta-notice ta-notice--info" style={{ marginBottom: 14 }}>
           这个计划还没有行程。可以导入 AI 生成的 HTML，或到「模板生成」页拿一份提示词与空白模板。
         </div>
@@ -85,58 +81,15 @@ export function ItineraryTab({
     );
   }
 
-  const days = version.data.days;
-  const phases = version.phases;
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div
-        style={{
-          padding: '6px 18px',
-          background: 'var(--card)',
-          borderBottom: '1px solid var(--line)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <Timeline
-          days={days}
-          phases={phases}
-          mode={timelineMode}
-          onModeChange={setTimelineMode}
-          selectedDay={shell.state.dayFilter}
-          onSelectDay={shell.setDayFilter}
-          todayDayNo={todayDayNo}
-        />
-        <div style={{ flex: 1 }} />
-        <VersionSwitcher
-          versions={shell.state.versions}
-          currentVersionId={shell.state.versionId}
-          onChange={shell.selectVersion}
-        />
-        {permissions.can('C03') ? (
-          <Button
-            size="small"
-            variant="outlined"
-            component={Link}
-            to={`/plans/${planId}/import`}
-            data-testid="import-button"
-          >
-            导入
-          </Button>
-        ) : null}
-      </div>
-
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <TripSurface
-          data={version.data}
-          hostRef={shell.hostRef}
-          focusKeys={shell.state.focusKeys}
-          height="100%"
-        />
-      </div>
+    <div style={{ flex: 1, minHeight: 0 }}>
+      <TripSurface
+        data={version.data}
+        hostRef={shell.hostRef}
+        focusKeys={shell.state.focusKeys}
+        height="100%"
+        layout="embedded"
+      />
     </div>
   );
 }

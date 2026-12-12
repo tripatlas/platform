@@ -40,6 +40,35 @@ export interface ExportOptions {
   generatedAt?: string;
   /** 文档标题（缺省用 `data.title`）。 */
   title?: string;
+  /**
+   * 精简模式（**给 AI 读的模板**）。
+   *
+   * - 数据区 JSON 去掉缩进（信息一字不少，体积约降 40%）；
+   * - 地图序列化数据清空（AI 用不到坐标数组）；
+   * - 省略契约附录（令牌表 / 字段表，人类阅读用）。
+   *
+   * **不影响指纹**：数据区、地图块、附录都不参与骨架哈希，
+   * 因此精简模板导入后仍是 L0 通道，且数据完整。
+   */
+  compact?: boolean;
+}
+
+/** 把数据区 JSON 压成单行、清空地图数据块（不改变任何信息量）。 */
+function compactFragment(fragment: string): string {
+  const dataCompacted = fragment.replace(
+    /(<script type="application\/json" id="trip-data">)([\s\S]*?)(<\/script>)/,
+    (_m, open: string, body: string, close: string) => {
+      try {
+        return `${open}${JSON.stringify(JSON.parse(body))}${close}`;
+      } catch {
+        return `${open}${body}${close}`;
+      }
+    },
+  );
+  return dataCompacted.replace(
+    /(<script type="application\/json" id="trip-map-data">)[\s\S]*?(<\/script>)/,
+    '$1{}$2',
+  );
 }
 
 /** 契约注释（机器可读，供导入器与人类校对）。 */
@@ -138,10 +167,11 @@ export function buildContractAnnotations(data: TripData): string {
  * @param options 导出选项
  */
 export function exportContractPackage(data: TripData, options: ExportOptions = {}): string {
-  const fragment = renderTripFragment(data, {
+  const rendered = renderTripFragment(data, {
     ...(options.styleTokens ? { styleTokens: options.styleTokens } : {}),
     ...(options.tabs ? { tabs: options.tabs } : {}),
   });
+  const fragment = options.compact ? compactFragment(rendered) : rendered;
   const fingerprint = computeSkeletonFingerprint(fragment);
   const phases = derivePhasesForTrip(data);
   const meta = createTemplateMeta({
@@ -156,7 +186,7 @@ export function exportContractPackage(data: TripData, options: ExportOptions = {
   });
 
   const annotations =
-    options.includeAnnotations === false
+    options.includeAnnotations === false || options.compact
       ? ''
       : [buildContractComment(fingerprint, options.generatedAt), buildTokenTable(options.styleTokens), buildContractAnnotations(data)].join(
           '\n',

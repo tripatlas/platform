@@ -7,7 +7,6 @@
 
 import type { ReactNode } from 'react';
 import Button from '@mui/material/Button';
-import Paper from '@mui/material/Paper';
 
 /** 空状态属性。 */
 export interface EmptyStateProps {
@@ -41,34 +40,61 @@ export function EmptyState({
   compact = false,
 }: EmptyStateProps): JSX.Element {
   return (
-    <Paper
-      variant="outlined"
+    <div
       data-testid="empty-state"
-      sx={{
-        padding: compact ? 3 : 5,
+      style={{
+        padding: compact ? '28px 20px' : '56px 24px',
         textAlign: 'center',
         background: 'var(--card)',
-        borderColor: 'var(--line)',
+        border: '1px dashed var(--line-strong)',
+        borderRadius: 'var(--radius-lg)',
       }}
     >
-      {icon ? <div style={{ fontSize: compact ? 24 : 34, marginBottom: 8 }}>{icon}</div> : null}
+      {icon ? (
+        <div
+          aria-hidden="true"
+          style={{
+            width: compact ? 48 : 64,
+            height: compact ? 48 : 64,
+            margin: '0 auto 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 999,
+            background: 'var(--soft)',
+            color: 'var(--accent)',
+          }}
+        >
+          {icon}
+        </div>
+      ) : null}
       <div
         style={{
           fontWeight: 700,
-          fontSize: compact ? 14 : 16,
+          fontSize: compact ? 15 : 18,
+          letterSpacing: '-0.01em',
           color: 'var(--ink)',
-          marginBottom: description ? 6 : 14,
+          marginBottom: description ? 6 : 18,
         }}
       >
         {title}
       </div>
       {description ? (
-        <div className="ta-muted ta-small" style={{ marginBottom: 16, maxWidth: 520, margin: '0 auto 16px' }}>
+        <div
+          className="ta-muted"
+          style={{
+            marginBottom: 20,
+            maxWidth: 460,
+            margin: '0 auto 20px',
+            fontSize: 13.5,
+            lineHeight: 1.7,
+          }}
+        >
           {description}
         </div>
       ) : null}
       {actionLabel || secondaryLabel ? (
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
           {actionLabel ? (
             <Button variant="contained" onClick={onAction} data-testid="empty-state-action">
               {actionLabel}
@@ -81,7 +107,7 @@ export function EmptyState({
           ) : null}
         </div>
       ) : null}
-    </Paper>
+    </div>
   );
 }
 

@@ -238,7 +238,11 @@ export function extractMetaRegion(html: string): MetaRegionExtraction {
  * @param payload 数据载荷（`{trip, phases}`）
  * @param params 标记参数（contract_version / renderer_version / fingerprint）
  */
-export function buildDataRegionBlock(payload: unknown, params: Record<string, string> = {}): string {
+export function buildDataRegionBlock(
+  payload: unknown,
+  params: Record<string, string> = {},
+  indent = 2,
+): string {
   const paramText = Object.entries(params)
     .map(([key, value]) => `${key}=${value}`)
     .join(' ');
@@ -248,7 +252,7 @@ export function buildDataRegionBlock(payload: unknown, params: Record<string, st
     `<script type="application/json" id="${DATA_SCRIPT_ID}">`,
     // 必须过转义：payload 来自不可信输入（AI 生成 / 他人导入的行程），
     // 含 `</script>` 就能提前结束脚本块 → 存储型 XSS。
-    safeJsonForScript(JSON.stringify(payload, null, 2)),
+    safeJsonForScript(JSON.stringify(payload, null, indent)),
     `</script>`,
     DATA_END_MARKER,
   ].join('\n');

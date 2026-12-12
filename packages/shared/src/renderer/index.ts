@@ -23,11 +23,19 @@ import {
 import { computeSkeletonFingerprint } from '../contract/fingerprint.js';
 import { CONTRACT_VERSION, RENDERER_VERSION } from '../contract/version.js';
 import { buildRenderContext, type RenderContext } from './context.js';
-import { renderSkeleton, renderSkeletonCss, renderTokensCss, ALL_TABS, type TabKey } from './skeleton.js';
+import {
+  renderSkeleton,
+  renderSkeletonCss,
+  renderTokensCss,
+  ALL_TABS,
+  type TabKey,
+  type RenderLayout,
+} from './skeleton.js';
 import { buildRuntimeScript } from './runtime.js';
 
 export { ALL_TABS };
 export type { TabKey };
+export type { RenderLayout };
 export { buildRenderContext };
 export type { RenderContext };
 export { renderSkeleton, renderSkeletonCss, renderTokensCss };
@@ -41,6 +49,13 @@ export interface RenderOptions {
   styleTokens?: StyleTokenMap;
   /** 需要渲染的 Tab（默认三个全出）。 */
   tabs?: readonly TabKey[];
+  /**
+   * 渲染布局。
+   * - `standalone`（默认）：独立文档 / 导出文件，左栏 + 地图的桌面双栏；
+   * - `embedded`：被 App / Web 页面嵌进定高容器，`#app` 填满父容器，
+   *   隐藏渲染器自带的标题与「收起」按钮（宿主提供页面标题与导航）。
+   */
+  layout?: RenderLayout;
   /** 是否内联运行时脚本（导出 HTML 时为 true）。 */
   includeRuntime?: boolean;
   /** 是否内联数据区 JSON（导出 HTML 时为 true）。 */
@@ -136,7 +151,7 @@ export function renderTripFragment(data: TripData, options: RenderOptions = {}):
   // L3 令牌层（AI 唯一可改）与 L2 渲染器 CSS 物理分离。
   parts.push(`<style id="trip-tokens">${renderTokensCss(options.styleTokens)}</style>`);
   parts.push(`<style id="trip-css">${renderSkeletonCss(tabs)}</style>`);
-  parts.push(renderSkeleton(ctx, data, { tabs }));
+  parts.push(renderSkeleton(ctx, data, { tabs, layout: options.layout ?? 'standalone' }));
 
   if (includeData) {
     parts.push(

@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { MapPayload } from '@tripatlas/shared/renderer';
+import type { MapPayload, RenderLayout } from '@tripatlas/shared/renderer';
 import type { StyleTokenMap } from '@tripatlas/shared/styles';
 import type { TripData } from '@tripatlas/shared/types';
 import { activateTripRuntime, buildTripArtifacts, mirrorBodyClass } from '../lib/tripRender';
@@ -36,6 +36,12 @@ export interface TripSurfaceProps {
   hostRef?: RefObject<HTMLDivElement>;
   /** 高度样式。 */
   height?: string;
+  /**
+   * 渲染布局。
+   * - `embedded`（默认）：页面内嵌 —— `#app` 填满宿主容器，隐藏渲染器自带的标题；
+   * - `standalone`：完整双栏（用于独立预览 / 分享页整屏展示）。
+   */
+  layout?: RenderLayout;
 }
 
 /**
@@ -65,6 +71,7 @@ export function TripSurface({
   enableMap = true,
   hostRef,
   height,
+  layout = 'embedded',
 }: TripSurfaceProps): JSX.Element {
   const internalRef = useRef<HTMLDivElement | null>(null);
   const targetRef = hostRef ?? internalRef;
@@ -72,7 +79,10 @@ export function TripSurface({
   const [payload, setPayload] = useState<MapPayload | null>(null);
 
   // 渲染产物：fragment 是**共享包产出的原始 HTML**，一字不改。
-  const artifacts = buildTripArtifacts(data, styleTokens ? { styleTokens } : {});
+  const artifacts = buildTripArtifacts(data, {
+    layout,
+    ...(styleTokens ? { styleTokens } : {}),
+  });
 
   useEffect(() => {
     const host = targetRef.current;
