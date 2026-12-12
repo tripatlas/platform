@@ -70,6 +70,27 @@ function wantsHtmlDocument(path: string, accept: string | undefined): boolean {
 }
 
 /**
+ * 归一化路径用于**命名空间判断**（不用于文件访问）。
+ *
+ * 三个都必须做，缺一个就有绕过：
+ * - **解码**：Express 路由按解码后的路径匹配，`/%61pi/health` 就是 `/api/health`；
+ * - **折叠重复斜杠**：`//api/x` 在部分客户端/CDN 下等价于 `/api/x`；
+ * - **转小写**：Express 默认 `caseSensitive: false`，`/API/health` 确实命中 API 路由。
+ *
+ * 不归一化的后果不是安全问题，而是**契约不一致**：同一台服务上
+ * `/api/__nope` 是 404 JSON、`/API/__nope` 却是 200 HTML（实测踩到过）。
+ */
+function normalizeForNamespace(path: string): string {
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // 非法百分号编码：保持原样（后面按普通路径处理，兜底仍受「无扩展名」约束）
+  }
+  return decoded.replace(/\/{2,}/g, '/').toLowerCase();
+}
+
+/**
  * 构造 Web 静态托管中间件。
  *
  * @param distDir Web 构建产物目录（`apps/web/dist`）。
@@ -108,11 +129,11 @@ export function serveWeb(distDir: string, logger: Logger): RequestHandler {
     }
 
     const path = req.path;
-    // 【必须转小写再比前缀】Express 的路由匹配**默认不区分大小写**（`caseSensitive: false`），
-    // 所以 `/API/health` 确实会命中 API 路由 —— 也就是说 `/API/*` 在语义上属于 API 命名空间。
-    // 若这里按原样比 `/api`，`/API/__nope` 会绕过判断落到 HTML 兜底，
-    // 于是同一台服务上「`/api/__nope` 是 404 JSON、`/API/__nope` 是 200 HTML」—— 契约不一致。
-    const normalizedPath = path.toLowerCase();
+    // 【必须归一化再比前缀】见 `normalizeForNamespace` 的三条理由：
+    // 解码（`/%61pi/x`）· 折叠重复斜杠（`//api/x`）· 转小写（`/API/x`）。
+    // 三者任一漏掉，就会出现「同一台服务上 `/api/__nope` 是 404 JSON、
+    // `/API/__nope` 是 200 HTML」的契约不一致。
+    const normalizedPath = normalizeForNamespace(path);
     if (RESERVED_PREFIXES.some((prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`))) {
       next();
       return;

@@ -197,8 +197,11 @@ jobs:
           [ "$code" = "404" ] || fail "/assets/__nope.js 期望 404，实得 $code"
 
           # ⑥ 产物里不得硬编码 API 地址（远端用户会打到自己的机器）
-          if docker compose exec -T server grep -rq 'localhost:8080' apps/web/dist; then
-            fail "镜像内 web 产物硬编码了 localhost:8080"
+          # 【必须 fail-closed】若只写 `if grep -rq ...`，路径不存在时 grep 返回 **2**
+          # （不是 1）→ `if` 判假 → 断言静默通过。所以先用 `test -d` 断言目录存在，
+          # 再用 `!` 取反：目录缺失、命中任何一处，都判失败。
+          if ! docker compose exec -T server sh -c 'test -d apps/web/dist && ! grep -rq "localhost:8080" apps/web/dist'; then
+            fail "镜像内 web 产物缺失，或产物里硬编码了 localhost:8080"
           fi
 
           echo "✓ UI 入口 / 深链 / API 语义 / 资源 404 / 无地址硬编码 全部通过"

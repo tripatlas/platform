@@ -126,6 +126,9 @@ curl http://localhost:8080/readyz     # 就绪探针（DB 连通 + 迁移完成�
 >
 > 若只要 API（不要 UI），可自行构建一个不含 `apps/web/dist` 的镜像：服务端会记一条
 > `web.dist_missing` 警告后以纯 API 形态正常启动，不会因此起不来。
+>
+> **限制**：同源托管假定部署在**根路径**（`https://host/`）。挂到子路径（`https://host/trip/`）
+> 需同时改 Vite `base` 与 API base，不在当前支持范围内。
 
 需要 Postgres 时（**同一份 compose，不维护第二套编排**）：
 

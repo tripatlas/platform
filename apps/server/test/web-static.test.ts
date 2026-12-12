@@ -92,6 +92,19 @@ describe('Web 静态托管（同源 UI）', () => {
     expect(response.headers['content-type']).toContain('application/json');
   });
 
+  it('百分号编码绕过 /%61pi/__nope → 404 JSON（解码后再判命名空间）', async () => {
+    // `%61` = 'a'：Express 按**解码后**的路径匹配，故它等价于 `/api/__nope`。
+    const response = await harness.request().get('/%61pi/__nope').set('Accept', 'text/html');
+    expect(response.status).toBe(404);
+    expect(response.headers['content-type']).toContain('application/json');
+  });
+
+  it('重复斜杠 //api/__nope → 404 JSON（折叠后再判命名空间）', async () => {
+    const response = await harness.request().get('//api/__nope').set('Accept', 'text/html');
+    expect(response.status).toBe(404);
+    expect(response.headers['content-type']).toContain('application/json');
+  });
+
   it('GET /api/__nope → 404 JSON（兜底不吞 API 语义）', async () => {
     const response = await harness.request().get('/api/__nope').set('Accept', 'text/html');
     expect(response.status).toBe(404);
