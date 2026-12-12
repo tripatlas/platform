@@ -109,7 +109,72 @@ npm test
 npm run build        # 类型检查 + vite build
 ```
 
-### 部署底座
+## 环境变量（完整清单）
+
+> 分两类，**互不通用**：
+> - **构建期**（`VITE_*`）：打进前端产物，改完要重新 `npm run build`；
+> - **运行期**（服务端 `.env`）：进程启动时读取，改完重启容器即可。
+
+### Web 前端（构建期，`apps/web`）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `VITE_API_BASE_URL` | 空 | 留空 = 用 `window.location.origin` 当 API 基地址（同源托管，推荐）。填绝对地址（如 `http://localhost:8080`）走跨源，服务端需把前端来源写进 `CORS_ORIGINS`。**不要把生产构建写成 `http://localhost:8080`**。 |
+| `VITE_AMAP_KEY` | 空 | 高德 JS API 2.0 的浏览器端 key（**公开凭证**，会出现在 `script?key=` 里，前端藏不住）。为空 → 地图用**自带示意图**（纯 SVG、零外部请求、离线可用）。 |
+| `VITE_AMAP_SECURITY_CODE` | 空 | 高德**安全密钥**（jscode）。2021-12-02 之后申请的 key **必须**配套，否则控制台报 `INVALID_USER_SCODE`、地图出不来。留空则按「明文方式」不设置（老 key 可用）。 |
+
+> **为什么在线底图一定要凭证？** 不是本项目加的锁：
+> - 高德 JS API 2.0 **必须**带 key，无 key 直接鉴权失败（白屏）；
+> - 腾讯 GL `gljs?v=1.exp` 能拉到瓦片，但没凭证会在图上盖一层
+>   「当前产品鉴权失败」水印 —— 比没有底图更糟；
+> - 参考模板（`docs/*.html`）里看着「免 key 就能看图」，是因为它跑在**带地图代理的
+>   预览环境**里（页面顶部注入了 `window._TMapSecurityConfig.serviceHost`），
+>   换个环境就失效。
+>
+> 所以默认给的是**自带示意图**：零配置、零外部请求、无水印、离线可用。
+>
+> **想上街道级底图**：复制 `apps/web/.env.example` 为 `.env.local`（已被 gitignore），
+> 填 `VITE_AMAP_KEY` + `VITE_AMAP_SECURITY_CODE`，重新构建即可。**不要**把 key 写进源码常量 ——
+> 那样换环境要改代码、会进 git 历史、别人也没法用自己的 key。
+>
+> **用 Docker 部署时注意**：镜像是**在镜像内构建前端**的，`apps/web/.env.local` 进不了镜像。
+> 把两个变量写进仓库根 `.env`（compose 会作为 `build.args` 传进去），或直接：
+> `docker build --build-arg VITE_AMAP_KEY=... --build-arg VITE_AMAP_SECURITY_CODE=... .`
+
+### 服务端（运行期，仓库根 `.env`）
+
+完整注释见 [`.env.example`](./.env.example)。**全部可留空启动**，下面只列作用与默认值。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `NODE_ENV` | `production` | 运行环境 |
+| `PORT` / `HOST` | `8080` / `0.0.0.0` | 监听地址 |
+| `DATABASE_URL` | `file:/app/data/trip.db` | SQLite 路径；`postgres` profile 下由 compose 注入 PG 连接串 |
+| `DB_POOL_MAX` / `DB_SSL` | `10` / `false` | 连接池与 SSL（仅 PG 形态有效） |
+| `JWT_SECRET` / `SECRET_KEY` | 空 | 留空 = 首次启动自动生成并持久化到数据卷（`data/secrets/`，0600）。显式值短于 32 字节会**启动失败** |
+| `REQUIRE_EXPLICIT_SECRETS` | `false` | `true` = 只接受环境变量注入，缺失即启动失败 |
+| `DATA_DIR` / `BACKUP_DIR` | `/app/data` / `/app/backups` | 数据与备份目录 |
+| `WEB_DIST_DIR` | 自动推导 | 前端产物目录；缺省会按自身位置推导到 `apps/web/dist`，目录不存在则以纯 API 形态运行 |
+| `AMAP_KEY` / `AMAP_SECURITY_CODE` / `AMAP_PROXY_ENABLED` | 空 / 空 / `false` | **预留，尚未实现**：计划做高德「代理服务器」模式（前端只设 `_AMapSecurityConfig.serviceHost`，服务端转发并追加 jscode，安全密钥不进前端产物）。⚠️ 该模式**仍需前端 script 带 key**，代理只能藏 jscode。未实现前填了不生效。 |
+| `SUPERADMIN_EMAILS` / `SEED_SUPERADMIN_EMAIL` | 空 | 超管白名单（逗号分隔），启动时幂等授予；为空则**不产生任何超管** |
+| `DEFAULT_ADMIN` / `DEFAULT_PASSWORD` | 空 | 默认管理员账号，两者必须同时给 |
+| `CORS_ORIGINS` | 空 | 允许的跨源来源（逗号分隔）；同源托管不需要 |
+| `TRUST_PROXY` / `TRUSTED_PROXY_COUNT` | `false` / `0` | 反向代理下的真实 IP 解析 |
+| `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | 日志级别与格式 |
+| `RATE_LIMIT_ENABLED` | `true` | 限流开关 |
+| `BACKUP_ENABLED` / `BACKUP_CRON` / `BACKUP_RETENTION_DAYS` | `true` / `0 3 * * *` / `7` | 自动备份 |
+| `AUDIT_RETENTION_DAYS` | `365` | 审计日志保留天数 |
+| `HEALTHCHECK_INTERVAL` | `30s` | 健康检查间隔 |
+| `IMAGE_TAG` / `HOST_PORT` / `HOST_PORT_PG` | `dev` / `8080` / `8081` | compose 用：镜像标签与端口映射 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `trip` / 空 / `trip` | compose `postgres` profile 用 |
+
+### 客户端（Capacitor，`tripatlas-client`）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `VITE_API_BASE_URL` | 无（已移除） | 服务端地址改为**登录页运行时输入**，不再走构建期变量；一个安装包可连任意服务端 |
+
+## 部署底座
 
 #### 方式一：`docker compose`（推荐）
 

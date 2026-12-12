@@ -1,13 +1,14 @@
 /**
  * 地图降级路径测试（红线 2：地图可降级）。
  * ---------------------------------------------------------------
- * - 未配置 `VITE_AMAP_KEY` → 降级为「地点列表视图」，**不报错、不阻断浏览**；
- * - 分享页 `enableMap=false` → 纯列表（省访客侧配额）；
+ * - 未配置 `VITE_AMAP_KEY` → 降级为「自带示意图」（纯 SVG、零外部请求），
+ *   **不报错、不阻断浏览**；列表是可切换的第二视图；
+ * - 分享页 `enableMap=false` → 同样不加载真实地图；
  * - 地图供应商可替换（适配器注册表）。
  */
 
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 import { MapView, PlaceListView } from '../src/components/MapView';
 import {
@@ -47,20 +48,68 @@ const PAYLOAD: MapPayload = {
   },
 };
 
+/**
+ * 让当前适配器「永远建不出地图」。
+ *
+ * 【为什么用桩而不是真等 SDK】真等腾讯 SDK 在 jsdom 里不会加载成功，
+ * 只能靠 8s 超时 —— 用例会又慢又脆。降级 UI 与「谁失败」无关，
+ * 因此直接换一个返回 null 的适配器来验证。
+ */
+function useFailingAdapter(): void {
+  registerMapAdapter({
+    id: 'qa-fail',
+    displayName: 'QA 失败适配器',
+    isConfigured: () => true,
+    createMap: async () => null,
+  });
+  setMapAdapter('qa-fail');
+}
+
+/** 每个用例后把「当前适配器」还原成默认值，避免用例之间互相污染。 */
+afterEach(() => {
+  setMapAdapter('tencent');
+});
+
 describe('地图降级', () => {
-  it('未配置 key 时降级为地点列表视图（不报错）', () => {
+  it('没有凭证时两个在线底图都「未配置」→ 走自带示意图', () => {
+    // 没配高德 key → 默认挂腾讯；但腾讯没有安全配置（预览代理）时也不算可用
+    expect(getMapAdapter().id).toBe('tencent');
+    expect(getMapAdapter().isConfigured()).toBe(false);
     expect(amapAdapter.isConfigured()).toBe(false);
+    // 没有凭证 → 不建图，直接给示意图（不请求外网）
     render(<MapView payload={PAYLOAD} />);
-    const fallback = screen.getByTestId('map-fallback');
-    expect(fallback.textContent).toContain('离线：显示地点列表');
-    expect(fallback.textContent).toContain('杭州萧山国际机场 T3/T4');
-    expect(fallback.textContent).toContain('云岭·听松客栈（住宿）');
+    expect(screen.getByTestId('map-sketch')).toBeTruthy();
     expect(screen.queryByTestId('map-canvas')).toBeNull();
   });
 
-  it('分享页关闭地图时只显示列表', () => {
+  it('底图建不出来时降级为自带示意图（不报错、不请求外网）', async () => {
+    useFailingAdapter();
+    render(<MapView payload={PAYLOAD} />);
+    const sketch = await screen.findByTestId('map-sketch');
+    // 示意图直接用 payload 里的坐标落点：有坐标的地点才有对应的点
+    const located = PAYLOAD.places.filter(
+      (place) => place.lat !== undefined && place.lng !== undefined,
+    );
+    expect(located.length).toBeGreaterThan(0);
+    expect(sketch.querySelectorAll('circle').length).toBe(located.length);
+    // 说清楚为什么不是真实底图
+    expect(screen.getByText(/在线底图加载失败/)).toBeTruthy();
+    expect(screen.queryByTestId('map-canvas')).toBeNull();
+  });
+
+  it('降级视图可切换到地点列表（列出名称与坐标）', async () => {
+    useFailingAdapter();
+    render(<MapView payload={PAYLOAD} />);
+    await screen.findByTestId('map-sketch');
+    fireEvent.click(screen.getByRole('button', { name: '看列表' }));
+    const list = screen.getByTestId('map-fallback');
+    expect(list.textContent).toContain('杭州萧山国际机场 T3/T4');
+    expect(list.textContent).toContain('云岭·听松客栈（住宿）');
+  });
+
+  it('分享页关闭地图时也不建真实地图', () => {
     render(<MapView payload={PAYLOAD} enableMap={false} />);
-    expect(screen.getByTestId('map-fallback')).toBeTruthy();
+    expect(screen.getByTestId('map-sketch')).toBeTruthy();
     expect(screen.queryByTestId('map-canvas')).toBeNull();
   });
 
@@ -78,7 +127,7 @@ describe('地图降级', () => {
 
   it('地图供应商可替换（适配器注册表）', () => {
     const original = getMapAdapter();
-    expect(original.id).toBe('amap');
+    expect(original.id).toBe('tencent');
 
     const fakeAdapter = {
       id: 'fake',

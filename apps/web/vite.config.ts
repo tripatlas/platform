@@ -55,5 +55,15 @@ export default defineConfig({
      */
     testTimeout: 30000,
     hookTimeout: 30000,
+    /**
+     * 【测试环境固定清空地图凭证】
+     * 地图 key / 安全密钥存在 `.env.local`（本机私有）。如果让测试读到真实 key，
+     * 用例会真的去加载高德 SDK：jsdom 里加载不完成 → 地图区域既不渲染示意图也不渲染列表，
+     * 断言随「谁的机器」而变。这里固定为空，需要 key 的用例自己 `vi.stubEnv`。
+     */
+    env: {
+      VITE_AMAP_KEY: '',
+      VITE_AMAP_SECURITY_CODE: '',
+    },
   },
 });

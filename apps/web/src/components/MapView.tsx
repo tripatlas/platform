@@ -3,9 +3,14 @@
  * ---------------------------------------------------------------
  * 【红线 · 地图可降级】
  * - 首选：高德 JS API 2.0（key 来自 `VITE_AMAP_KEY`）；
- * - 降级顺序：`key 缺失` → `SDK 加载失败` → `初始化异常` → **地点列表视图**；
+ * - 降级顺序：`key 缺失` → `SDK 加载失败` → `初始化异常` → **自带示意图** → **地点列表**；
  *   降级**不报错、不阻断浏览**。
  * - 供应商可替换：实际渲染委托给 `src/lib/mapAdapter.ts` 的适配器。
+ *
+ * 【为什么降级不再是「直接给列表」】没有 key 时以前只显示一串「地点 · 坐标」，
+ * 用户看到的是清单而不是地图，会以为地图坏了。现在先给**自带示意图**
+ * （`SketchMap`，纯 SVG、零外部请求、离线可用），列表退成可切换的第二视图，
+ * 并且把「为什么没有真实地图」写清楚。
  *
  * 【数据来源】地图数据来自同源渲染器输出的 `MapPayload`
  * （`#trip-map-data`），**不是**前端另算的一份。
@@ -16,6 +21,7 @@ import type { MapPayload } from '@tripatlas/shared/renderer';
 import { PLACE_TYPE_LABELS } from '@tripatlas/shared/constants';
 import type { PlaceType } from '@tripatlas/shared/types';
 import { getMapAdapter, type MapInstance } from '../lib/mapAdapter';
+import { SketchMap } from './SketchMap';
 
 /** 地图视图属性。 */
 export interface MapViewProps {
@@ -29,12 +35,15 @@ export interface MapViewProps {
   onSelectPlace?: (key: string) => void;
 }
 
-/** 地点列表视图（降级形态）。 */
+/** 地点列表视图（降级形态之一）。 */
 export function PlaceListView({
   payload,
+  reason,
   onSelectPlace,
 }: {
   payload: MapPayload | null;
+  /** 降级原因（写清楚为什么不是地图）。 */
+  reason?: string;
   onSelectPlace?: (key: string) => void;
 }): JSX.Element {
   const places = payload?.places ?? [];
@@ -48,7 +57,7 @@ export function PlaceListView({
   return (
     <div className="ta-map-fallback" data-testid="map-fallback">
       <div className="ta-map-fallback__head">
-        离线：显示地点列表（{places.length} 个地点）· 坐标系统：GCJ-02
+        {reason ?? '地点列表'} · 坐标系统：GCJ-02 · 共 {places.length} 个地点
       </div>
       <ul className="ta-map-fallback__list">
         {places.map((place) => (
@@ -93,29 +102,48 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<MapInstance | null>(null);
   const [degraded, setDegraded] = useState(false);
+  const [reason, setReason] = useState('');
+  /** 降级后的第二视图：示意图 or 列表。 */
+  const [fallbackView, setFallbackView] = useState<'sketch' | 'list'>('sketch');
 
   /** 初始化地图（只初始化一次；Tab 切换只改显隐，不销毁实例）。 */
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !payload) return undefined;
     const adapter = getMapAdapter();
-    if (!enableMap || !adapter.isConfigured()) {
+    if (!enableMap) {
       setDegraded(true);
+      setReason('本页关闭了在线地图（分享页省配额）');
+      return undefined;
+    }
+    if (!adapter.isConfigured()) {
+      setDegraded(true);
+      setReason(`当前底图（${adapter.displayName}）未配置凭证，下面是自带示意图`);
       return undefined;
     }
     let cancelled = false;
-    void adapter.createMap(container, payload).then((instance) => {
-      if (cancelled) {
-        instance?.destroy();
-        return;
-      }
-      if (!instance) {
-        setDegraded(true);
-        return;
-      }
-      instanceRef.current = instance;
-      setDegraded(false);
-    });
+    void adapter
+      .createMap(container, payload)
+      .then((instance) => {
+        if (cancelled) {
+          instance?.destroy();
+          return;
+        }
+        if (!instance) {
+          setDegraded(true);
+          setReason('在线底图加载失败（离线或网络受限），下面是自带示意图');
+          return;
+        }
+        instanceRef.current = instance;
+        setDegraded(false);
+      })
+      .catch(() => {
+        // 适配器内部一般自己兜住了；万一漏了也不能让页面白屏
+        if (!cancelled) {
+          setDegraded(true);
+          setReason('在线底图初始化异常，下面是自带示意图');
+        }
+      });
     return () => {
       cancelled = true;
       instanceRef.current?.destroy();
@@ -138,7 +166,25 @@ export function MapView({
   }
 
   if (degraded) {
-    return <PlaceListView payload={payload} onSelectPlace={onSelectPlace} />;
+    return (
+      <div className="ta-map-degraded">
+        <div className="ta-map-degraded__bar">
+          <span className="ta-map-degraded__reason">{reason}</span>
+          <button
+            type="button"
+            className="ta-map-degraded__switch"
+            onClick={() => setFallbackView(fallbackView === 'sketch' ? 'list' : 'sketch')}
+          >
+            {fallbackView === 'sketch' ? '看列表' : '看示意图'}
+          </button>
+        </div>
+        {fallbackView === 'sketch' ? (
+          <SketchMap payload={payload} focusKeys={focusKeys} onSelectPlace={onSelectPlace} />
+        ) : (
+          <PlaceListView payload={payload} reason="地点列表" onSelectPlace={onSelectPlace} />
+        )}
+      </div>
+    );
   }
 
   return (

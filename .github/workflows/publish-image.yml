@@ -73,6 +73,12 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # 前端构建期变量（Vite 编译进产物）。不配 → 空 → 地图走「自带示意图」，功能不缺失。
+          # 【为什么用 vars 而不是 secrets】高德 key 是**浏览器端公开凭证**（会出现在产物里），
+          # 不是秘密；放 repo Variables 更贴切，也方便在 Settings 里直接看/换。
+          build-args: |
+            VITE_AMAP_KEY=${{ vars.VITE_AMAP_KEY }}
+            VITE_AMAP_SECURITY_CODE=${{ vars.VITE_AMAP_SECURITY_CODE }}
           # GHA 缓存：与 ci.yml 的构建共享层，避免每次发布重装一遍依赖
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -2,9 +2,10 @@
  * QA 独立复核 · 地图降级（任务 E）。
  * ---------------------------------------------------------------
  * 四条路径逐条验证（地图降级要求（MAP-1））：
- *   1. `key 缺失`            → 降级为地点列表视图；
- *   2. `SDK 加载失败`        → 降级为地点列表视图；
- *   3. `SDK 初始化抛异常`    → 降级为地点列表视图；
+ *   0. `未配高德 key`        → 默认走**腾讯地图（免 key）**，不是降级；
+ *   1. `底图建不出来`        → 降级为**自带示意图**（可切换地点列表）；
+ *   2. `适配器返回 null`     → 降级为自带示意图；
+ *   3. `适配器抛异常`        → 降级为自带示意图（MapView 兜住，不冒泡）；
  *   4. `payload 为 null`     → 降级为「暂无地点数据」；
  * 另外：
  *   5. 降级过程**不抛未捕获异常**（监听 window 的 unhandledrejection）；
@@ -35,7 +36,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 
 /** 构造一份最小的地图载荷。 */
@@ -95,27 +96,54 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   delete (window as unknown as { AMap?: unknown }).AMap;
+  delete (window as unknown as { _AMapSecurityConfig?: unknown })._AMapSecurityConfig;
 });
 
 describe('QA · 地图降级路径', () => {
-  it('路径 1：key 缺失 → 降级为地点列表视图', async () => {
+  it('路径 0：没配 key → 没有可用在线底图（不自欺欺人地免 key 出图）', async () => {
     vi.stubEnv('VITE_AMAP_KEY', '');
-    const { MapView } = await loadFreshModules();
+    const { mapAdapter } = await loadFreshModules();
+    // 腾讯适配器在「没有安全配置」的环境里必须自报未配置 ——
+    // 否则 SDK 会在图上盖「鉴权失败」水印，比没有底图更糟
+    expect(mapAdapter.getMapAdapter().id).toBe('tencent');
+    expect(mapAdapter.getMapAdapter().isConfigured()).toBe(false);
+    // 配了高德 key 才切到高德
+    vi.stubEnv('VITE_AMAP_KEY', 'qa-test-key');
+    const fresh = await loadFreshModules();
+    expect(fresh.mapAdapter.getMapAdapter().id).toBe('amap');
+    expect(fresh.mapAdapter.getMapAdapter().isConfigured()).toBe(true);
+  });
+
+  it('路径 1：底图建不出来 → 降级为自带示意图（可切换列表）', async () => {
+    vi.stubEnv('VITE_AMAP_KEY', '');
+    const { MapView, mapAdapter } = await loadFreshModules();
+    mapAdapter.registerMapAdapter({
+      id: 'qa-null',
+      displayName: 'QA 空适配器',
+      isConfigured: () => true,
+      createMap: async () => null,
+    });
+    mapAdapter.setMapAdapter('qa-null');
 
     render(<MapView payload={makePayload()} />);
 
-    await waitFor(() => expect(screen.getByTestId('map-fallback')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('map-sketch')).toBeTruthy());
     expect(screen.queryByTestId('map-canvas')).toBeNull();
+    // 示意图直接按 GCJ-02 坐标落点：2 个地点 = 2 个点
+    expect(screen.getByTestId('map-sketch').querySelectorAll('circle').length).toBe(2);
+    // 说清楚「为什么不是真实底图」
+    expect(screen.getByText(/在线底图加载失败/)).toBeTruthy();
+
+    // 列表仍然可用（可切换的第二视图），地点名与坐标都在
+    fireEvent.click(screen.getByRole('button', { name: '看列表' }));
     const text = screen.getByTestId('map-fallback').textContent ?? '';
-    expect(text).toContain('显示地点列表');
     expect(text).toContain('2 个地点');
-    // 降级视图里仍然能列出地点名与坐标
     expect(text).toContain('云岭·听松客栈');
     expect(text).toContain('曼听公园');
     expect(unhandled).toEqual([]);
   });
 
-  it('路径 2：SDK 加载失败（script onerror）→ 降级为地点列表视图，不崩', async () => {
+  it('路径 2：SDK 加载失败（script onerror）→ 降级为自带示意图，不崩', async () => {
     vi.stubEnv('VITE_AMAP_KEY', 'qa-test-key');
     const { MapView } = await loadFreshModules();
 
@@ -130,30 +158,53 @@ describe('QA · 地图降级路径', () => {
 
     render(<MapView payload={makePayload()} />);
 
-    await waitFor(() => expect(screen.getByTestId('map-fallback')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('map-sketch')).toBeTruthy());
     expect(screen.queryByTestId('map-canvas')).toBeNull();
     expect(unhandled).toEqual([]);
   });
 
-  it('路径 3：SDK 初始化抛异常 → 降级为地点列表视图，不崩', async () => {
+  it('路径 3：适配器抛异常 → 降级为自带示意图，不崩', async () => {
     vi.stubEnv('VITE_AMAP_KEY', 'qa-test-key');
-    const { MapView } = await loadFreshModules();
+    const { MapView, mapAdapter } = await loadFreshModules();
 
-    (window as unknown as { AMap?: unknown }).AMap = {
-      Map: class {
-        constructor() {
-          throw new Error('QA: 初始化异常');
-        }
+    // 适配器自己不兜异常时，MapView 必须接住（否则整页白屏）
+    mapAdapter.registerMapAdapter({
+      id: 'qa-throw',
+      displayName: 'QA 抛错适配器',
+      isConfigured: () => true,
+      createMap: async () => {
+        throw new Error('QA: 初始化异常');
       },
-      Marker: class {},
-      Polyline: class {},
-      LngLat: class {},
-    };
+    });
+    mapAdapter.setMapAdapter('qa-throw');
 
     render(<MapView payload={makePayload()} />);
 
-    await waitFor(() => expect(screen.getByTestId('map-fallback')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('map-sketch')).toBeTruthy());
     expect(screen.queryByTestId('map-canvas')).toBeNull();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('安全密钥必须在脚本注入前写入（顺序错了等于没配）', async () => {
+    vi.stubEnv('VITE_AMAP_KEY', 'qa-key');
+    vi.stubEnv('VITE_AMAP_SECURITY_CODE', 'qa-jscode');
+    const { MapView } = await loadFreshModules();
+
+    // 在「脚本被插进 head 的那一刻」抓 window._AMapSecurityConfig —— 官方要求它先于脚本就位
+    let configAtInject: unknown = null;
+    vi.spyOn(document.head, 'appendChild').mockImplementation(((node: Node) => {
+      const el = node as HTMLScriptElement;
+      if (el.tagName === 'SCRIPT' && el.src.includes('webapi.amap.com')) {
+        configAtInject = (window as unknown as { _AMapSecurityConfig?: unknown })._AMapSecurityConfig;
+        el.onerror?.call(el, new Event('error'));
+      }
+      return node;
+    }) as never);
+
+    render(<MapView payload={makePayload()} />);
+
+    await waitFor(() => expect(screen.getByTestId('map-sketch')).toBeTruthy());
+    expect(configAtInject).toMatchObject({ securityJsCode: 'qa-jscode' });
     expect(unhandled).toEqual([]);
   });
 
@@ -226,14 +277,16 @@ describe('QA · 地图供应商可替换', () => {
     expect(mapAdapter.getMapAdapter().id).toBe(before);
   });
 
-  it('默认适配器是高德，且 key 缺失时 isConfigured() 为 false', async () => {
+  it('默认适配器按凭证选：无 key → 腾讯（未配置）；有 key → 高德（已配置）', async () => {
     vi.stubEnv('VITE_AMAP_KEY', '');
     const { mapAdapter } = await loadFreshModules();
-    expect(mapAdapter.getMapAdapter().id).toBe('amap');
+    expect(mapAdapter.getMapAdapter().id).toBe('tencent');
     expect(mapAdapter.getMapAdapter().isConfigured()).toBe(false);
 
     vi.stubEnv('VITE_AMAP_KEY', 'qa-test-key');
-    expect(mapAdapter.getMapAdapter().isConfigured()).toBe(true);
+    const fresh = await loadFreshModules();
+    expect(fresh.mapAdapter.getMapAdapter().id).toBe('amap');
+    expect(fresh.mapAdapter.getMapAdapter().isConfigured()).toBe(true);
   });
 });
 

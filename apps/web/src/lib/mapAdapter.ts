@@ -1,15 +1,21 @@
 /**
  * 地图适配器（**供应商可替换**）。
  * ---------------------------------------------------------------
- * 【红线 · 地图可降级】
- * - 高德 JS API 2.0 的 key 来自 `VITE_AMAP_KEY`；
- * - key 缺失 / SDK 加载失败 / 初始化异常时，`createMap()` 返回 `null`，
- *   页面降级为「地点列表视图」，**不报错、不阻断浏览**；
- * - 地图供应商**不写死**：任何实现 `MapAdapter` 的对象都能通过
- *   `registerMapAdapter()` 顶替（不做数据迁移，不绑定任何一家厂商）。
+ * 【事实：在线底图都要凭证，没有真正「免 key」的嵌入】
+ * - 高德 JS API 2.0：**必须**带 key，无 key 直接鉴权失败（白屏 / 报错）；
+ * - 腾讯 GL `gljs?v=1.exp`：能拉到瓦片，但没有凭证时会**盖一层
+ *   「当前产品鉴权失败」水印**。参考模板里之所以看着正常，是因为它跑在
+ *   **带地图代理的预览环境**里（页面顶部注入了 `window._TMapSecurityConfig.serviceHost`），
+ *   不是真的免 key。
  *
- * 【配色】线段颜色取自渲染器给出的 `payload.mode_colors`
- * （来自共享包的受保护令牌表），**不在此处硬编码**。
+ * 因此本文件的策略是：
+ * 1. 有高德 key → 高德（正式、可绑域名配额）；
+ * 2. 有 `_TMapSecurityConfig`（预览环境 / 自建代理）→ 腾讯 GL；
+ * 3. 都没有 → `createMap()` 返回 `null`，页面用**自带示意图**（纯 SVG、零外部请求、
+ *    无第三方水印、离线可用），并可切换地点列表。**不报错、不阻断浏览**。
+ *
+ * 【供应商不写死】任何实现 `MapAdapter` 的对象都能通过 `registerMapAdapter()` 顶替。
+ * 【配色】线段颜色取自渲染器给出的 `payload.mode_colors`，**不在此处硬编码**。
  */
 
 import type { MapPayload } from '@tripatlas/shared/renderer';
@@ -66,9 +72,45 @@ interface AMapMapInstance {
 /** 高德 JS API 加载状态。 */
 let amapPromise: Promise<AMapLike | null> | null = null;
 
-/** 读取高德 key。 */
+/**
+ * 读取高德 key（**只从构建期环境变量读**）。
+ *
+ * 【为什么不放一个「代码里的默认值」】key 一旦写进源码，就会跟着仓库和前端产物走：
+ * 换环境要改代码重新构建、`git log` 里能翻到、也没法让每个人用自己的 key。
+ * 构建期变量（`.env.local` / 部署平台注入）才是标准位置 —— `.env.local` 已被 gitignore。
+ *
+ * @returns key（空串 = 没有在线底图，走自带示意图）
+ */
 export function getAmapKey(): string {
   return (import.meta.env.VITE_AMAP_KEY as string | undefined)?.trim() ?? '';
+}
+
+/**
+ * 读取高德**安全密钥**（jscode）。
+ *
+ * 【它和 key 是两回事】key 是浏览器端公开凭证（会出现在 script URL 里，藏不住）；
+ * 安全密钥是 2021-12-02 之后申请的 key **必须**配套的校验码，否则控制台报
+ * `INVALID_USER_SCODE`、地图出不来。它有两种用法：
+ * 1. 明文塞进前端（`_AMapSecurityConfig.securityJsCode`）—— 简单，但会暴露；
+ * 2. 走代理服务器（`_AMapSecurityConfig.serviceHost`）—— 由服务端追加，不暴露（未实现）。
+ *
+ * @returns jscode（空串 = 没配，按「明文方式」不设置）
+ */
+export function getAmapSecurityCode(): string {
+  return (import.meta.env.VITE_AMAP_SECURITY_CODE as string | undefined)?.trim() ?? '';
+}
+
+/**
+ * 在**脚本加载之前**写入安全配置。
+ *
+ * 顺序是硬要求：`window._AMapSecurityConfig` 必须在 JS API 脚本执行前就位，
+ * 之后再设无效（官方文档明确写了这条）。
+ */
+function applyAmapSecurityConfig(): void {
+  const code = getAmapSecurityCode();
+  if (!code || typeof window === 'undefined') return;
+  const holder = window as unknown as { _AMapSecurityConfig?: Record<string, unknown> };
+  holder._AMapSecurityConfig = { ...(holder._AMapSecurityConfig ?? {}), securityJsCode: code };
 }
 
 /**
@@ -88,6 +130,8 @@ function loadAmap(): Promise<AMapLike | null> {
       resolve(null);
       return;
     }
+    // 必须在注入脚本之前
+    applyAmapSecurityConfig();
     const existing = (window as unknown as { AMap?: AMapLike }).AMap;
     if (existing) {
       resolve(existing);
@@ -114,20 +158,35 @@ export const amapAdapter: MapAdapter = {
     const sdk = await loadAmap();
     if (!sdk) return null;
     try {
-      const map = new sdk.Map(container, {
+      // 同腾讯适配器：独占内层节点，避免严格模式双跑时两个实例抢同一个容器
+      const host = document.createElement('div');
+      host.style.width = '100%';
+      host.style.height = '100%';
+      container.appendChild(host);
+      const map = new sdk.Map(host, {
         zoom: 9,
         viewMode: '2D',
-        mapStyle: 'amap://styles/whitesmoke',
+        mapStyle: 'amap://styles/normal',
       });
-      const markers: unknown[] = [];
+      /**
+       * 落点用小圆点而不是默认的大头针。
+       *
+       * 一趟行程 30+ 个地点，默认大头针在同一座城市里会糊成一片，
+       * 还盖住底图上的地名。圆点 + 白描边既有位置感又不挡信息。
+       */
+      const markerByKey = new Map<string, unknown>();
       for (const place of payload.places) {
         if (place.lat === undefined || place.lng === undefined) continue;
         const marker = new sdk.Marker({
           position: new sdk.LngLat(place.lng, place.lat),
           title: place.name,
+          anchor: 'center',
+          content:
+            '<div style="width:10px;height:10px;border-radius:50%;background:#0f766e;' +
+            'border:2px solid #fff;box-shadow:0 1px 3px rgba(16,24,40,.35)"></div>',
         });
         map.add(marker);
-        markers.push(marker);
+        markerByKey.set(place.key, marker);
       }
       for (const segment of payload.segments) {
         if (segment.from.lat === undefined || segment.from.lng === undefined) continue;
@@ -143,28 +202,211 @@ export const amapAdapter: MapAdapter = {
         });
         map.add(polyline);
       }
-      if (markers.length > 0) map.setFitView(markers);
+      if (markerByKey.size > 0) map.setFitView([...markerByKey.values()]);
       return {
         focus: (keys: string[]): void => {
-          const wanted = new Set(keys);
-          const targets = payload.places.filter(
-            (place) =>
-              wanted.has(place.key) &&
-              place.lat !== undefined &&
-              place.lng !== undefined,
-          );
+          // 复用已有落点：以前这里每次都 new 一批 Marker 加进地图，
+          // 点几次「聚焦」就多出几层重叠标记（既漏内存又看不清）。
+          const targets = keys
+            .map((key) => markerByKey.get(key))
+            .filter((marker): marker is unknown => marker !== undefined);
           if (targets.length === 0) return;
-          const overlays = targets.map(
-            (place) =>
-              new sdk.Marker({
-                position: new sdk.LngLat(place.lng as number, place.lat as number),
-                title: place.name,
-              }),
-          );
-          map.add(overlays);
-          map.setFitView(overlays);
+          map.setFitView(targets);
         },
-        destroy: () => map.destroy(),
+        destroy: () => {
+          try {
+            map.destroy();
+          } finally {
+            host.remove();
+          }
+        },
+      };
+    } catch {
+      // 初始化异常一律降级，不抛给页面。
+      return null;
+    }
+  },
+};
+
+/* ══════════════════════════════════════════════════════════════
+ * 腾讯地图 GL（**默认**，不需要 key）
+ * ══════════════════════════════════════════════════════════════ */
+
+/** 腾讯地图 GL 的最小类型声明（只用到本项目需要的部分）。 */
+interface TMapLike {
+  Map: new (container: HTMLElement | string, options: Record<string, unknown>) => TMapInstance;
+  LatLng: new (lat: number, lng: number) => unknown;
+  LatLngBounds: new (sw: unknown, ne: unknown) => unknown;
+  MultiMarker: new (options: Record<string, unknown>) => { setGeometries: (items: unknown[]) => void };
+  MultiPolyline: new (options: Record<string, unknown>) => unknown;
+  MarkerStyle: new (options: Record<string, unknown>) => unknown;
+  PolylineStyle: new (options: Record<string, unknown>) => unknown;
+}
+
+interface TMapInstance {
+  fitBounds: (bounds: unknown, options?: Record<string, unknown>) => void;
+  destroy?: () => void;
+}
+
+/** 腾讯地图 GL 加载状态。 */
+let tmapPromise: Promise<TMapLike | null> | null = null;
+
+/** SDK 脚本地址（与参考模板一致；这个入口不需要 key）。 */
+const TMAP_SRC = 'https://map.qq.com/api/gljs?v=1.exp';
+
+/** 加载超时（毫秒）。超时按失败处理 —— 宁可先给示意图，也不让面板空着转圈。 */
+const TMAP_TIMEOUT_MS = 8000;
+
+/**
+ * 动态加载腾讯地图 GL。
+ *
+ * @returns SDK 对象；加载失败 / 超时返回 `null`（调用方降级）
+ */
+function loadTMap(): Promise<TMapLike | null> {
+  if (tmapPromise) return tmapPromise;
+  tmapPromise = new Promise<TMapLike | null>((resolve) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const existing = (window as unknown as { TMap?: TMapLike }).TMap;
+    if (existing) {
+      resolve(existing);
+      return;
+    }
+    let settled = false;
+    const done = (value: TMapLike | null): void => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), TMAP_TIMEOUT_MS);
+    const script = document.createElement('script');
+    script.src = TMAP_SRC;
+    script.async = true;
+    script.onload = () => {
+      clearTimeout(timer);
+      done((window as unknown as { TMap?: TMapLike }).TMap ?? null);
+    };
+    script.onerror = () => {
+      clearTimeout(timer);
+      done(null);
+    };
+    document.head.appendChild(script);
+  });
+  return tmapPromise;
+}
+
+/**
+ * 按当前视野取包围盒（没有可用坐标时返回 null）。
+ *
+ * @param payload 地图载荷
+ * @param keys 限定地点（空 = 全部）
+ * @param sdk SDK（用于构造 LatLng / LatLngBounds）
+ */
+function boundsOf(
+  payload: MapPayload,
+  keys: readonly string[],
+  sdk: TMapLike,
+): unknown | null {
+  const wanted = new Set(keys);
+  const located = payload.places.filter(
+    (place) =>
+      place.lat !== undefined &&
+      place.lng !== undefined &&
+      (wanted.size === 0 || wanted.has(place.key)),
+  );
+  if (located.length === 0) return null;
+  const lats = located.map((place) => place.lat as number);
+  const lngs = located.map((place) => place.lng as number);
+  const sw = new sdk.LatLng(Math.min(...lats), Math.min(...lngs));
+  const ne = new sdk.LatLng(Math.max(...lats), Math.max(...lngs));
+  return new sdk.LatLngBounds(sw, ne);
+}
+
+/** 腾讯地图适配器（免 key）。 */
+export const tencentAdapter: MapAdapter = {
+  id: 'tencent',
+  displayName: '腾讯地图',
+  /**
+   * 腾讯 GL 只有在**有安全配置**（预览环境注入的 `_TMapSecurityConfig`，或自建代理）时才算可用。
+   *
+   * 【为什么不直接当免 key 用】没有凭证时 SDK 会在图上盖「当前产品鉴权失败」水印 ——
+   * 那比没有底图更糟。宁可不建图，退回自带示意图。
+   */
+  isConfigured: () =>
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { _TMapSecurityConfig?: unknown })._TMapSecurityConfig),
+  createMap: async (container: HTMLElement, payload: MapPayload): Promise<MapInstance | null> => {
+    const sdk = await loadTMap();
+    if (!sdk) return null;
+    try {
+      // 【为什么套一层内层 div】React 严格模式下 effect 会跑两遍，两次 createMap
+      // 打同一个容器会互相踩（第二个实例检测到已有实例就不再建 canvas，
+      // 而第一个实例的 destroy 又把 canvas 带走 → 最后什么都没有）。
+      // 每次初始化独占一个内层节点，destroy 只清自己那一份。
+      const host = document.createElement('div');
+      host.style.width = '100%';
+      host.style.height = '100%';
+      container.appendChild(host);
+      const map = new sdk.Map(host, { center: new sdk.LatLng(34.5, 108.9), zoom: 4 });
+
+      /* 落点：一个地点一个圆点，颜色统一取强调色（配色契约在渲染器里，这里只管几何） */
+      const markerStyles = {
+        dot: new sdk.MarkerStyle({ width: 14, height: 14, anchor: { x: 7, y: 7 }, color: '#0f766e' }),
+      };
+      const markerLayer = new sdk.MultiMarker({
+        map,
+        styles: markerStyles,
+        geometries: payload.places
+          .filter((place) => place.lat !== undefined && place.lng !== undefined)
+          .map((place) => ({
+            id: place.key,
+            styleId: 'dot',
+            position: new sdk.LatLng(place.lat as number, place.lng as number),
+          })),
+      });
+      void markerLayer;
+
+      /* 线段：按交通方式上色（颜色来自渲染器） */
+      const lineStyles: Record<string, unknown> = {};
+      for (const [mode, color] of Object.entries(payload.mode_colors)) {
+        lineStyles[mode] = new sdk.PolylineStyle({ color, width: 4, showArrow: true });
+      }
+      const geometries: unknown[] = [];
+      for (const segment of payload.segments) {
+        if (segment.from.lat === undefined || segment.from.lng === undefined) continue;
+        if (segment.to.lat === undefined || segment.to.lng === undefined) continue;
+        geometries.push({
+          id: segment.id,
+          styleId: segment.mode,
+          paths: [
+            new sdk.LatLng(segment.from.lat, segment.from.lng),
+            new sdk.LatLng(segment.to.lat, segment.to.lng),
+          ],
+        });
+      }
+      if (geometries.length > 0) {
+        const lineLayer = new sdk.MultiPolyline({ map, styles: lineStyles, geometries });
+        void lineLayer;
+      }
+
+      /* 初始视野：所有落点都要在画面里 */
+      const bounds = boundsOf(payload, [], sdk);
+      if (bounds) map.fitBounds(bounds, { padding: 40 });
+
+      return {
+        focus: (keys: string[]): void => {
+          const target = boundsOf(payload, keys, sdk);
+          if (target) map.fitBounds(target, { padding: 60 });
+        },
+        destroy: () => {
+          try {
+            map.destroy?.();
+          } finally {
+            host.remove();
+          }
+        },
       };
     } catch {
       // 初始化异常一律降级，不抛给页面。
@@ -174,10 +416,23 @@ export const amapAdapter: MapAdapter = {
 };
 
 /** 适配器注册表。 */
-const registry = new Map<string, MapAdapter>([[amapAdapter.id, amapAdapter]]);
+const registry = new Map<string, MapAdapter>([
+  [tencentAdapter.id, tencentAdapter],
+  [amapAdapter.id, amapAdapter],
+]);
+
+/**
+ * 默认适配器。
+ *
+ * 配了高德 key 就用高德；否则交给腾讯适配器 —— 它会自己判断有没有安全配置，
+ * 没有就返回 `false`（`MapView` 随即退回自带示意图）。
+ */
+function resolveDefaultAdapterId(): string {
+  return getAmapKey() ? amapAdapter.id : tencentAdapter.id;
+}
 
 /** 当前使用的适配器 id。 */
-let activeAdapterId = amapAdapter.id;
+let activeAdapterId = resolveDefaultAdapterId();
 
 /**
  * 注册一个地图适配器（**供应商可替换**的入口）。
@@ -202,5 +457,5 @@ export function setMapAdapter(id: string): boolean {
 
 /** 取当前适配器。 */
 export function getMapAdapter(): MapAdapter {
-  return registry.get(activeAdapterId) ?? amapAdapter;
+  return registry.get(activeAdapterId) ?? tencentAdapter;
 }

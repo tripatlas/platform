@@ -522,9 +522,11 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
     const { container } = render(<TripSurface data={trip} />);
     const host = container.querySelector('[data-testid="trip-render-host"]') as HTMLElement;
     const mountedMap = host.querySelector('#map') as HTMLElement;
-    // 挂载后：占位被清空，改由 MapView 接管（无 key → 降级为地点列表）
+    // 挂载后：占位被清空，改由 MapView 接管（无 key → 自带示意图；仍可切换地点列表）
     expect(mountedMap.querySelector('.maphint')).toBeNull();
-    expect(mountedMap.querySelector('[data-testid="map-fallback"]')).not.toBeNull();
+    expect(
+      mountedMap.querySelector('[data-testid="map-sketch"], [data-testid="map-fallback"]'),
+    ).not.toBeNull();
   });
 });
 
