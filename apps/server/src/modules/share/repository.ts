@@ -1,0 +1,187 @@
+/**
+ * 分享域仓储 —— **分享域专属的只读仓储**。
+ *
+ * 【物理隔离，分享域的模块图禁令 / 分享域的物理隔离红线】
+ * 本仓储的 SQL **只**触及三张表：
+ *   - `plans`（计划域）
+ *   - `itinerary_versions`（行程域）
+ *   - `share_links` / `share_access_log`（分享域）
+ * **绝不**触及 `expenses`（记账域）、`plan_members`（成员域）、`receipts`、`users`。
+ *
+ * 成员昵称通过 `plans.public_roster_json` 这一**应用层维护的冗余列**读取
+ * （见 `003_admin_governance.sql`）—— 于是分享模块既不 import 成员域仓储，
+ * 也不查询成员域表；隔离在**数据访问层**同样成立，而不只是模块图层面。
+ */
+import type { Database, Row } from '../../db/driver/types.js';
+
+/** 分享链接行（只含分享域所需字段）。 */
+export interface ShareLinkRow extends Row {
+  id: string;
+  plan_id: string;
+  token_hash: string;
+  created_by: string;
+  include_budget: number;
+  show_members: number;
+  include_notes: number;
+  expires_at: string | null;
+  password_hash: string | null;
+  max_views: number | null;
+  view_count: number;
+  revoked: number;
+  created_at: string;
+  revoked_at: string | null;
+  failed_attempts: number;
+  locked_until: string | null;
+  last_viewed_at: string | null;
+}
+
+/** 分享所需的计划投影（不含成员表）。 */
+export interface PublicPlanRow extends Row {
+  id: string;
+  name: string;
+  subtitle: string | null;
+  origin: string | null;
+  destinations_json: string;
+  headcount: number | null;
+  start_date: string | null;
+  end_date: string | null;
+  days: number | null;
+  public_roster_json: string;
+  deleted_at: string | null;
+}
+
+/** 分享所需的行程版本投影。 */
+export interface PublicItineraryRow extends Row {
+  id: string;
+  plan_id: string;
+  version_no: number;
+  data_json: string;
+  phases_json: string;
+  contract_version: string;
+  renderer_version: string;
+  is_active: number;
+  created_at: string;
+}
+
+/** 分享仓储。 */
+export class ShareRepository {
+  constructor(private readonly db: Database) {}
+
+  /** 按 token 哈希查分享链接。 */
+  async findByTokenHash(tokenHash: string): Promise<ShareLinkRow | undefined> {
+    const { rows } = await this.db.query<ShareLinkRow>('SELECT * FROM share_links WHERE token_hash = ?', [tokenHash]);
+    return rows[0];
+  }
+
+  /** 按 id 查分享链接（限定计划）。 */
+  async findByPlanAndId(planId: string, linkId: string): Promise<ShareLinkRow | undefined> {
+    const { rows } = await this.db.query<ShareLinkRow>('SELECT * FROM share_links WHERE plan_id = ? AND id = ?', [
+      planId,
+      linkId,
+    ]);
+    return rows[0];
+  }
+
+  /** 列出计划的全部分享链接（**不含 token 明文**）。 */
+  async listByPlan(planId: string): Promise<ShareLinkRow[]> {
+    const { rows } = await this.db.query<ShareLinkRow>(
+      'SELECT * FROM share_links WHERE plan_id = ? ORDER BY created_at DESC, id ASC',
+      [planId],
+    );
+    return rows;
+  }
+
+  /** 读取计划的公开投影（**不 JOIN 成员表**）。 */
+  async findPublicPlan(planId: string): Promise<PublicPlanRow | undefined> {
+    const { rows } = await this.db.query<PublicPlanRow>(
+      `SELECT id, name, subtitle, origin, destinations_json, headcount, start_date, end_date,
+              days, public_roster_json, deleted_at
+         FROM plans WHERE id = ?`,
+      [planId],
+    );
+    return rows[0];
+  }
+
+  /** 读取计划的生效行程版本。 */
+  async findActiveItinerary(planId: string): Promise<PublicItineraryRow | undefined> {
+    const { rows } = await this.db.query<PublicItineraryRow>(
+      `SELECT id, plan_id, version_no, data_json, phases_json, contract_version, renderer_version, is_active, created_at
+         FROM itinerary_versions
+        WHERE plan_id = ? AND is_active = 1
+        ORDER BY version_no DESC LIMIT 1`,
+      [planId],
+    );
+    return rows[0];
+  }
+
+  /** 插入分享链接。 */
+  async create(input: {
+    id: string;
+    planId: string;
+    tokenHash: string;
+    createdBy: string;
+    includeBudget: boolean;
+    showMembers: boolean;
+    includeNotes: boolean;
+    expiresAt: string | null;
+    passwordHash: string | null;
+    maxViews: number | null;
+    createdAt: string;
+  }): Promise<void> {
+    await this.db.exec(
+      `INSERT INTO share_links (id, plan_id, token_hash, created_by, include_budget, show_members,
+                                include_notes, expires_at, password_hash, max_views, view_count,
+                                revoked, created_at, failed_attempts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0)`,
+      [
+        input.id,
+        input.planId,
+        input.tokenHash,
+        input.createdBy,
+        input.includeBudget ? 1 : 0,
+        input.showMembers ? 1 : 0,
+        input.includeNotes ? 1 : 0,
+        input.expiresAt,
+        input.passwordHash,
+        input.maxViews,
+        input.createdAt,
+      ],
+    );
+  }
+
+  /** 撤销分享链接（软撤销，记录可追溯 —— 审计链不断）。 */
+  async revoke(planId: string, linkId: string, revokedAt: string): Promise<boolean> {
+    const changed = await this.db.exec(
+      'UPDATE share_links SET revoked = 1, revoked_at = ? WHERE plan_id = ? AND id = ? AND revoked = 0',
+      [revokedAt, planId, linkId],
+    );
+    return changed > 0;
+  }
+
+  /** 访问计数 +1。 */
+  async incrementViewCount(linkId: string, at: string): Promise<void> {
+    await this.db.exec('UPDATE share_links SET view_count = view_count + 1, last_viewed_at = ? WHERE id = ?', [at, linkId]);
+  }
+
+  /** 记录密码错误并（可能）锁定。 */
+  async recordPasswordFailure(linkId: string, failedAttempts: number, lockedUntil: string | null): Promise<void> {
+    await this.db.exec('UPDATE share_links SET failed_attempts = ?, locked_until = ? WHERE id = ?', [
+      failedAttempts,
+      lockedUntil,
+      linkId,
+    ]);
+  }
+
+  /** 重置密码错误计数。 */
+  async resetPasswordFailures(linkId: string): Promise<void> {
+    await this.db.exec('UPDATE share_links SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [linkId]);
+  }
+
+  /** 写访问日志。 */
+  async logAccess(input: { id: string; linkId: string; visitedAt: string; ipPrefix: string; userAgent: string | null }): Promise<void> {
+    await this.db.exec(
+      'INSERT INTO share_access_log (id, share_link_id, visited_at, ip_prefix, user_agent) VALUES (?, ?, ?, ?, ?)',
+      [input.id, input.linkId, input.visitedAt, input.ipPrefix, input.userAgent],
+    );
+  }
+}

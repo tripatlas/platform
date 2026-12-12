@@ -1,0 +1,263 @@
+/**
+ * 应用装配。
+ *
+ * 中间件链：`requestId → requestLogger → cors → json body limit(2MB) → 路由 → notFound → errorHandler`。
+ *
+ * 路由分区：
+ * | 前缀 | 鉴权 | 说明 |
+ * |---|---|---|
+ * | `/api/auth/*`、`/api/me` | 部分公开 | 认证域（A01–A04） |
+ * | `/api/plans/*` | 登录 + 计划成员 | 计划 / 行程 / 记账 / 成员 / 分享链接 |
+ * | `/api/public/*` | **匿名** | 分享公开读取（S10，独立 router、独立限流、只注册 GET） |
+ * | `/api/sync/*` | 登录 | 同步（Y01–Y02） |
+ * | `/api/receipts/*` | 登录 | 票据（R01–R02） |
+ * | `/api/admin/*` | 登录 + 超级管理员 | 平台治理（A10–A19） |
+ * | `/healthz`、`/readyz`、`/api/health` | 公开 | 健康检查（H01–H03） |
+ */
+import express, { type Express } from 'express';
+
+import type { Config } from './config.js';
+import type { Database } from './db/driver/types.js';
+import { getMigrationStatus, MIGRATIONS_DIR } from './db/migrate.js';
+import { createCors } from './middleware/cors.js';
+import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { requestId } from './middleware/requestId.js';
+import { requestLogger } from './middleware/requestLogger.js';
+import { installAsyncHandlerSupport } from './lib/asyncRouter.js';
+import { TtlCache } from './lib/cache.js';
+import type { Logger } from './logger.js';
+import { createAdminRouter } from './modules/admin/routes.js';
+import { AdminRepository } from './modules/admin/repository.js';
+import { createAuthRouter } from './modules/auth/routes.js';
+import { SessionRepository, UserRepository } from './modules/auth/repository.js';
+import { createExpensesRouter } from './modules/expenses/routes.js';
+import { ExpenseRepository } from './modules/expenses/repository.js';
+import { createItineraryRouter } from './modules/itinerary/routes.js';
+import { ItineraryRepository } from './modules/itinerary/repository.js';
+import { createInvitationsRouter, createMembersRouter } from './modules/members/routes.js';
+import { InvitationRepository, MemberRepository } from './modules/members/repository.js';
+import { createPlansRouter } from './modules/plans/routes.js';
+import { PlanRepository } from './modules/plans/repository.js';
+import { createShareLinksRouter } from './modules/plans/shareLinks.js';
+import { createReceiptsRouter } from './modules/receipts/routes.js';
+import { ReceiptRepository } from './modules/receipts/repository.js';
+import { createPublicShareRouter } from './modules/share/routes.js';
+import { ShareRepository } from './modules/share/repository.js';
+import { createSyncRouter } from './modules/sync/routes.js';
+import { SyncRepository } from './modules/sync/repository.js';
+
+/** 服务端版本号（写进 `/api/health`）。 */
+export const SERVER_VERSION = '0.1.0';
+
+/** 应用上下文 —— 全部依赖的聚合。 */
+export interface AppContext {
+  /** 数据库句柄。 */
+  db: Database;
+  /** 配置。 */
+  config: Config;
+  /** 日志器。 */
+  logger: Logger;
+  /** 用户仓储。 */
+  users: UserRepository;
+  /** 会话仓储。 */
+  sessions: SessionRepository;
+  /** 计划仓储。 */
+  plans: PlanRepository;
+  /** 成员仓储。 */
+  members: MemberRepository;
+  /** 邀请仓储。 */
+  invitations: InvitationRepository;
+  /** 行程仓储。 */
+  itinerary: ItineraryRepository;
+  /** 账单仓储。 */
+  expenses: ExpenseRepository;
+  /** 分享仓储。 */
+  share: ShareRepository;
+  /** 票据仓储。 */
+  receipts: ReceiptRepository;
+  /** 同步仓储。 */
+  sync: SyncRepository;
+  /** 平台治理仓储。 */
+  admin: AdminRepository;
+}
+
+/**
+ * 按上下文创建 Express 应用。
+ *
+ * @param context 应用上下文。
+ * @returns Express 应用实例。
+ */
+export function createApp(context: AppContext): Express {
+  const { db, config, logger } = context;
+
+  // 【必须最先执行】Express 4 不捕获 async handler 的 rejection —— 打补丁后
+  // 路由里的任何异常都会进入统一错误处理，而不是把请求挂到超时。
+  installAsyncHandlerSupport();
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy ? config.trustedProxyCount : false);
+
+  app.use(requestId());
+  app.use(requestLogger(logger));
+  app.use(createCors(config.corsOrigins));
+  app.use(express.json({ limit: config.jsonBodyLimit }));
+  app.use(express.urlencoded({ extended: true, limit: config.jsonBodyLimit }));
+
+  // ── 健康检查（健康检查端点约定）────────────────────────────────────────
+  // H02 /healthz：存活，**不查依赖**，不含敏感信息。
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
+
+  // H03 /readyz：DB 连通 **且** 迁移已完成；否则 503 + 原因（同样不含敏感信息）。
+  app.get('/readyz', async (_req, res) => {
+    try {
+      const alive = await db.ping();
+      if (!alive) {
+        res.status(503).json({ status: 'not_ready', reason: 'db_unavailable' });
+        return;
+      }
+      const status = await getMigrationStatus(db, MIGRATIONS_DIR);
+      if (!status.ready) {
+        res.status(503).json({ status: 'not_ready', reason: 'migrations_pending' });
+        return;
+      }
+      res.status(200).json({ status: 'ready' });
+    } catch {
+      res.status(503).json({ status: 'not_ready', reason: 'db_unavailable' });
+    }
+  });
+
+  // H01 /api/health：兼容旧的运维探针（返回版本与驱动名，不含任何敏感信息）。
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({
+      ok: true,
+      version: SERVER_VERSION,
+      db: { driver: db.driver },
+      time: new Date().toISOString(),
+    });
+  });
+
+  // ── 依赖包 ──────────────────────────────────────────────────
+  const authDeps = { db, users: context.users, sessions: context.sessions };
+  const rbacDeps = { db, users: context.users, sessions: context.sessions, members: context.members };
+  const shareCache = new TtlCache(60_000);
+
+  // 分享公开读取（匿名，独立 router，独立限流，**只注册 GET**）
+  app.use(
+    '/api/public',
+    createPublicShareRouter(
+      { db, share: context.share, logger, cache: shareCache },
+      { windowMs: config.shareRateWindowSec * 1000, max: config.shareRateMax },
+    ),
+  );
+
+  // 认证域（A01–A04）
+  app.use(
+    '/api',
+    createAuthRouter({
+      ...authDeps,
+      plans: context.plans,
+      members: context.members,
+      logger,
+    }),
+  );
+
+  // 成员域（M01–M05）
+  const memberDeps = {
+    db,
+    members: context.members,
+    memberRepo: context.members,
+    invitations: context.invitations,
+    plans: context.plans,
+    logger,
+  };
+  // 【为什么统一挂在 `/api/plans` 而不是 `app.use('/api/plans/:planId', router)`】
+  // Express 在**路由层匹配成功**时会把 `req.params` 重置为该路由的参数，
+  // 于是 `app.use('/api/plans/:planId', router)` 里的 `:planId` 会丢失（变成空串）。
+  // 因此所有计划级路由都挂在 `/api/plans` 下，并把 `:planId` 写进**路由路径**。
+  app.use('/api/plans', createMembersRouter(memberDeps, rbacDeps));
+  app.use('/api/invitations', createInvitationsRouter(memberDeps, rbacDeps));
+
+  // 分享链接管理（S01–S03）
+  app.use(
+    '/api/plans',
+    createShareLinksRouter(
+      { db, share: context.share, logger, cache: shareCache, members: context.members },
+      rbacDeps,
+    ),
+  );
+
+  // 行程域（I01–I06）
+  app.use(
+    '/api/plans',
+    createItineraryRouter({ db, itinerary: context.itinerary, plans: context.plans, logger }, rbacDeps),
+  );
+
+  // 记账域（E01–E08）
+  app.use(
+    '/api/plans',
+    createExpensesRouter({ db, expenses: context.expenses, members: context.members, logger }, rbacDeps),
+  );
+
+  // 计划域（P01–P06 + M06）
+  app.use(
+    '/api/plans',
+    createPlansRouter(
+      { db, plans: context.plans, members: context.members, users: context.users, logger },
+      rbacDeps,
+    ),
+  );
+
+  // 票据域（R01–R02）
+  app.use(
+    '/api',
+    createReceiptsRouter(
+      {
+        db,
+        receipts: context.receipts,
+        members: context.members,
+        memberRepo: context.members,
+        dataDir: config.dataDir,
+        maxReceiptsPerExpense: config.maxReceiptsPerExpense,
+        logger,
+      },
+      rbacDeps,
+    ),
+  );
+
+  // 同步域（Y01–Y02）
+  app.use(
+    '/api/sync',
+    createSyncRouter(
+      {
+        db,
+        sync: context.sync,
+        members: context.members,
+        plans: context.plans,
+        users: context.users,
+        expenses: context.expenses,
+        logger,
+      },
+      rbacDeps,
+    ),
+  );
+
+  // 平台治理（A10–A19）
+  app.use(
+    '/api/admin',
+    createAdminRouter({
+      db,
+      admin: context.admin,
+      users: context.users,
+      sessions: context.sessions,
+      logger,
+    }),
+  );
+
+  app.use(notFound());
+  app.use(errorHandler(logger));
+
+  return app;
+}

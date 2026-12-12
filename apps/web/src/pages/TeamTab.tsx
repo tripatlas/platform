@@ -1,0 +1,451 @@
+/**
+ * 计划详情页 · 团队 Tab。
+ * ---------------------------------------------------------------
+ * - 成员管理与分享链接各自需要对应能力（前端隐藏只是体验优化，服务端同样强制）；
+ * - 分享内容**只含行程**，不含任何账单与成员账目信息。
+ */
+
+import { useState } from 'react';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import Chip from '@mui/material/Chip';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
+import { useAsyncData } from '../hooks/useAsyncData';
+import {
+  createShareLink,
+  inviteMember,
+  listMembers,
+  listShareLinks,
+  removeMember,
+  revokeShareLink,
+  transferPlanOwnership,
+  updateMemberRole,
+} from '../data/repository';
+import { copyText } from '../lib/clipboard';
+import { MEMBER_ROLE_DESCRIPTIONS, MEMBER_ROLE_LABELS } from '../lib/capabilities';
+import { formatRelative } from '../lib/date';
+import type { Permissions } from '../hooks/usePermissions';
+import type { Plan } from '../data/types';
+import type { Member, MemberRole } from '@tripatlas/shared/types';
+import { MEMBER_ROLES } from '@tripatlas/shared/constants';
+
+/**
+ * 「改角色」下拉里可指派的角色。
+ *
+ * **不含 `owner`** —— 把成员提成拥有者属于「转移所有权」这条独立能力，
+ * 必须走显式的转移流程，不能通过普通改角色顺带完成。
+ */
+const ASSIGNABLE_ROLES: readonly MemberRole[] = MEMBER_ROLES.filter((role) => role !== 'owner');
+
+/** 团队 Tab 属性。 */
+export interface TeamTabProps {
+  /** 计划 id。 */
+  planId: string;
+  /** 计划。 */
+  plan: Plan;
+  /** 权限。 */
+  permissions: Permissions;
+}
+
+/** 团队 Tab。 */
+export function TeamTab({ planId, plan, permissions }: TeamTabProps): JSX.Element {
+  const { data: members, reload } = useAsyncData<Member[]>(
+    () => listMembers(planId),
+    [planId],
+  );
+  const { data: links, reload: reloadLinks } = useAsyncData(
+    () => listShareLinks(planId),
+    [planId],
+  );
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState<MemberRole>('participant');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareOptions, setShareOptions] = useState({
+    include_budget: true,
+    show_members: false,
+    include_notes: true,
+    expires_at: '',
+  });
+  const [copied, setCopied] = useState<string | null>(null);
+  const [newLinkUrl, setNewLinkUrl] = useState<string | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTarget, setTransferTarget] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const rows = members ?? [];
+  const shareLinks = links ?? [];
+
+  /** 邀请成员。 */
+  const handleInvite = async (): Promise<void> => {
+    await inviteMember(planId, inviteRole, inviteName.trim() || '新成员');
+    setInviteOpen(false);
+    setInviteName('');
+    await reload();
+  };
+
+  /** 修改角色。 */
+  const handleRoleChange = async (memberId: string, role: MemberRole): Promise<void> => {
+    await updateMemberRole(planId, memberId, role);
+    await reload();
+  };
+
+  /** 移除成员。 */
+  const handleRemove = async (memberId: string): Promise<void> => {
+    await removeMember(planId, memberId);
+    await reload();
+  };
+
+  /** 转移所有权。 */
+  const handleTransfer = async (): Promise<void> => {
+    if (!transferTarget) return;
+    try {
+      await transferPlanOwnership(planId, transferTarget);
+      setNotice('所有权已转移。');
+      setTransferOpen(false);
+      await reload();
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  /** 创建分享链接。 */
+  const handleCreateLink = async (): Promise<void> => {
+    const created = await createShareLink(
+      planId,
+      {
+        include_budget: shareOptions.include_budget,
+        show_members: shareOptions.show_members,
+        include_notes: shareOptions.include_notes,
+        ...(shareOptions.expires_at ? { expires_at: shareOptions.expires_at } : {}),
+      },
+      permissions.myMemberId ?? '',
+    );
+    setNewLinkUrl(created.url);
+    setShareOpen(false);
+    await reloadLinks();
+  };
+
+  /** 复制链接。 */
+  const handleCopy = async (url: string): Promise<void> => {
+    const ok = await copyText(url);
+    setCopied(ok ? url : null);
+  };
+
+  return (
+    <div style={{ padding: 16, maxWidth: 900, display: 'grid', gap: 16 }}>
+      {notice ? (
+        <div className="ta-notice ta-notice--info" data-testid="team-notice">
+          {notice}
+        </div>
+      ) : null}
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          <b style={{ fontSize: 14 }}>团队与权限</b>
+          <Chip size="small" label={`成员 (${rows.filter((m) => m.status === 'active').length})`} />
+          <div style={{ flex: 1 }} />
+          {permissions.can('C12') ? (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => setInviteOpen(true)}
+              data-testid="invite-member"
+            >
+              ＋ 邀请成员
+            </Button>
+          ) : null}
+          {permissions.can('C13') ? (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => setShareOpen(true)}
+              data-testid="create-share-link"
+            >
+              🔗 分享链接
+            </Button>
+          ) : null}
+          {permissions.can('C15') ? (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                setTransferTarget('');
+                setTransferOpen(true);
+              }}
+              data-testid="transfer-ownership"
+            >
+              转移所有权
+            </Button>
+          ) : null}
+        </div>
+
+        <div style={{ display: 'grid', gap: 8 }}>
+          {rows.map((member) => (
+            <div
+              key={member.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '8px 10px',
+                border: '1px solid var(--line)',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--card)',
+              }}
+              data-testid={`member-row-${member.id}`}
+            >
+              <span>👤 {member.display_name}</span>
+              {member.id === permissions.myMemberId ? <span className="ta-muted ta-small">（我）</span> : null}
+              <Chip size="small" label={MEMBER_ROLE_LABELS[member.role]} variant="outlined" />
+              {member.status !== 'active' ? (
+                <Chip size="small" label="已退出" color="default" />
+              ) : null}
+              <div style={{ flex: 1 }} />
+              {/* 拥有者不能被「改角色」（那是转移所有权）；自己也不能改自己的角色 */}
+              {permissions.can('C12') &&
+              member.id !== permissions.myMemberId &&
+              member.role !== 'owner' ? (
+                <>
+                  <TextField
+                    select
+                    size="small"
+                    label="改角色"
+                    value={member.role}
+                    onChange={(event) =>
+                      void handleRoleChange(member.id, event.target.value as MemberRole)
+                    }
+                    sx={{ width: 110 }}
+                    SelectProps={{
+                      inputProps: { 'data-testid': `member-role-${member.id}` },
+                    }}
+                  >
+                    {/* ★ 绝不提供「拥有者」——那是「转移所有权」能力，不是「改角色」 */}
+                    {ASSIGNABLE_ROLES.map((role) => (
+                      <MenuItem key={role} value={role}>
+                        {MEMBER_ROLE_LABELS[role]}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={() => void handleRemove(member.id)}
+                    data-testid={`member-remove-${member.id}`}
+                  >
+                    移除
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          ))}
+        </div>
+
+        <div className="ta-notice ta-notice--info" style={{ marginTop: 12 }}>
+          权限说明：
+          {MEMBER_ROLE_DESCRIPTIONS.owner}；
+          {MEMBER_ROLE_DESCRIPTIONS.admin}；
+          {MEMBER_ROLE_DESCRIPTIONS.participant}。
+        </div>
+      </Paper>
+
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <b style={{ fontSize: 14 }}>分享链接</b>
+        <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+          {shareLinks.length === 0 ? (
+            <div className="ta-small ta-muted">还没有分享链接。</div>
+          ) : null}
+          {newLinkUrl ? (
+            <div className="ta-notice ta-notice--info" data-testid="new-share-link">
+              新链接已生成（令牌仅此一次可见）：
+              <code style={{ marginLeft: 6 }}>{newLinkUrl}</code>
+              <Button
+                size="small"
+                onClick={() => void handleCopy(newLinkUrl)}
+                sx={{ marginLeft: 8 }}
+              >
+                复制
+              </Button>
+            </div>
+          ) : null}
+          {shareLinks.map((link) => {
+            const url = `${window.location.origin}/s/${link.token ?? ''}`;
+            return (
+              <div
+                key={link.id}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}
+                data-testid={`share-link-${link.id}`}
+              >
+                <span>
+                  {link.revoked ? '已撤销' : '生效中'} ·{' '}
+                  {link.expires_at
+                    ? `剩余 ${formatRelative(link.expires_at)}`
+                    : '永久'}
+                  {link.include_budget ? ' · 含预算估算' : ''}
+                  {link.show_members ? ' · 含成员名单' : ''}
+                </span>
+                <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {url}
+                </code>
+                <Button size="small" onClick={() => void handleCopy(url)}>
+                  复制
+                </Button>
+                {permissions.can('C13') && !link.revoked ? (
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={() => void revokeShareLink(planId, link.id).then(reloadLinks)}
+                  >
+                    撤销
+                  </Button>
+                ) : null}
+                {copied === url ? <span className="ta-small">已复制 ✓</span> : null}
+              </div>
+            );
+          })}
+        </div>
+        <div className="ta-notice ta-notice--info" style={{ marginTop: 12 }}>
+          ⓘ 分享内容仅含行程，不含任何账单与成员账目信息。
+        </div>
+      </Paper>
+
+      {/* 邀请成员 */}
+      <Dialog open={inviteOpen} onClose={() => setInviteOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>邀请成员</DialogTitle>
+        <DialogContent>
+          <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
+            <TextField
+              label="昵称"
+              value={inviteName}
+              onChange={(event) => setInviteName(event.target.value)}
+              fullWidth
+            />
+            <TextField
+              select
+              label="角色"
+              value={inviteRole}
+              onChange={(event) => setInviteRole(event.target.value as MemberRole)}
+              fullWidth
+            >
+              {MEMBER_ROLES.map((role) => (
+                <MenuItem key={role} value={role}>
+                  {MEMBER_ROLE_LABELS[role]}
+                </MenuItem>
+              ))}
+            </TextField>
+          </div>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setInviteOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={() => void handleInvite()}>
+            邀请
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 转移所有权 */}
+      <Dialog open={transferOpen} onClose={() => setTransferOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>转移所有权</DialogTitle>
+        <DialogContent>
+          <TextField
+            select
+            label="新的拥有者"
+            value={transferTarget}
+            onChange={(event) => setTransferTarget(event.target.value)}
+            fullWidth
+            style={{ marginTop: 8 }}
+            data-testid="transfer-target"
+          >
+            {rows
+              .filter((member) => member.status === 'active' && member.role !== 'owner')
+              .map((member) => (
+                <MenuItem key={member.id} value={member.id}>
+                  {member.display_name}
+                </MenuItem>
+              ))}
+          </TextField>
+          <div className="ta-small ta-muted" style={{ marginTop: 10 }}>
+            转移后，对方成为拥有者，你降为管理。转移不可撤销。
+          </div>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setTransferOpen(false)}>取消</Button>
+          <Button
+            variant="contained"
+            disabled={!transferTarget}
+            onClick={() => void handleTransfer()}
+            data-testid="transfer-confirm"
+          >
+            确认转移
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 创建分享链接 */}
+      <Dialog open={shareOpen} onClose={() => setShareOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>创建分享链接</DialogTitle>
+        <DialogContent>
+          <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={shareOptions.include_budget}
+                  onChange={(event) =>
+                    setShareOptions((prev) => ({ ...prev, include_budget: event.target.checked }))
+                  }
+                />
+              }
+              label="包含预算估算（标注「非实际支出」）"
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={shareOptions.show_members}
+                  onChange={(event) =>
+                    setShareOptions((prev) => ({ ...prev, show_members: event.target.checked }))
+                  }
+                />
+              }
+              label="显示同行人名单（只含昵称）"
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={shareOptions.include_notes}
+                  onChange={(event) =>
+                    setShareOptions((prev) => ({ ...prev, include_notes: event.target.checked }))
+                  }
+                />
+              }
+              label="包含备注"
+            />
+            <TextField
+              label="过期时间（留空 = 永久）"
+              type="datetime-local"
+              value={shareOptions.expires_at}
+              onChange={(event) =>
+                setShareOptions((prev) => ({ ...prev, expires_at: event.target.value }))
+              }
+              InputLabelProps={{ shrink: true }}
+              fullWidth
+            />
+          </div>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setShareOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={() => void handleCreateLink()}>
+            创建
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
+  );
+}
+
+export default TeamTab;

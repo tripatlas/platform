@@ -1,0 +1,36 @@
+# 统一换行符，避免 Windows / macOS / Linux 之间产生无意义的整文件 diff。
+# 同时保证按字节校验的固定哈希（如参考样例 fixture 的 sha256）在各平台一致：
+# core.autocrlf 会在检出时把 LF 转成 CRLF，改变文件字节，
+# 而 .gitattributes 的 eol=lf 优先级更高，检出后统一为 LF。
+* text=auto eol=lf
+
+*.js   text
+*.mjs  text
+*.ts   text
+*.tsx  text
+*.json text
+*.yml  text
+*.yaml text
+*.md   text
+*.css  text
+*.html text
+*.sql  text
+*.sh   text eol=lf
+
+# 二进制资源不做换行转换
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf  binary
+*.apk  binary
+*.jar  binary
+*.keystore binary
+
+# Gradle / Android
+*.gradle text
+gradlew text eol=lf

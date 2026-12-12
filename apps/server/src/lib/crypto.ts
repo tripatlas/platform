@@ -1,0 +1,100 @@
+/**
+ * 密码哈希、令牌派生与脱敏。
+ *
+ * 服务端技术选型 的鉴权选型：**邮箱 + 密码（scrypt 哈希）+ Bearer Token（服务端 session 表）**。
+ * - 密码哈希用 `node:crypto` 的 scrypt（慢哈希），绝不存明文、绝不进任何响应与审计；
+ * - 分享链接口令同样用 scrypt（分享链接规格：4–6 位数字，慢哈希存储）；
+ * - session / 分享 token 只落库 `sha256(token)`，明文仅在创建时返回一次。
+ */
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+
+/** scrypt 参数（N=16384, r=8, p=1）。 */
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 64;
+const SCRYPT_SALT_LEN = 16;
+const SCRYPT_PREFIX = 'scrypt';
+
+/** 生成一个高熵随机 token（base64url）。 */
+export function newToken(bytes = 32): string {
+  return randomBytes(bytes).toString('base64url');
+}
+
+/** 生成 128 位随机分享 token（分享链接规格：`crypto.randomBytes(16)`）。 */
+export function newShareToken(): string {
+  return randomBytes(16).toString('base64url');
+}
+
+/** 计算内容的 sha256 十六进制摘要（用于 token_hash 落库）。 */
+export function sha256(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+/**
+ * 计算口令哈希。
+ *
+ * 格式：`scrypt$N$r$p$<saltBase64>$<hashBase64>` —— 参数随哈希一起存储，便于未来调参而不破坏旧哈希。
+ */
+export function hashPassword(password: string): string {
+  const salt = randomBytes(SCRYPT_SALT_LEN);
+  const derived = scryptSync(password, salt, SCRYPT_KEYLEN, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P });
+  return [
+    SCRYPT_PREFIX,
+    String(SCRYPT_N),
+    String(SCRYPT_R),
+    String(SCRYPT_P),
+    salt.toString('base64'),
+    derived.toString('base64'),
+  ].join('$');
+}
+
+/** 校验口令是否与已存哈希匹配（恒定时间比较）。 */
+export function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== SCRYPT_PREFIX) return false;
+  const n = Number.parseInt(parts[1] ?? '', 10);
+  const r = Number.parseInt(parts[2] ?? '', 10);
+  const p = Number.parseInt(parts[3] ?? '', 10);
+  const salt = Buffer.from(parts[4] ?? '', 'base64');
+  const expected = Buffer.from(parts[5] ?? '', 'base64');
+  if (!Number.isFinite(n) || !Number.isFinite(r) || !Number.isFinite(p) || expected.length === 0) return false;
+  const actual = scryptSync(password, salt, expected.length, { N: n, r, p });
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+/** 邮箱脱敏：`d***@example.com`（平台用户列表接口的通用要求）。 */
+export function maskEmail(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const at = email.indexOf('@');
+  if (at <= 0) return '***';
+  const local = email.slice(0, at);
+  const domain = email.slice(at);
+  const head = local.slice(0, 1);
+  return `${head}***${domain}`;
+}
+
+/** 手机号脱敏：`138****1234`（平台用户列表接口的通用要求）。 */
+export function maskPhone(phone: string | null | undefined): string | null {
+  if (!phone) return null;
+  if (phone.length <= 4) return '****';
+  return `${phone.slice(0, 3)}****${phone.slice(-4)}`;
+}
+
+/** 截断 IP 到前 3 段（分享链接规格：访问日志保留 IP 段）。 */
+export function ipPrefix(ip: string | null | undefined): string {
+  if (!ip) return 'unknown';
+  if (ip.includes(':')) {
+    // IPv6：保留前 3 组
+    const parts = ip.split(':');
+    return `${parts.slice(0, 3).join(':')}:*`;
+  }
+  const parts = ip.split('.');
+  if (parts.length !== 4) return ip;
+  return `${parts[0]}.${parts[1]}.${parts[2]}.*`;
+}
+
+/** 客户端 IP 的兜底提取（尊重 TRUST_PROXY 的层数设置由 Express 负责）。 */
+export function clientIp(req: { ip?: string; socket?: { remoteAddress?: string } }): string {
+  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+}

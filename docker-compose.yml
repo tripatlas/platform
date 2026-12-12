@@ -1,0 +1,140 @@
+# ============================================================================
+# TripAtlas 服务端编排（服务端部署编排约定）
+#
+# 【默认形态】**单容器**：server + 内嵌 SQLite + 数据卷持久化
+#   —— 一条命令起，零外部依赖：`docker compose up -d`
+#
+# 【可选形态】双容器（server + postgres）：
+#   `docker compose --profile postgres up -d`
+#
+# 【同一份 compose 覆盖两种场景】**不维护两套编排文件**。
+#   · `server`          → **无 profiles** → 默认形态总是可用（单容器 + 内嵌 SQLite）
+#   · `server-postgres` → `profiles: ["postgres"]`
+#   · `db`              → `profiles: ["postgres"]`
+#   ⚠ Compose 语义：`docker compose --profile postgres up` 会**同时**启用无 profile 的服务，
+#     因此默认 SQLite 变体与 Postgres 变体使用**不同宿主端口**（8080 / 8081）避免冲突；
+#     若只想跑 Postgres 形态，请显式指定服务：
+#       docker compose --profile postgres up -d server-postgres db
+#
+# 【为什么 POSTGRES_PASSWORD 是「可选」】compose 在**解析阶段**就会要求所有服务的变量有值，
+#   与 profile 无关 —— 若这里用 `:?`（必填），**默认的单容器 SQLite 形态也会被连带阻断**。
+#   因此口令改为 `:-`（可选）；缺口令时**由服务端启动时给出明确报错**并退出
+#   （见 apps/server/src/config.ts 的 Postgres 连接串校验），语义不丢。
+#
+# 【实现约束】两种形态下服务端行为、数据模型、迁移脚本**完全一致**，
+#   仅连接串与并发能力不同（部署形态一致性条款）。
+# ============================================================================
+name: tripatlas
+
+services:
+  # ── 默认：单容器 + 内嵌 SQLite ──────────────────────────────────────────
+  # 【无 profiles】→ `docker compose up -d` 一条命令起，零外部依赖。
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/tripatlas/platform:${IMAGE_TAG:-dev}
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      HOST: 0.0.0.0
+      # ★ 默认即内嵌 SQLite（数据卷路径）—— 用户无需任何配置
+      DATABASE_URL: file:/app/data/trip.db
+      JWT_SECRET: ${JWT_SECRET:?必须通过 .env 提供}
+      SECRET_KEY: ${SECRET_KEY:?必须通过 .env 提供}
+      DATA_DIR: /app/data
+      BACKUP_DIR: /app/backups
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      LOG_FORMAT: json
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: "true"
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
+      SEED_SUPERADMIN_EMAIL: ${SEED_SUPERADMIN_EMAIL:-}
+      HEALTHCHECK_INTERVAL: ${HEALTHCHECK_INTERVAL:-30s}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+    volumes:
+      - "tripdata:/app/data"                  # ★ 数据库 + 票据 + 导入缓存
+      - "tripbackups:/app/backups"            # ★ 备份产物
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s                    # ★ 优雅停机
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # ── 可选：双容器（server + postgres）────────────────────────────────────
+  # 用法：docker compose --profile postgres up -d
+  server-postgres:
+    profiles: ["postgres"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/tripatlas/platform:${IMAGE_TAG:-dev}
+    depends_on:
+      db:
+        condition: service_healthy            # ★ db 未就绪时保持等待，不反复崩溃重启
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://${POSTGRES_USER:-trip}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-trip}
+      JWT_SECRET: ${JWT_SECRET:?必须通过 .env 提供}
+      SECRET_KEY: ${SECRET_KEY:?必须通过 .env 提供}
+      DATA_DIR: /app/data
+      BACKUP_DIR: /app/backups
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      LOG_FORMAT: json
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DB_SSL: ${DB_SSL:-false}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      TRUST_PROXY: "true"
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
+      SEED_SUPERADMIN_EMAIL: ${SEED_SUPERADMIN_EMAIL:-}
+      HEALTHCHECK_INTERVAL: ${HEALTHCHECK_INTERVAL:-30s}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+    volumes:
+      - "tripdata:/app/data"
+      - "tripbackups:/app/backups"
+    ports:
+      - "${HOST_PORT_PG:-8081}:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-trip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-trip}
+    volumes:
+      - "pgdata:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trip} -d ${POSTGRES_DB:-trip}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  tripdata:
+  tripbackups:
+  pgdata:

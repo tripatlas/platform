@@ -1,0 +1,307 @@
+/**
+ * 分享域服务（S01–S03 + S10）。
+ *
+ * 【物理隔离】本模块**只**依赖 `modules/share/repository`（分享域专属只读仓储），
+ * 对其它模块**零 import** —— 于是 `modules/share/**` 在模块图上与记账域 / 成员域完全不相连。
+ */
+import { hashPassword, ipPrefix, newShareToken, newToken, sha256, verifyPassword } from '../../lib/crypto.js';
+import { AppError } from '../../lib/errors.js';
+import { newId, nowIso } from '../../lib/ids.js';
+import { TtlCache, SHARE_CACHE_PREFIX } from '../../lib/cache.js';
+import type { Phase } from '@tripatlas/shared';
+import type { Database } from '../../db/driver/types.js';
+import type { Logger } from '../../logger.js';
+import { buildPublicPlanDTO, type PublicPlanDTO } from './publicDto.js';
+import { ShareRepository, type ShareLinkRow } from './repository.js';
+
+/** 分享服务依赖（**不包含**成员域 / 记账域依赖）。 */
+export interface ShareServiceDeps {
+  /** 数据库句柄。 */
+  db: Database;
+  /** 分享域仓储。 */
+  share: ShareRepository;
+  /** 日志器。 */
+  logger: Logger;
+  /** 分享页缓存。 */
+  cache: TtlCache;
+  /** 允许的密码错误次数（默认 3）。 */
+  maxPasswordErrors?: number;
+  /** 密码锁定时长（毫秒，默认 30 分钟）。 */
+  passwordLockMs?: number;
+  /** 默认有效期（天，默认 7）。 */
+  defaultDays?: number;
+}
+
+/** 分享链接元信息（**不含 token 明文**）。 */
+export interface ShareLinkMeta {
+  id: string;
+  plan_id: string;
+  include_budget: boolean;
+  show_members: boolean;
+  include_notes: boolean;
+  expires_at: string | null;
+  has_password: boolean;
+  max_views: number | null;
+  view_count: number;
+  revoked: boolean;
+  created_at: string;
+  revoked_at: string | null;
+}
+
+/** 创建分享链接的入参。 */
+export interface CreateShareLinkInput {
+  include_budget?: boolean;
+  show_members?: boolean;
+  include_notes?: boolean;
+  expires_at?: string | null;
+  expires_in_days?: 1 | 7 | 30;
+  password?: string | null;
+  max_views?: number | null;
+  client_mutation_id?: string;
+}
+
+/** 创建分享链接的结果。 */
+export interface CreatedShareLink {
+  id: string;
+  /** 明文 token —— **仅在此处返回一次**。 */
+  token: string;
+  url: string;
+  expires_at: string | null;
+}
+
+/** 行 → 元信息。 */
+function toMeta(row: ShareLinkRow): ShareLinkMeta {
+  return {
+    id: row.id,
+    plan_id: row.plan_id,
+    include_budget: row.include_budget === 1,
+    show_members: row.show_members === 1,
+    include_notes: row.include_notes === 1,
+    expires_at: row.expires_at,
+    has_password: Boolean(row.password_hash),
+    max_views: row.max_views,
+    view_count: row.view_count,
+    revoked: row.reoked === 1,
+    created_at: row.created_at,
+    revoked_at: row.revoked_at,
+  };
+}
+
+/**
+ * 创建分享链接（S01）。
+ *
+ * @param deps 依赖。
+ * @param planId 计划 id。
+ * @param createdBy 创建者成员 id。
+ * @param input 入参。
+ */
+export async function createShareLink(
+  deps: ShareServiceDeps,
+  planId: string,
+  createdBy: string,
+  input: CreateShareLinkInput,
+): Promise<CreatedShareLink> {
+  if (input.password !== undefined && input.password !== null && input.password !== '') {
+    if (!/^\d{4,6}$/.test(input.password)) {
+      throw AppError.validation({ fields: { password: '密码必须是 4–6 位数字' } }, '分享密码格式不正确');
+    }
+  }
+
+  const token = newShareToken();
+  const id = newId('share');
+  const createdAt = nowIso();
+  const days = input.expires_in_days ?? deps.defaultDays ?? 7;
+  const expiresAt =
+    input.expires_at === null
+      ? null
+      : input.expires_at ??
+        new Date(Date.now() + days * 86_400_000).toISOString();
+
+  await deps.share.create({
+    id,
+    planId,
+    tokenHash: sha256(token),
+    createdBy,
+    includeBudget: input.include_budget ?? true,
+    showMembers: input.show_members ?? false,
+    includeNotes: input.include_notes ?? true,
+    expiresAt,
+    passwordHash: input.password ? hashPassword(input.password) : null,
+    maxViews: input.max_views ?? null,
+    createdAt,
+  });
+
+  return { id, token, url: `/s/${token}`, expires_at: expiresAt };
+}
+
+/**
+ * 列出分享链接（S02，**不含 token 明文**）。
+ *
+ * @param deps 依赖。
+ * @param planId 计划 id。
+ */
+export async function listShareLinks(deps: ShareServiceDeps, planId: string): Promise<ShareLinkMeta[]> {
+  const rows = await deps.share.listByPlan(planId);
+  return rows.map(toMeta);
+}
+
+/**
+ * 撤销分享链接（S03）。
+ *
+ * 【撤销 ≠ 删除】记录保留，审计链不断；撤销即刻失效（缓存同步清除）。
+ *
+ * @param deps 依赖。
+ * @param planId 计划 id。
+ * @param linkId 分享链接 id。
+ */
+export async function revokeShareLink(deps: ShareServiceDeps, planId: string, linkId: string): Promise<void> {
+  const row = await deps.share.findByPlanAndId(planId, linkId);
+  if (!row) throw AppError.notFound('分享链接不存在');
+  const changed = await deps.share.revoke(planId, linkId, nowIso());
+  if (!changed) {
+    // 幂等：已撤销即视为成功
+    deps.cache.delete(`${SHARE_CACHE_PREFIX}${sha256('unknown')}`);
+    return;
+  }
+  deps.cache.deleteByPrefix(SHARE_CACHE_PREFIX);
+}
+
+/**
+ * 读取公开分享数据（S10）。
+ *
+ * @param deps 依赖。
+ * @param token 明文 token。
+ * @param password 可选的访问密码。
+ * @param ip 客户端 IP。
+ * @param userAgent User-Agent。
+ * @returns 分享响应 DTO。
+ */
+export async function getPublicPlan(
+  deps: ShareServiceDeps,
+  token: string,
+  password: string | null,
+  ip: string,
+  userAgent: string | null,
+): Promise<PublicPlanDTO> {
+  const tokenHash = sha256(token);
+  const row = await deps.share.findByTokenHash(tokenHash);
+  if (!row) throw new AppError(404, 'LINK_NOT_FOUND', {}, '分享链接不存在');
+
+  if (row.revoked === 1) throw new AppError(410, 'LINK_REVOKED', {}, '链接已被撤销');
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+    throw new AppError(410, 'LINK_EXPIRED', {}, '链接已过期');
+  }
+  if (row.max_views !== null && row.view_count >= row.max_views) {
+    throw new AppError(410, 'LINK_EXPIRED', { reason: 'max_views' }, '链接访问次数已达上限');
+  }
+
+  const lockedUntil = row.locked_until ? new Date(row.locked_until).getTime() : 0;
+  if (lockedUntil > Date.now()) {
+    throw new AppError(423, 'PASSWORD_LOCKED', {}, '密码错误次数过多，请稍后再试');
+  }
+
+  if (row.password_hash) {
+    if (!password) {
+      throw new AppError(423, 'PASSWORD_REQUIRED', {}, '该链接需要访问密码');
+    }
+    if (!verifyPassword(password, row.password_hash)) {
+      const maxErrors = deps.maxPasswordErrors ?? 3;
+      const failed = row.failed_attempts + 1;
+      const lockUntil = failed >= maxErrors ? new Date(Date.now() + (deps.passwordLockMs ?? 30 * 60 * 1000)).toISOString() : null;
+      await deps.share.recordPasswordFailure(row.id, failed, lockUntil);
+      if (lockUntil) {
+        throw new AppError(423, 'PASSWORD_LOCKED', { retry_after_minutes: 30 }, '密码错误次数过多，链接已锁定 30 分钟');
+      }
+      throw new AppError(423, 'PASSWORD_REQUIRED', { wrong_password: true }, '访问密码不正确');
+    }
+    await deps.share.resetPasswordFailures(row.id);
+  }
+
+  const plan = await deps.share.findPublicPlan(row.plan_id);
+  if (!plan || plan.deleted_at) {
+    throw new AppError(410, 'LINK_REVOKED', {}, '该旅行已被删除，链接不可用');
+  }
+
+  const itineraryRow = await deps.share.findActiveItinerary(row.plan_id);
+  const itinerary = itineraryRow
+    ? {
+        data: safeParseObject(itineraryRow.data_json),
+        phases: safeParseArray<Phase>(itineraryRow.phases_json),
+        contractVersion: itineraryRow.contract_version,
+        rendererVersion: itineraryRow.renderer_version,
+      }
+    : null;
+
+  const cacheKey = `${SHARE_CACHE_PREFIX}${tokenHash}:${itineraryRow?.id ?? 'none'}`;
+  const cached = deps.cache.get<PublicPlanDTO>(cacheKey);
+  if (cached) return cached;
+
+  const roster = safeParseArray<string[]>(plan.public_roster_json)
+    .map((entry) => (typeof entry === 'string' ? entry : (entry as { display_name?: string })?.display_name ?? ''))
+    .filter((name) => name.length > 0);
+
+  const dto = buildPublicPlanDTO({
+    shareId: row.id,
+    includeBudget: row.include_budget === 1,
+    showMembers: row.show_members === 1,
+    includeNotes: row.include_notes === 1,
+    generatedAt: nowIso(),
+    plan: {
+      name: plan.name,
+      subtitle: plan.subtitle,
+      origin: plan.origin,
+      destinations: safeParseArray<string[]>(plan.destinations_json).filter((item) => typeof item === 'string'),
+      headcount: plan.headcount,
+      start_date: plan.start_date,
+      end_date: plan.end_date,
+      days: plan.days,
+      publicRoster: roster,
+    },
+    itinerary: itinerary
+      ? {
+          data: itinerary.data,
+          phases: itinerary.phases,
+          contractVersion: itinerary.contractVersion,
+          rendererVersion: itinerary.rendererVersion,
+        }
+      : null,
+  });
+
+  deps.cache.set(cacheKey, dto);
+
+  await deps.share.incrementViewCount(row.id, nowIso());
+  await deps.share.logAccess({
+    id: newId('slog'),
+    linkId: row.id,
+    visitedAt: nowIso(),
+    ipPrefix: ipPrefix(ip),
+    userAgent,
+  });
+
+  return dto;
+}
+
+/** 安全解析 JSON 对象。 */
+function safeParseObject(text: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 安全解析 JSON 数组。 */
+function safeParseArray<T>(text: string): T[] {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 生成分享链接用的内部令牌（保留给未来的「重发链接」能力）。 */
+export function issueShareToken(): string {
+  return newToken(16);
+}

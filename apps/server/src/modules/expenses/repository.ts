@@ -1,0 +1,305 @@
+/**
+ * 记账域仓储（账单）。
+ *
+ * 【金额口径】一律整数「分」；`fx_rate` 为快照比例。
+ * 【时间口径】一律 ISO 8601 UTC 文本（`occurred_on` 为 YYYY-MM-DD）。
+ */
+import type { Database, Row } from '../../db/driver/types.js';
+import { nowIso } from '../../lib/ids.js';
+
+/** 账单行。 */
+export interface ExpenseRow extends Row {
+  id: string;
+  plan_id: string;
+  occurred_on: string;
+  phase_id: string | null;
+  phase_auto: number;
+  category: string;
+  payment_method: string;
+  payer_id: string;
+  amount: number;
+  amount_cny: number;
+  currency: string;
+  fx_rate: number | null;
+  unit_basis: string;
+  unit_price: number | null;
+  quantity: number | null;
+  split_mode: string;
+  participants_json: string;
+  shares_json: string;
+  note: string | null;
+  receipts_json: string | null;
+  related_expense_id: string | null;
+  revision: number;
+  field_versions_json: string;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 账单列表筛选条件。 */
+export interface ExpenseFilters {
+  from?: string | undefined;
+  to?: string | undefined;
+  phase?: string | undefined;
+  category?: string | undefined;
+  method?: string | undefined;
+  member?: string | undefined;
+  page?: number | undefined;
+  pageSize?: number | undefined;
+}
+
+/** 账单仓储。 */
+export class ExpenseRepository {
+  constructor(private readonly db: Database) {}
+
+  /** 列出计划账单（可按付款人/参与人过滤）。 */
+  async listByPlan(
+    planId: string,
+    filters: ExpenseFilters,
+    restrictTo?: { payerId?: string; participantIds?: string[] },
+  ): Promise<ExpenseRow[]> {
+    const where: string[] = ['plan_id = ?', 'deleted_at IS NULL'];
+    const params: (string | number | null)[] = [planId];
+
+    if (filters.from) {
+      where.push('occurred_on >= ?');
+      params.push(filters.from);
+    }
+    if (filters.to) {
+      where.push('occurred_on <= ?');
+      params.push(filters.to);
+    }
+    if (filters.phase !== undefined) {
+      where.push('phase_id = ?');
+      params.push(filters.phase);
+    }
+    if (filters.category) {
+      where.push('category = ?');
+      params.push(filters.category);
+    }
+    if (filters.method) {
+      where.push('payment_method = ?');
+      params.push(filters.method);
+    }
+    if (filters.member) {
+      where.push('(payer_id = ? OR participants_json LIKE ?)');
+      params.push(filters.member, `%"${filters.member}"%`);
+    }
+
+    // 【角色裁剪】participant 只看「自己付款 或 自己参与」的账单（服务端接口清单 E01）。
+    if (restrictTo?.payerId && restrictTo.participantIds && restrictTo.participantIds.length > 0) {
+      const placeholders = restrictTo.participantIds.map(() => '?').join(', ');
+      where.push(`(payer_id = ? OR participants_json LIKE ? OR id IN (
+        SELECT id FROM expenses WHERE plan_id = ? AND deleted_at IS NULL AND (
+          payer_id IN (${placeholders}) OR participants_json LIKE ?
+        )
+      ))`);
+      params.push(restrictTo.payerId, `%"${restrictTo.payerId}"%`, planId, ...restrictTo.participantIds, `%"${restrictTo.payerId}"%`);
+    }
+
+    const page = Math.max(1, filters.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, filters.pageSize ?? 100));
+
+    const { rows } = await this.db.query<ExpenseRow>(
+      `SELECT * FROM expenses
+        WHERE ${where.join(' AND ')}
+        ORDER BY occurred_on DESC, created_at DESC, id ASC
+        LIMIT ? OFFSET ?`,
+      [...params, pageSize, (page - 1) * pageSize],
+    );
+    return rows;
+  }
+
+  /** 列出计划全部未删除账单（结算 / 汇总用，不分页）。 */
+  async listAllByPlan(planId: string): Promise<ExpenseRow[]> {
+    const { rows } = await this.db.query<ExpenseRow>(
+      'SELECT * FROM expenses WHERE plan_id = ? AND deleted_at IS NULL ORDER BY occurred_on ASC, id ASC',
+      [planId],
+    );
+    return rows;
+  }
+
+  /** 按 id 查账单。 */
+  async findByPlanAndId(planId: string, expenseId: string): Promise<ExpenseRow | undefined> {
+    const { rows } = await this.db.query<ExpenseRow>('SELECT * FROM expenses WHERE plan_id = ? AND id = ?', [
+      planId,
+      expenseId,
+    ]);
+    return rows[0];
+  }
+
+  /** 插入账单。 */
+  async create(input: {
+    id: string;
+    planId: string;
+    occurredOn: string;
+    phaseId: string | null;
+    phaseAuto: boolean;
+    category: string;
+    paymentMethod: string;
+    payerId: string;
+    amount: number;
+    amountCny: number;
+    currency: string;
+    fxRate: number | null;
+    unitBasis: string;
+    unitPrice: number | null;
+    quantity: number | null;
+    splitMode: string;
+    participants: string[];
+    shares: Record<string, number>;
+    note: string | null;
+    receipts: string[];
+    relatedExpenseId: string | null;
+    createdAt: string;
+  }): Promise<void> {
+    await this.db.exec(
+      `INSERT INTO expenses (id, plan_id, occurred_on, phase_id, phase_auto, category, payment_method,
+                            payer_id, amount, amount_cny, currency, fx_rate, unit_basis, unit_price,
+                            quantity, split_mode, participants_json, shares_json, note, receipts_json,
+                            related_expense_id, revision, field_versions_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
+      [
+        input.id,
+        input.planId,
+        input.occurredOn,
+        input.phaseId,
+        input.phaseAuto ? 1 : 0,
+        input.category,
+        input.paymentMethod,
+        input.payerId,
+        input.amount,
+        input.amountCny,
+        input.currency,
+        input.fxRate,
+        input.unitBasis,
+        input.unitPrice,
+        input.quantity,
+        input.splitMode,
+        JSON.stringify(input.participants),
+        JSON.stringify(input.shares),
+        input.note,
+        JSON.stringify(input.receipts),
+        input.relatedExpenseId,
+        input.createdAt,
+        input.createdAt,
+      ],
+    );
+  }
+
+  /** 更新账单（乐观锁 + 字段级版本）。 */
+  async update(
+    planId: string,
+    expenseId: string,
+    patch: Record<string, unknown>,
+    expectedRevision: number | null,
+  ): Promise<boolean> {
+    const columns: Record<string, unknown> = {};
+    const fieldVersions: Record<string, string> = {};
+    const at = nowIso();
+
+    const mapping: Record<string, string> = {
+      occurred_on: 'occurred_on',
+      phase_id: 'phase_id',
+      category: 'category',
+      payment_method: 'payment_method',
+      payer_id: 'payer_id',
+      amount: 'amount',
+      amount_cny: 'amount_cny',
+      currency: 'currency',
+      fx_rate: 'fx_rate',
+      unit_basis: 'unit_basis',
+      unit_price: 'unit_price',
+      quantity: 'quantity',
+      split_mode: 'split_mode',
+      note: 'note',
+      related_expense_id: 'related_expense_id',
+    };
+
+    for (const [key, column] of Object.entries(mapping)) {
+      if (patch[key] !== undefined) {
+        columns[column] = patch[key];
+        fieldVersions[key] = at;
+      }
+    }
+    if (patch['participants'] !== undefined) {
+      columns['participants_json'] = JSON.stringify(patch['participants']);
+      fieldVersions['participants'] = at;
+    }
+    if (patch['shares'] !== undefined) {
+      columns['shares_json'] = JSON.stringify(patch['shares']);
+      fieldVersions['shares'] = at;
+    }
+    if (patch['phase_auto'] !== undefined) {
+      columns['phase_auto'] = patch['phase_auto'] ? 1 : 0;
+      fieldVersions['phase_auto'] = at;
+    }
+
+    const keys = Object.keys(columns);
+    if (keys.length === 0) return true;
+
+    const assignments = [...keys, 'updated_at'].map((key) => `${key} = ?`).join(', ');
+    const params: (string | number | null)[] = keys.map((key) => columns[key] as string | number | null);
+    params.push(at);
+
+    let sql = `UPDATE expenses SET ${assignments}, revision = revision + 1 WHERE plan_id = ? AND id = ? AND deleted_at IS NULL`;
+    const full: (string | number | null)[] = [...params, planId, expenseId];
+    if (expectedRevision !== null) {
+      sql += ' AND revision = ?';
+      full.push(expectedRevision);
+    }
+    const changed = await this.db.exec(sql, full);
+    return changed > 0;
+  }
+
+  /** 合并字段级版本快照。 */
+  async mergeFieldVersions(planId: string, expenseId: string, patch: Record<string, string>): Promise<void> {
+    const { rows } = await this.db.query<{ field_versions_json: string }>(
+      'SELECT field_versions_json FROM expenses WHERE plan_id = ? AND id = ?',
+      [planId, expenseId],
+    );
+    const current = rows[0] ? (JSON.parse(rows[0].field_versions_json) as Record<string, string>) : {};
+    await this.db.exec('UPDATE expenses SET field_versions_json = ? WHERE plan_id = ? AND id = ?', [
+      JSON.stringify({ ...current, ...patch }),
+      planId,
+      expenseId,
+    ]);
+  }
+
+  /** 软删除账单。 */
+  async softDelete(planId: string, expenseId: string): Promise<boolean> {
+    const changed = await this.db.exec(
+      'UPDATE expenses SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE plan_id = ? AND id = ? AND deleted_at IS NULL',
+      [nowIso(), nowIso(), planId, expenseId],
+    );
+    return changed > 0;
+  }
+
+  /** 恢复账单。 */
+  async restore(planId: string, expenseId: string): Promise<boolean> {
+    const changed = await this.db.exec(
+      'UPDATE expenses SET deleted_at = NULL, updated_at = ?, revision = revision + 1 WHERE plan_id = ? AND id = ? AND deleted_at IS NOT NULL',
+      [nowIso(), planId, expenseId],
+    );
+    return changed > 0;
+  }
+
+  /** 统计计划账单数。 */
+  async countByPlan(planId: string): Promise<number> {
+    const { rows } = await this.db.query<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM expenses WHERE plan_id = ? AND deleted_at IS NULL',
+      [planId],
+    );
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  /** 判断计划是否存在账单。 */
+  async hasAny(planId: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM expenses WHERE plan_id = ? AND deleted_at IS NULL',
+      [planId],
+    );
+    return Number(rows[0]?.total ?? 0) > 0;
+  }
+}

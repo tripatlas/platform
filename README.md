@@ -1,0 +1,207 @@
+# TripAtlas 平台仓（tripatlas-platform）
+
+> **旅行计划 + 行程可视化 + 团队记账** 应用的平台仓。
+>
+> 本仓由三部分组成，并附带**单机部署**底座：
+>
+> | 组成 | 位置 | 职责 |
+> |---|---|---|
+> | **Web 前端** | `apps/web` | React + Vite 单页应用；行程三个 Tab、记账、团队、分享页、平台管理页 |
+> | **服务端** | `apps/server` | Express 4 + 驱动抽象层；48 个业务接口、平台级治理、审计、分享隔离 |
+> | **共享包** | `packages/shared` | **唯一真源**：数据契约、金额/分摊/阶段引擎、同源渲染器、导入解析、导出与迁移 |
+> | **部署底座** | `Dockerfile` / `docker-compose.yml` / `docker/` | 默认**单容器 + 内嵌 SQLite**；Postgres 为可选 profile |
+
+移动端壳与平台适配在**独立的客户端仓**（`tripatlas-client`）里 —— 它**不含任何业务逻辑实现**：
+行程渲染、契约解析、记账计算、指纹校验全部来自本仓的 `@tripatlas/shared`。
+因此本仓是「Web / 移动端 / 导出 HTML」三方**同源**的唯一实现处。
+
+---
+
+## 目录结构
+
+```
+tripatlas-platform/
+├── package.json                 # npm workspaces 根（workspaces: ["packages/*"]）
+├── tsconfig.base.json           # TS 严格模式基线（strict + noUncheckedIndexedAccess）
+├── Dockerfile                   # 多阶段构建（共享包在镜像内「以源码方式」安装）
+├── docker-compose.yml           # 默认单容器 + 内嵌 SQLite；`--profile postgres` 可选双容器
+├── .env.example                 # 环境变量契约
+├── docker/
+│   ├── entrypoint.sh            # 容器启动：wait-for-db → migrate → server
+│   ├── backup.sh                # 备份调度（VACUUM INTO 生成一致性副本）
+│   └── backup-sqlite.mjs        # SQLite 一致性备份实现
+├── .github/workflows/
+│   ├── ci.yml                   # CI：类型检查 / 测试 / 构建 / Docker
+│   └── publish-shared.yml       # 共享包发布到 GitHub Packages
+├── apps/
+│   ├── web/                     # Web 前端（Vite + React + TS）
+│   │   ├── src/api/             # 按领域拆分的 API 客户端
+│   │   ├── src/components/      # 组件层
+│   │   ├── src/hooks/           # hooks 层
+│   │   ├── src/pages/           # 页面层
+│   │   ├── src/styles/          # 主题与全局样式
+│   │   └── test/qa-web/         # 独立复核用例
+│   └── server/                  # 服务端（Express 4 + 驱动抽象层）
+│       ├── src/app.ts           # 应用装配（中间件链 → 路由分区 → 统一错误处理）
+│       ├── src/config.ts        # 环境变量解析与校验
+│       ├── src/db/              # 连接工厂 / 驱动抽象层 / 迁移执行器 / 迁移脚本
+│       ├── src/lib/             # 能力矩阵、审计、错误码、加密、幂等、异步错误传递
+│       ├── src/middleware/      # 鉴权、RBAC、超管守卫、校验、限流、错误处理
+│       ├── src/modules/         # 业务模块（auth / plans / itinerary / expenses /
+│       │                        #   members / share / receipts / sync / admin）
+│       └── test/                # Vitest 用例（契约 / 审计 / 隔离 / 分享 DTO / 超管）
+└── packages/shared/             # @tripatlas/shared —— 唯一真源
+    ├── src/
+    │   ├── types/               # 行程域 / 记账域类型（两个分离的数据域）
+    │   ├── constants/           # 全部枚举常量与合法性判定
+    │   ├── contract/            # 契约版本、数据区标记、骨架指纹、TemplateMeta
+    │   ├── styles/              # 样式令牌（受保护配色契约 + L3 覆盖）
+    │   ├── money/               # 金额引擎（整数、.5 取偶、不可二次相乘）
+    │   ├── split/               # 分摊与结算（余数确定性、最少转账、双人均）
+    │   ├── phase/               # 住宿基地与阶段推导、账单阶段归属
+    │   ├── budget/              # 预算估算汇总（与实际支出完全隔离）
+    │   ├── renderer/            # 同源渲染器（App / 导出 HTML 共用同一份实现）
+    │   ├── parser/              # 导入解析器（三通道、7 维校验、L0–L3）
+    │   ├── export/              # 契约包 HTML 导出
+    │   ├── migrate/             # 旧格式 → 新契约迁移
+    │   └── __fixtures__/        # 参考样例回归基线
+    ├── test/                    # Vitest 用例（模块级 + qa/ 回归基线组）
+    └── scripts/extract-fixture.mjs  # 从参考样例 HTML 重新生成回归基线 fixture
+```
+
+---
+
+## 常用命令
+
+> 根 `package.json` 的 workspaces 只覆盖 `packages/*`，
+> 因此 **`apps/web` 与 `apps/server` 需要在自己的目录里执行**。
+
+### 全仓（共享包）
+
+```bash
+npm install          # 安装依赖（根 workspaces：packages/*）
+npm run typecheck    # 共享包类型检查
+npm test             # 共享包测试
+npm run build        # 产出 packages/shared/dist（ESM + .d.ts）
+```
+
+### 服务端（`apps/server`）
+
+```bash
+cd apps/server
+npm install
+npm run typecheck    # tsc --noEmit
+npm run lint         # ESLint（含结构性禁令规则）
+npm test             # Vitest
+npm run build        # tsc → dist/
+npm run migrate      # 执行数据库迁移
+npm start            # node dist/index.js
+```
+
+### Web 前端（`apps/web`）
+
+```bash
+cd apps/web
+npm install
+npm run dev          # Vite 开发服务器
+npm run typecheck
+npm test
+npm run build        # 类型检查 + vite build
+```
+
+### 部署底座
+
+```bash
+cp .env.example .env        # 填入 JWT_SECRET / SECRET_KEY（必填）
+docker compose up -d        # 默认：单容器 server + 内嵌 SQLite + 数据卷
+docker compose logs -f server
+curl http://localhost:8080/healthz    # 存活探针（不查依赖）
+curl http://localhost:8080/readyz     # 就绪探针（DB 连通 + 迁移完成）
+```
+
+需要 Postgres 时（**同一份 compose，不维护第二套编排**）：
+
+```bash
+docker compose --profile postgres up -d server-postgres db
+```
+
+### 重新生成回归基线 fixture
+
+```bash
+cd packages/shared
+node scripts/extract-fixture.mjs <源 HTML 路径> [输出 JSON 路径] [--title <标题>] [--year <年份>]
+```
+
+源文件**必须显式传参**（仓库内不保存任何个人机器上的路径）；缺参数时脚本打印用法并以非零码退出。
+
+---
+
+## 核心口径（务必先读）
+
+以下口径是 Web 前端、服务端、共享包与导出 HTML **共同遵守**的唯一标准。
+本节是仓库内**唯一可核对的来源** —— 各包注释中的「核心口径」「回归基线」指向均指回这里。
+
+| 主题 | 口径 |
+|---|---|
+| 货币 | 一律**整数金额**，禁止浮点金额。账单域用**分**，预算域用**元** |
+| 均价 | `avg = (low + high) / 2`，四舍五入，**恰为 .5 时取偶** |
+| 人均 | 合计 ÷ 出行人数（参考样例 ÷3） |
+| 不可二次相乘 | 「×人数」只在**录入时**发生一次（`money.computeTotal`），汇总时绝不二次乘 |
+| 均分余数 | 按成员列表**固定顺序**依次 +1 分，保证 Σ 份额 === 总额、结果可复现 |
+| 双人均 | 团队人均（团队总额 ÷ N）与分摊口径人均（Σ 每人份额 ÷ N）**两个值都要算** |
+| 预算 vs 实际 | 预算估算（行程域）与实际支出（记账域）**绝不合并** |
+| 阶段 | 由住宿基地自动推导；**跨阶段日归前一阶段**并打标；账单可手动覆盖（`phase_auto=false`） |
+| 配色契约 | **8 项**受保护色值：`--air=#2563eb` `--road=#0f766e` `--city=#b45309` `--walk=#64748b` `--within=#7c3aed` `--accent=#0f766e` `--soft=#e8f3f1` `--warn=#fff7ed` —— App 与导出 HTML 必须一致 |
+| 同源渲染 | 渲染**只有一份实现**，同时被「App 内渲染」与「导出 HTML」使用 |
+| 导入 | 只覆盖**行程域**，账单永不被导入影响 |
+
+---
+
+## 回归基线（参考样例《2027 示例行程》）
+
+本节是解析、渲染、地图、费用汇总的**回归基线**与对拍标准，也是共享包 `test/qa/` 的断言来源。
+
+- 38 条预算项：节俭 **¥17,540** / 舒适 **¥29,630** / 均价 **¥23,585** / 人均 **¥7,862**（÷3）
+- 分类别：机票 7800/11700、住宿 3200/7200、当地交通 1800/3200、门票 2040/3330、餐饮 2700/4200
+- 行程：9 天 8 晚 / 32 地点 / 38 交通段 / 27 条餐食 / 30 条公交明细
+- 阶段：西双版纳 4 晚（D1–D5）、腾冲 3 晚（D5–D8）、芒市 1 晚（D8–D9）；D5、D8 为跨阶段日
+
+---
+
+## 服务端接口一览
+
+服务端对外提供 **48 个业务接口**（`A01`–`A19` / `P` / `I` / `E` / `M` / `S` / `Y` / `R` 编号），
+另有 **3 个超管禁止项拒绝端点**（命中默认禁止项时返回 403 并强制留痕）
+与 **3 个健康检查端点**，合计 **54 条路由**。
+
+| 域 | 编号 | 接口数 |
+|---|---|---|
+| 认证 | `A01`–`A04`：注册 / 登录 / 登出 / `GET /api/me` | 4 |
+| 计划 | `P01`–`P06`：列表 / 创建 / 详情 / 更新 / 软删除 / 恢复 | 6 |
+| 行程 | `I01`–`I06`：读取 / 版本详情 / 新建版本 / 激活 / 删除 / 阶段覆盖 | 6 |
+| 记账 | `E01`–`E08`：列表 / 新建 / 编辑 / 软删除 / 恢复 / 汇总 / 结算 / 我的账目 | 8 |
+| 成员 | `M01`–`M06`：成员列表 / 邀请 / 接受邀请 / 改角色 / 移除 / 转移所有权 | 6 |
+| 分享 | `S01`–`S03` + `S10`：创建链接 / 列表 / 撤销 / 匿名公开读取 | 4 |
+| 同步 | `Y01`–`Y02`：push / pull | 2 |
+| 票据 | `R01`–`R02`：上传 / 读取 | 2 |
+| 平台治理 | `A10`–`A19`：计划列表 / 用户列表 / 审计列表 / 封禁 / 解封 / 重置口令 / 授予超管 / 回收超管 / 计划详情 / 治理标记 | 10 |
+| 超管禁止项 | `A21`–`A23`：改他人账单金额 / 代他人支付 / 删他人分享链接（**只拒绝并留痕**） | 3 |
+| 健康检查 | `H01`–`H03`：`GET /api/health`、`GET /healthz`、`GET /readyz` | 3 |
+
+接口的权限、幂等语义与错误码映射由服务端**强制**，前端隐藏只是体验优化。
+`DELETE /api/admin/audit-logs/:id` **不存在**（审计只增不改、不可删除）。
+
+三条不可让步的结构性约束（均由**工具层**强制，而非靠自觉）：
+
+1. **分享物理隔离** —— `src/modules/share/**` 不得 import 记账域 / 成员域仓储；
+   ESLint `no-restricted-imports` + 一条断言依赖图闭包的测试共同守住。
+2. **权限分层正交** —— 平台级角色（`users.platform_role`）与计划级角色（`plan_members.role`）**分表**，
+   超级管理员**不出现在任何旅行的成员列表**；`requireSuperAdmin` 与 `requirePlanRole` 可叠加。
+3. **审计只增不改** —— 审计表只有 INSERT 入口，除 `src/lib/audit.ts` 外任何位置都不得出现
+   `UPDATE audit_log` / `DELETE FROM audit_log`（ESLint 规则 + 服务端不提供任何删除接口）。
+
+---
+
+## 许可
+
+MIT，见 [LICENSE](./LICENSE)。

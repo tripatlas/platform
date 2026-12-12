@@ -1,0 +1,153 @@
+/**
+ * 地图视图（可降级）。
+ * ---------------------------------------------------------------
+ * 【红线 · 地图可降级】
+ * - 首选：高德 JS API 2.0（key 来自 `VITE_AMAP_KEY`）；
+ * - 降级顺序：`key 缺失` → `SDK 加载失败` → `初始化异常` → **地点列表视图**；
+ *   降级**不报错、不阻断浏览**。
+ * - 供应商可替换：实际渲染委托给 `src/lib/mapAdapter.ts` 的适配器。
+ *
+ * 【数据来源】地图数据来自同源渲染器输出的 `MapPayload`
+ * （`#trip-map-data`），**不是**前端另算的一份。
+ */
+
+import { useEffect, useRef, useState } from 'react';
+import type { MapPayload } from '@tripatlas/shared/renderer';
+import { PLACE_TYPE_LABELS } from '@tripatlas/shared/constants';
+import type { PlaceType } from '@tripatlas/shared/types';
+import { getMapAdapter, type MapInstance } from '../lib/mapAdapter';
+
+/** 地图视图属性。 */
+export interface MapViewProps {
+  /** 渲染器输出的地图序列化数据。 */
+  payload: MapPayload | null;
+  /** 需要聚焦的地点 key。 */
+  focusKeys?: string[];
+  /** 是否允许加载真实地图（分享页默认关闭 → 纯列表，省访客侧配额）。 */
+  enableMap?: boolean;
+  /** 地点被点击时的回调。 */
+  onSelectPlace?: (key: string) => void;
+}
+
+/** 地点列表视图（降级形态）。 */
+export function PlaceListView({
+  payload,
+  onSelectPlace,
+}: {
+  payload: MapPayload | null;
+  onSelectPlace?: (key: string) => void;
+}): JSX.Element {
+  const places = payload?.places ?? [];
+  if (places.length === 0) {
+    return (
+      <div className="ta-map-fallback" data-testid="map-fallback">
+        <div className="ta-map-fallback__head">地点列表（本次行程没有可落点的地点）</div>
+      </div>
+    );
+  }
+  return (
+    <div className="ta-map-fallback" data-testid="map-fallback">
+      <div className="ta-map-fallback__head">
+        离线：显示地点列表（{places.length} 个地点）· 坐标系统：GCJ-02
+      </div>
+      <ul className="ta-map-fallback__list">
+        {places.map((place) => (
+          <li key={place.key} className="ta-map-fallback__item">
+            <span
+              className="ta-map-fallback__dot"
+              style={{
+                background: payload?.mode_colors['within'] ?? 'var(--muted)',
+              }}
+            />
+            <span style={{ flex: 1 }}>{place.name}</span>
+            <span className="ta-muted ta-small">
+              {PLACE_TYPE_LABELS[place.type as PlaceType] ?? place.type}
+              {place.lat !== undefined && place.lng !== undefined
+                ? ` · ${place.lat.toFixed(3)}, ${place.lng.toFixed(3)}`
+                : ' · 无坐标'}
+            </span>
+            {onSelectPlace ? (
+              <button
+                type="button"
+                className="ta-small"
+                style={{ color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer' }}
+                onClick={() => onSelectPlace(place.key)}
+              >
+                聚焦
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 地图视图。 */
+export function MapView({
+  payload,
+  focusKeys = [],
+  enableMap = true,
+  onSelectPlace,
+}: MapViewProps): JSX.Element {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const instanceRef = useRef<MapInstance | null>(null);
+  const [degraded, setDegraded] = useState(false);
+
+  /** 初始化地图（只初始化一次；Tab 切换只改显隐，不销毁实例）。 */
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !payload) return undefined;
+    const adapter = getMapAdapter();
+    if (!enableMap || !adapter.isConfigured()) {
+      setDegraded(true);
+      return undefined;
+    }
+    let cancelled = false;
+    void adapter.createMap(container, payload).then((instance) => {
+      if (cancelled) {
+        instance?.destroy();
+        return;
+      }
+      if (!instance) {
+        setDegraded(true);
+        return;
+      }
+      instanceRef.current = instance;
+      setDegraded(false);
+    });
+    return () => {
+      cancelled = true;
+      instanceRef.current?.destroy();
+      instanceRef.current = null;
+    };
+  }, [payload, enableMap]);
+
+  /** 聚焦请求。 */
+  useEffect(() => {
+    if (focusKeys.length === 0) return;
+    instanceRef.current?.focus(focusKeys);
+  }, [focusKeys]);
+
+  if (!payload) {
+    return (
+      <div className="ta-map-fallback" data-testid="map-fallback">
+        <div className="ta-map-fallback__head">暂无地点数据</div>
+      </div>
+    );
+  }
+
+  if (degraded) {
+    return <PlaceListView payload={payload} onSelectPlace={onSelectPlace} />;
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="map-canvas"
+      style={{ width: '100%', height: '100%', minHeight: 240, background: 'var(--bg)' }}
+    />
+  );
+}
+
+export default MapView;

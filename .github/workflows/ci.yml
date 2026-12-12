@@ -1,0 +1,153 @@
+name: ci
+
+# 平台仓（tripatlas/platform）的 CI。
+# ---------------------------------------------------------------
+# 门禁：
+#   ① 共享包 @tripatlas/shared —— 类型检查 / 测试 / 构建（发布前的最后一道闸）
+#   ② Web 前端 apps/web —— 类型检查 / 测试 / 生产构建
+#   ③ 服务端 apps/server —— 类型检查 / 测试 / lint / 生产构建
+#   ④ Docker 镜像 —— 能否真正构建出可运行的镜像（/healthz 与 /readyz 自检）
+#
+# 本仓完全自包含：共享包通过 workspace 内的 file: 依赖引用，不依赖任何仓外目录。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  shared:
+    name: 共享包 · 类型检查 / 测试 / 构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - run: npm ci
+
+      - name: 类型检查
+        run: npm run typecheck --workspace=@tripatlas/shared
+
+      - name: 测试
+        run: npm test --workspace=@tripatlas/shared
+
+      - name: 构建
+        run: npm run build --workspace=@tripatlas/shared
+
+  web:
+    name: Web 前端 · 类型检查 / 测试 / 构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+
+      # 共享包必须先构建：Web 端通过 workspace 内的 file: 依赖引用其 dist 产物
+      - run: npm ci
+      - run: npm run build --workspace=@tripatlas/shared
+
+      - name: 安装 Web 端依赖
+        run: npm ci
+        working-directory: apps/web
+
+      - name: 类型检查
+        run: npm run typecheck
+        working-directory: apps/web
+
+      - name: 测试
+        run: npm test
+        working-directory: apps/web
+
+      - name: 生产构建
+        run: npm run build
+        working-directory: apps/web
+
+  server:
+    name: 服务端 · 类型检查 / 测试 / lint / 构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/server/package-lock.json
+
+      - run: npm ci
+      - run: npm run build --workspace=@tripatlas/shared
+
+      - name: 安装服务端依赖
+        run: npm ci
+        working-directory: apps/server
+
+      - name: 类型检查
+        run: npm run typecheck
+        working-directory: apps/server
+
+      - name: 测试
+        run: npm test
+        working-directory: apps/server
+
+      - name: lint
+        run: npm run lint
+        working-directory: apps/server
+
+      - name: 生产构建
+        run: npm run build
+        working-directory: apps/server
+
+  docker:
+    name: Docker 镜像构建与健康检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 构建镜像
+        run: docker build -t tripatlas/platform:ci .
+
+      - name: 启动容器并验证健康检查
+        # 【为什么这里要自己造 .env】compose 的 `JWT_SECRET` / `SECRET_KEY` 是**必填**
+        # （缺失即启动失败，这是有意的安全约束）。CI 里没有 .env 文件，
+        # 所以用一次性随机值注入 —— 只用于跑通探针，绝不进入镜像层。
+        env:
+          JWT_SECRET: ci-only-jwt-secret-000000000000000000000000
+          SECRET_KEY: ci-only-app-secret-000000000000000000000000
+        run: |
+          docker compose up -d server
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then
+              echo "healthz / readyz 均已就绪"
+              docker compose logs --tail=50 server
+              docker compose down -v
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::容器在 60 秒内未通过健康检查"
+          docker compose logs --tail=100 server
+          docker compose down -v
+          exit 1

@@ -1,0 +1,72 @@
+name: publish-shared
+
+# 把共享包 @tripatlas/shared 发布到 GitHub Packages。
+# ---------------------------------------------------------------
+# 触发方式：
+#   ① 手动触发（workflow_dispatch）—— 首次发布用这个；
+#   ② 打标签 `shared-v*` —— 版本发布用这个。
+#
+# 客户端仓通过 `@tripatlas/shared@^0.1.0` 从本 registry 安装，
+# 因此每次发布后，客户端执行一次 `npm install` 即可拿到新版本。
+#
+# 鉴权使用仓库自带的 GITHUB_TOKEN（自带 packages: write 权限），
+# 不需要任何个人访问令牌入库。
+
+on:
+  push:
+    tags:
+      - 'shared-v*'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: '只做打包与校验，不真正发布'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: 构建并发布 @tripatlas/shared
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://npm.pkg.github.com
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - run: npm ci
+
+      - name: 类型检查
+        run: npm run typecheck --workspace=@tripatlas/shared
+
+      - name: 测试
+        run: npm test --workspace=@tripatlas/shared
+
+      - name: 构建
+        run: npm run build --workspace=@tripatlas/shared
+
+      - name: 校验待发布内容
+        run: |
+          cd packages/shared
+          npm pack --dry-run
+          test -f dist/index.js || { echo "::error::dist/index.js 缺失，构建未产出"; exit 1; }
+          test -f dist/index.d.ts || { echo "::error::dist/index.d.ts 缺失，类型声明未产出"; exit 1; }
+
+      - name: 发布
+        if: ${{ !inputs.dry-run }}
+        working-directory: packages/shared
+        run: npm publish --access restricted
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 仅打包不发布
+        if: ${{ inputs.dry-run }}
+        working-directory: packages/shared
+        run: npm pack

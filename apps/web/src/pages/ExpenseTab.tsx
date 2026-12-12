@@ -1,0 +1,513 @@
+/**
+ * 计划详情页 · 记账 Tab。
+ * ---------------------------------------------------------------
+ * 【口径来源】所有金额与汇总**全部**来自 `@tripatlas/shared`：
+ * - 份额：`splitEqual` / `splitByAmount` / `splitByRatio` / `splitExcludeAll`；
+ * - 结算：`settle`（最少转账笔数）；
+ * - 双人均：`personalStats`（团队人均 vs 分摊口径人均，**两个值都要能算出来**）；
+ * - 预算估算：`summarizeBudget`（与实际支出**永不合并**，只并列展示）。
+ *
+ * 【角色可见性】participant 只能看个人账单与自己的净额（没有「团队总额」与「全局结算」能力）。
+ */
+
+import { useMemo, useState } from 'react';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Snackbar from '@mui/material/Snackbar';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
+import TextField from '@mui/material/TextField';
+import { summarizeBudget } from '@tripatlas/shared/budget';
+import { avgOf } from '@tripatlas/shared/money';
+import { ExpenseForm } from '../components/ExpenseForm';
+import { SettlementPanel } from '../components/SettlementPanel';
+import { EmptyState } from '../components/EmptyState';
+import { useAsyncData } from '../hooks/useAsyncData';
+import {
+  computeExpensePhase,
+  computePersonalStats,
+  computeSettlement,
+  createExpense,
+  deleteExpense,
+  getActiveItinerary,
+  listExpenses,
+  listMembers,
+  restoreExpense,
+  safeTravelers,
+  updateExpense,
+} from '../data/repository';
+import { money } from '../lib/format';
+import type { Permissions } from '../hooks/usePermissions';
+import type { Plan } from '../data/types';
+import type { Expense, Member } from '@tripatlas/shared/types';
+
+/** 记账 Tab 属性。 */
+export interface ExpenseTabProps {
+  /** 计划 id。 */
+  planId: string;
+  /** 计划。 */
+  plan: Plan;
+  /** 权限。 */
+  permissions: Permissions;
+}
+
+/** 记账 Tab。 */
+export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.Element {
+  const [view, setView] = useState<'personal' | 'team'>('personal');
+  const [phaseFilter, setPhaseFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Expense | null>(null);
+  const [undoExpenseId, setUndoExpenseId] = useState<string | null>(null);
+
+  const { data: expenses, reload } = useAsyncData<Expense[]>(
+    () => listExpenses(planId),
+    [planId],
+  );
+  const { data: members } = useAsyncData<Member[]>(() => listMembers(planId), [planId]);
+  const { data: version } = useAsyncData(() => getActiveItinerary(planId), [planId]);
+
+  const rows = expenses ?? [];
+  const teamMembers = members ?? [];
+  const phases = version?.phases ?? [];
+
+  /** 双人均口径统计。 */
+  const stats = useMemo(() => computePersonalStats(rows, teamMembers), [rows, teamMembers]);
+  /** 结算。 */
+  const settlement = useMemo(() => computeSettlement(rows, teamMembers), [rows, teamMembers]);
+  /** 我自己的净额（参与角色唯一可见的结算口径）。 */
+  const myNet = useMemo(() => {
+    const id = permissions.myMemberId;
+    if (!id) return null;
+    return settlement.net[id] ?? 0;
+  }, [settlement, permissions.myMemberId]);
+  /** 预算估算（与实际支出永不合并）。 */
+  const budget = useMemo(
+    () => summarizeBudget(version?.data.budget_items ?? [], safeTravelers(plan.travelers)),
+    [version, plan.travelers],
+  );
+
+  /** 按阶段汇总（估算 vs 实际）。 */
+  const phaseSummary = useMemo(() => {
+    const buckets = new Map<
+      string,
+      { name: string; actual: number; estimated: number }
+    >();
+    for (const phase of phases) {
+      buckets.set(phase.id, {
+        name: phase.name,
+        actual: 0,
+        estimated: avgOf(phase.budget_total_low ?? 0, phase.budget_total_high ?? 0),
+      });
+    }
+    let outside = 0;
+    for (const expense of rows) {
+      const attribution = computeExpensePhase(expense, phases, version?.data.days ?? []);
+      const key = attribution.phase_id ?? '__outside__';
+      if (!buckets.has(key)) {
+        buckets.set(key, { name: '行程外', actual: 0, estimated: 0 });
+      }
+      const bucket = buckets.get(key);
+      if (bucket) bucket.actual += expense.amount;
+    }
+    for (const [key, bucket] of buckets) {
+      if (key === '__outside__') outside = bucket.actual;
+    }
+    return { buckets: [...buckets.entries()].map(([id, bucket]) => ({ id, ...bucket })), outside };
+  }, [rows, phases, version]);
+
+  /** 当前视图可见的账单。 */
+  const visibleExpenses = useMemo(() => {
+    let list = rows;
+    if (!permissions.can('C09')) {
+      // 参与角色看不到他人分摊明细 → 只看自己付款的。
+      list = list.filter((expense) => expense.payer_id === permissions.myMemberId);
+    }
+    if (phaseFilter) list = list.filter((expense) => expense.phase_id === phaseFilter);
+    if (categoryFilter) list = list.filter((expense) => expense.category === categoryFilter);
+    return list;
+  }, [rows, permissions, phaseFilter, categoryFilter]);
+
+  const canSeeTeam = permissions.can('C08') && permissions.can('C10');
+  const effectiveView = canSeeTeam ? view : 'personal';
+
+  /** 打开「记一笔」（新增）。 */
+  const handleOpenCreate = (): void => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  /** 打开「编辑账单」。 */
+  const handleOpenEdit = (expense: Expense): void => {
+    setEditing(expense);
+    setFormOpen(true);
+  };
+
+  /** 保存账单（新增或编辑）。 */
+  const handleCreate = async (expense: Expense): Promise<void> => {
+    if (editing) {
+      await updateExpense(planId, editing.id, expense);
+    } else {
+      await createExpense(planId, expense);
+    }
+    setEditing(null);
+    setFormOpen(false);
+    await reload();
+  };
+
+  /** 删除账单（软删除，10 秒内可撤销）。 */
+  const handleDelete = async (expenseId: string): Promise<void> => {
+    await deleteExpense(planId, expenseId);
+    setUndoExpenseId(expenseId);
+    await reload();
+  };
+
+  /** 撤销删除。 */
+  const handleUndoDelete = async (): Promise<void> => {
+    if (!undoExpenseId) return;
+    await restoreExpense(planId, undoExpenseId);
+    setUndoExpenseId(null);
+    await reload();
+  };
+
+  const memberName = (id: string): string =>
+    teamMembers.find((member) => member.id === id)?.display_name ?? '未知成员';
+
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) minmax(280px, 380px)',
+        gap: 16,
+        padding: 16,
+        alignItems: 'start',
+        overflow: 'auto',
+      }}
+    >
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <Tabs value={effectiveView} onChange={(_e, next) => setView(next)} sx={{ minHeight: 34 }}>
+            <Tab label="个人账单" value="personal" />
+            <Tab label="团队账单" value="team" disabled={!canSeeTeam} />
+          </Tabs>
+          <div style={{ flex: 1 }} />
+          {permissions.can('C05') ? (
+            <Button
+              variant="contained"
+              size="small"
+              onClick={handleOpenCreate}
+              data-testid="add-expense"
+            >
+              ＋ 记一笔
+            </Button>
+          ) : null}
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, margin: '10px 0', flexWrap: 'wrap' }}>
+          <TextField
+            select
+            size="small"
+            label="阶段"
+            value={phaseFilter}
+            onChange={(event) => setPhaseFilter(event.target.value)}
+            sx={{ width: 170 }}
+          >
+            <MenuItem value="">全部</MenuItem>
+            {phases.map((phase) => (
+              <MenuItem key={phase.id} value={phase.id}>
+                {phase.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            size="small"
+            label="类型"
+            value={categoryFilter}
+            onChange={(event) => setCategoryFilter(event.target.value)}
+            sx={{ width: 140 }}
+          >
+            <MenuItem value="">全部</MenuItem>
+            {[...new Set(rows.map((expense) => expense.category))].map((category) => (
+              <MenuItem key={category} value={category}>
+                {category}
+              </MenuItem>
+            ))}
+          </TextField>
+        </div>
+
+        {visibleExpenses.length === 0 ? (
+          <EmptyState
+            compact
+            title="还没有账单"
+            description="记录第一笔支出，App 会按均分 / 指定金额 / 比例 / 排除成员自动分摊。"
+            actionLabel={permissions.can('C05') ? '＋ 记一笔' : undefined}
+            onAction={handleOpenCreate}
+          />
+        ) : (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+              <thead>
+                <tr style={{ background: 'var(--bg)' }}>
+                  <th style={{ textAlign: 'left', padding: 6 }}>日期</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>类别</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>付款人</th>
+                  <th style={{ textAlign: 'right', padding: 6 }}>金额</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>分摊</th>
+                  <th style={{ textAlign: 'right', padding: 6 }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleExpenses.map((expense) => (
+                  <tr key={expense.id} style={{ borderTop: '1px solid var(--line)' }}>
+                    <td style={{ padding: 6 }}>{expense.occurred_on}</td>
+                    <td style={{ padding: 6 }}>{expense.category}</td>
+                    <td style={{ padding: 6 }}>{memberName(expense.payer_id)}</td>
+                    <td style={{ padding: 6, textAlign: 'right', fontWeight: 600 }}>
+                      {money(expense.amount)}
+                    </td>
+                    <td style={{ padding: 6 }}>
+                      {expense.participants.length} 人 · {expense.split_mode}
+                    </td>
+                    <td style={{ padding: 6, textAlign: 'right' }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 4,
+                          justifyContent: 'flex-end',
+                        }}
+                      >
+                        {permissions.canEditExpense(expense) ? (
+                          <Button
+                            size="small"
+                            onClick={() => handleOpenEdit(expense)}
+                            data-testid={`edit-expense-${expense.id}`}
+                          >
+                            编辑
+                          </Button>
+                        ) : null}
+                        {permissions.canDeleteExpense(expense) ? (
+                          <Button
+                            size="small"
+                            color="error"
+                            onClick={() => void handleDelete(expense.id)}
+                            data-testid={`delete-expense-${expense.id}`}
+                          >
+                            删除
+                          </Button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Paper>
+        )}
+
+        <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
+          <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>结算清单</div>
+          <SettlementPanel
+            settlement={settlement}
+            members={teamMembers}
+            selfOnly={!permissions.can('C10')}
+            currentMemberId={permissions.myMemberId}
+          />
+        </Paper>
+      </div>
+
+      <div style={{ display: 'grid', gap: 12 }}>
+        {/*
+          「团队总支出 / 人均 / 预算进度」属于**团队级汇总**，
+          只有拥有该能力的角色可见；参与角色只看自己的应付/已付/净额，
+          以及**不含金额**的团队账单数。
+        */}
+        {permissions.can('C08') ? (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>团队总支出</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent)' }}>
+              {money(stats.team_total)}
+            </div>
+            <div className="ta-small ta-muted">人均（÷{stats.member_count}）</div>
+            <div style={{ fontSize: 16, fontWeight: 600 }}>{money(stats.team_per_capita)}</div>
+            {!stats.same ? (
+              <>
+                <div className="ta-small ta-muted" style={{ marginTop: 6 }}>
+                  分摊口径人均（不含私有支出）
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 600 }}>{money(stats.share_per_capita)}</div>
+              </>
+            ) : null}
+
+            {budget.item_count > 0 ? (
+              <div style={{ marginTop: 14 }}>
+                <div className="ta-small ta-muted">
+                  预算估算 {money(budget.avg * 100)}（非实际支出）
+                </div>
+                <div
+                  style={{
+                    height: 8,
+                    background: 'var(--bg)',
+                    borderRadius: 999,
+                    overflow: 'hidden',
+                    marginTop: 5,
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.round((stats.team_total / (budget.avg * 100 || 1)) * 100))}%`,
+                      height: '100%',
+                      background: 'var(--accent)',
+                    }}
+                  />
+                </div>
+                <div className="ta-small ta-muted" style={{ marginTop: 3 }}>
+                  {Math.round((stats.team_total / (budget.avg * 100 || 1)) * 1000) / 10}% 已用
+                </div>
+              </div>
+            ) : null}
+          </Paper>
+        ) : (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>我的账务</div>
+            {myNet === null ? (
+              <div className="ta-small ta-muted">尚未参与任何分摊。</div>
+            ) : (
+              <>
+                <div className="ta-small ta-muted">应付</div>
+                <div style={{ fontSize: 16, fontWeight: 600 }}>
+                  {money(settlement.due[permissions.myMemberId ?? ''] ?? 0)}
+                </div>
+                <div className="ta-small ta-muted" style={{ marginTop: 6 }}>
+                  已付
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 600 }}>
+                  {money(settlement.paid[permissions.myMemberId ?? ''] ?? 0)}
+                </div>
+                <div className="ta-small ta-muted" style={{ marginTop: 6 }}>
+                  净额
+                </div>
+                <div
+                  style={{
+                    fontSize: 18,
+                    fontWeight: 700,
+                    color:
+                      myNet > 0
+                        ? 'var(--accent)'
+                        : myNet < 0
+                          ? 'var(--warn-ink)'
+                          : 'var(--muted)',
+                  }}
+                >
+                  {myNet > 0 ? `应收 ${money(myNet)}` : myNet < 0 ? `应付 ${money(-myNet)}` : '已结清'}
+                </div>
+              </>
+            )}
+            <div className="ta-small ta-muted" style={{ marginTop: 10 }}>
+              团队账单数 {rows.length} 笔（不含金额）
+            </div>
+          </Paper>
+        )}
+
+        {canSeeTeam ? (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>按阶段汇总</div>
+            {phaseSummary.buckets.length === 0 ? (
+              <div className="ta-small ta-muted">暂无阶段数据。</div>
+            ) : (
+              <div style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+                {phaseSummary.buckets.map((bucket) => {
+                  const diff = bucket.actual - bucket.estimated * 100;
+                  return (
+                    <div key={bucket.id} style={{ display: 'flex', gap: 8 }}>
+                      <span style={{ flex: 1 }}>{bucket.name}</span>
+                      <span className="ta-muted">
+                        估 {money(bucket.estimated * 100)}
+                      </span>
+                      <span>实 {money(bucket.actual)}</span>
+                      <span
+                        style={{
+                          width: 84,
+                          textAlign: 'right',
+                          color: diff > 0 ? 'var(--warn-ink)' : 'var(--accent)',
+                        }}
+                      >
+                        {diff > 0 ? `+${money(diff)}` : money(diff)}
+                      </span>
+                    </div>
+                  );
+                })}
+                {phaseSummary.outside > 0 ? (
+                  <div style={{ display: 'flex', gap: 8, color: 'var(--muted)' }}>
+                    <span style={{ flex: 1 }}>行程外</span>
+                    <span>实 {money(phaseSummary.outside)}</span>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </Paper>
+        ) : null}
+
+        {/*
+          「结算建议」（全局最少转账清单）属于**全局结算**，
+          只有拥有该能力的角色可见；参与角色只看到自己的净额。
+        */}
+        {permissions.can('C10') ? (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>结算建议</div>
+            {settlement.transfers.length === 0 ? (
+              <div className="ta-small ta-muted">暂无需要转账的差额。</div>
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.9 }}>
+                {settlement.transfers.map((transfer, index) => (
+                  <li key={`${transfer.from}-${transfer.to}-${index}`}>
+                    {memberName(transfer.from)} → {memberName(transfer.to)}{' '}
+                    <b style={{ color: 'var(--accent)' }}>{money(transfer.amount)}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="ta-small ta-muted" style={{ marginTop: 6 }}>
+              共 {settlement.transfers.length} 笔结清。
+            </div>
+          </Paper>
+        ) : null}
+      </div>
+
+      <Snackbar
+        open={undoExpenseId !== null}
+        autoHideDuration={10000}
+        onClose={() => setUndoExpenseId(null)}
+        message="账单已删除"
+        action={
+          <Button color="inherit" size="small" onClick={() => void handleUndoDelete()}>
+            撤销
+          </Button>
+        }
+      />
+
+      <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>{editing ? '编辑账单' : '记一笔'}</DialogTitle>
+        <DialogContent>
+          <ExpenseForm
+            members={teamMembers}
+            initial={editing}
+            defaultPayerId={permissions.myMemberId}
+            onSubmit={(expense) => void handleCreate(expense)}
+            onCancel={() => {
+              setEditing(null);
+              setFormOpen(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+export default ExpenseTab;

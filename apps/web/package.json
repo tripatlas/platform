@@ -1,0 +1,40 @@
+{
+  "name": "@tripatlas/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TripAtlas Web 前端（Vite + React + TypeScript + MUI + Tailwind）",
+  "scripts": {
+    "predev": "npm run build --prefix ../../packages/shared",
+    "dev": "vite",
+    "prebuild": "npm run build --prefix ../../packages/shared",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:clean": "node -e \"require('fs').rmSync('node_modules/.vite',{recursive:true,force:true})\" && vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.13.3",
+    "@emotion/styled": "^11.13.0",
+    "@mui/material": "^5.16.7",
+    "@tripatlas/shared": "file:../../packages/shared",
+    "dexie": "^4.0.9",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.0.1",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^25.0.1",
+    "tailwindcss": "^3.4.14",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}

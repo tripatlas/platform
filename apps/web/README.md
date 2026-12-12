@@ -1,0 +1,267 @@
+# TripAtlas Web
+
+旅行计划 + 行程可视化 + 团队记账应用的 **Web 前端**。
+
+配套 platform 仓的两块：
+
+- **服务端**（`apps/server`）—— 认证、计划 / 账单 / 成员 / 分享的数据接口；
+- **共享包**（`packages/shared`）—— 数据契约、金额与分摊引擎、同源渲染器、导入解析器。
+
+本仓只负责浏览器侧：页面、交互、与本地库的读写，以及把服务端数据渲染成界面。
+
+---
+
+## 技术栈
+
+| 层面 | 选型 |
+|---|---|
+| 构建 | Vite 5 |
+| 框架 | React 18 + TypeScript 5（`strict` + `noUncheckedIndexedAccess`） |
+| 组件库 | MUI 5（Emotion） |
+| 原子化样式 | Tailwind 3（**关闭 preflight**，见下方「样式」） |
+| 本地存储 | Dexie 4（IndexedDB） |
+| 路由 | React Router 6 |
+| 测试 | Vitest 2 + Testing Library + jsdom |
+
+样式说明：Tailwind 的 `preflight` 被显式关闭，渲染器自带一份固定的 CSS，若启用第三方 reset 会让应用内渲染与导出文件产生视觉差异。
+
+---
+
+## 目录结构
+
+```
+apps/web/
+├── src/
+│   ├── main.tsx            入口：注入全局令牌样式 → 挂载 React
+│   ├── App.tsx             ThemeProvider → SessionProvider → AppRouter
+│   ├── router.tsx          路由表 + RequireAuth / RequireSuperAdmin 守卫
+│   ├── theme.ts            MUI 主题（色值全部取自共享包的 BASE_TOKENS）
+│   ├── styles/
+│   │   └── global.css      全局样式（无 CSS reset，颜色一律走 CSS 变量）
+│   ├── pages/              12 个页面组件
+│   │   ├── LoginPage.tsx           登录
+│   │   ├── PlanListPage.tsx        计划列表
+│   │   ├── PlanFormPage.tsx        计划创建向导（3 步）
+│   │   ├── PlanDetailPage.tsx      计划详情外壳（页级 Tab + 版本切换 + 导出）
+│   │   ├── ItineraryTab.tsx        行程 Tab
+│   │   ├── ExpenseTab.tsx          记账 Tab
+│   │   ├── TeamTab.tsx             团队 Tab（成员 + 分享链接）
+│   │   ├── TemplatePage.tsx        模板生成（提示词 / HTML 模板 / 契约附录）
+│   │   ├── ImportPage.tsx          导入向导（解析 → 预检 → 落地）
+│   │   ├── SharePage.tsx           匿名只读分享页
+│   │   ├── AdminPage.tsx           平台管理（仅超级管理员可见）
+│   │   └── NotFoundPage.tsx        404
+│   ├── components/         10 个组件
+│   │   ├── AppShell.tsx            顶栏 + 内容区（含模式标记 / 待同步计数）
+│   │   ├── TripSurface.tsx         同源渲染宿主（行程内容的唯一挂载点）
+│   │   ├── MapView.tsx             地图视图（可降级为地点列表）
+│   │   ├── Timeline.tsx            时间轴（按天 / 按阶段）
+│   │   ├── ExpenseForm.tsx         记一笔（口径提示 + 分摊预览）
+│   │   ├── SettlementPanel.tsx     结算清单（净额表 + 最少转账）
+│   │   ├── ImportPrecheckPanel.tsx 导入预检面板（只显示 L2 级问题）
+│   │   ├── SandboxPreview.tsx      沙箱只读预览
+│   │   ├── EmptyState.tsx          空状态（每个空态都有主行动）
+│   │   └── VersionSwitcher.tsx     行程版本切换
+│   ├── hooks/              5 个
+│   │   ├── useSession.tsx          会话上下文（数据层初始化 + 登录态）
+│   │   ├── usePermissions.ts       计划级 15 条能力 + 平台级超管
+│   │   ├── useSyncEngine.ts        离线队列同步
+│   │   ├── useTripShell.ts         行程外壳状态（版本 / 筛选 / 折叠 / 聚焦）
+│   │   └── useAsyncData.ts         轻量异步读取（loading / error / reload）
+│   ├── api/                9 个领域模块
+│   │   ├── client.ts               传输层 + 认证
+│   │   ├── plans.ts                计划
+│   │   ├── itinerary.ts            行程版本
+│   │   ├── expenses.ts             账单 + 票据
+│   │   ├── members.ts              成员
+│   │   ├── share.ts                分享链接 + 公开分享数据
+│   │   ├── sync.ts                 离线同步
+│   │   ├── admin.ts                平台管理
+│   │   └── index.ts                统一出口
+│   ├── data/               本地数据层
+│   │   ├── db.ts                   Dexie 表结构
+│   │   ├── repository.ts           本地优先的读写入口（页面数据的唯一来源）
+│   │   ├── publicDto.ts            公开分享 DTO 的白名单构造器
+│   │   ├── seed.ts                 内置演示数据（本地模式播种）
+│   │   ├── session.ts              登录 / 登出
+│   │   ├── types.ts                应用级领域类型
+│   │   ├── api.ts                  API 客户端的兼容再导出层
+│   │   └── fixtures/
+│   │       └── reference-sample.json   内置参考行程（旧格式）
+│   ├── test/               渲染基线快照（与移动端仓那份逐字节相同）
+│   │   └── __snapshots__/
+│   │       └── trip-render-reference.html
+│   └── lib/                工具层
+│       ├── tripRender.ts           同源渲染的挂载封装
+│       ├── cssScope.ts             渲染器 CSS 的作用域隔离
+│       ├── capabilities.ts         能力矩阵（纯函数）
+│       ├── mapAdapter.ts           地图适配器注册表
+│       ├── promptTemplate.ts       AI 提示词模板
+│       ├── emptyTrip.ts            空行程骨架
+│       ├── clipboard.ts / date.ts / format.ts
+├── scripts/
+│   └── generate-render-baseline.ts   生成渲染基线快照
+└── test/                  12 个测试文件 + setup.ts
+    ├── same-source-render.test.tsx   同源渲染与共享包产物一致
+    ├── permissions.test.tsx          权限矩阵（纯函数 + UI 行为）
+    ├── import-precheck.test.tsx      导入预检分级（L1 静默 / L2 显示）
+    ├── share-isolation.test.tsx      分享数据零账单字段
+    ├── sandbox-preview.test.tsx      沙箱属性与 CSP
+    ├── map-fallback.test.tsx         地图降级路径
+    ├── empty-state.test.tsx          空状态组件
+    ├── timeline.test.tsx             时间轴
+    ├── settlement-panel.test.tsx     结算清单
+    ├── render-baseline.test.ts        渲染基线快照（跨端对拍）
+    ├── id-space.test.tsx              id 空间回归（成员 id vs 平台用户 id）
+    ├── local-mode.e2e.test.tsx       本地模式端到端冒烟
+    └── setup.ts
+```
+
+---
+
+## 安装与命令
+
+```bash
+cd apps/web
+npm install          # 仅在本目录安装；不要在 monorepo 根目录跑 npm install
+
+npm run dev          # 开发服务器 → http://localhost:5173
+npm run typecheck    # tsc --noEmit，零错误
+npm test             # vitest run
+npm run build        # 先 typecheck 再 vite build，产出 dist/
+npm run preview      # 预览 dist/
+```
+
+`predev` / `prebuild` 会先构建 `packages/shared`，确保共享包的新改动被前端吃到。
+
+> ⚠️ **改完 `packages/shared/src` 后，务必先在 `packages/shared` 下执行 `npm run build`，**
+> 再回来跑前端测试。**`npm test` 不会重建共享包**（只有 `npm run dev` / `npm run build` 有
+> `predev` / `prebuild` 钩子）—— 否则前端会**静默跑在旧的共享包代码上**：
+> 测试可能全绿，但结论是错的。这种情况比直接报错更危险。
+> 仓库里有一条门禁专门拦它（断言 `dist` 不得比 `src` 旧），一旦命中说明共享包该重建了。
+>
+> 另一个更隐蔽的坑：**vitest 会把「软链进来的工作区依赖」内联并缓存转换结果**
+> （缓存在 `apps/web/node_modules/.vite/`）。共享包重建后，这份缓存可能**仍是旧的**——
+> 症状是「命令行的脚本算出新结果、但 `npm test` 算出旧结果」，两边对不上。
+> 遇到这种情况先清缓存：
+>
+> ```bash
+> npm run test:clean     # 清掉 node_modules/.vite 后再跑
+> ```
+
+### 环境变量
+
+复制 `.env.example` 为 `.env.local`：
+
+| 变量 | 说明 |
+|---|---|
+| `VITE_API_BASE_URL` | 服务端基地址。留空或服务端未就绪时自动进入本地模式。 |
+| `VITE_AMAP_KEY` | 高德地图 JS API 2.0 的浏览器端 key。留空即使用地点列表视图。 |
+
+---
+
+## 本地模式（后端未就绪时怎么跑）
+
+应用启动时探测服务端健康检查；**探测失败不会报错**，而是整体降级为「本地模式」：
+
+- 全部数据读写走浏览器本地的 Dexie / IndexedDB；
+- 自动播种内置演示数据（参考行程由 `src/data/fixtures/reference-sample.json` 迁移而来，含成员、账单与分享链接）；
+- 顶栏显示「本地模式」标记，切换回在线模式后会自动显示「已同步 ✓」。
+
+### 演示账号
+
+| 邮箱 | 角色 | 说明 |
+|---|---|---|
+| `demo@trip.local` | 普通用户 | 拥有内置演示计划，能看到完整行程与账单 |
+| `admin@trip.local` | 超级管理员 | 可见「平台管理」入口 |
+
+本地模式下**密码任意非空**即可登录。
+
+> **超管登录后计划列表是空的 —— 这是正确行为，不是 bug。**
+> 平台级角色与计划内角色是**两套互不推导的概念**：超级管理员不是任何计划的成员，
+> 因此「我的计划」里看不到别人的计划；查看全平台数据请走「平台管理」入口。
+
+### 验证方式
+
+```bash
+npm run dev
+# 浏览器打开 http://localhost:5173，用 demo@trip.local 登录
+```
+
+自动化冒烟（用内存版 IndexedDB 跑完整应用：路由 + 会话 + 数据层 + 渲染器）：
+
+```bash
+npx vitest run test/local-mode.e2e.test.tsx
+```
+
+---
+
+## 三条实现约束
+
+这三条是本项目最容易踩坏的地方，**改代码前请先读**。
+
+### 1. 同源渲染
+
+行程内容**必须**由共享包的 `renderTripHtml()` / `renderTripFragment()` 产出后挂载。
+
+- 唯一挂载点是 `src/components/TripSurface.tsx`；
+- `src/lib/tripRender.ts` 负责「取 body / 抽取样式块 / 执行共享包生成的运行时脚本 / 镜像折叠态」；
+- `src/lib/cssScope.ts` 负责给渲染器 CSS 加作用域，避免污染 App 外壳。
+
+**不允许另写 React 组件重画行程 HTML。** 「App 里看到的 = AI 侧预览的 = 导出的 HTML」这个承诺只靠这一条保证 —— 一旦 fork 出第二套模板，导出的文件与用户在 App 里看到的内容就会悄悄分叉。
+
+筛选同样只有一份状态机：时间轴的点击动作会转发到渲染器自己的筛选 chip，而不是另建一份筛选状态。
+
+相关测试：`test/same-source-render.test.tsx`（断言挂载后的 DOM 与共享包产物逐字节一致）。
+
+**跨端对拍基线**：`src/test/__snapshots__/trip-render-reference.html` 存着参考行程的
+渲染基线快照（`renderTripHtml()` 的**原始完整 HTML 文档**）。
+移动端仓库也存了一份同名同路径的快照，两份**逐字节相同**——
+这把「同源」从构造性保证升级为**显式对拍**：任一端改动渲染器输出，
+或改了迁移参数导致数据漂移，对拍门禁都会立刻失败。
+
+基线由 `scripts/generate-render-baseline.ts` 产出，它**直接复用**
+`src/data/seed.ts` 导出的 `buildSeedTrip()` —— 与本地播种同一条构造路径，
+因此基线与 App 实际展示的数据不可能漂移。重新生成：
+
+```bash
+npx vite-node scripts/generate-render-baseline.ts
+```
+
+相关测试：`test/render-baseline.test.ts`（渲染结果与基线逐字节相同 + sha256 固定）。
+
+### 2. 地图可降级
+
+- 高德 JS API 2.0 经 `import.meta.env.VITE_AMAP_KEY` 注入；
+- **key 缺失 / SDK 加载失败 / 初始化异常**三种情况一律降级为「地点列表视图」，不报错、不阻断浏览；
+- 地图供应商**可替换**：`src/lib/mapAdapter.ts` 提供适配器接口与注册表，不绑定任何一家厂商；
+- 分享页强制 `enableMap={false}`（纯列表，省访客侧配额）。
+
+相关测试：`test/map-fallback.test.tsx`。
+
+### 3. L1 静默项不得刷屏
+
+导入预检面板**只显示 L2 级及以上问题**：
+
+- `selectPrecheckIssues()` 取 `severity === 'blocking'`，渲染层再过滤一次（双保险）；
+- L1 级的内容缺失只给一行汇总提示（「N 处内容缺失，已用占位填充」），**不逐条罗列**。
+
+参考数据实测基线：内容缺失处共 27 处，其中**只有 2 条**（孤儿口碑 `XREF_ORPHAN_RATING`）进 L2 预检；8 条缺少公交/班线明细的交通段属 L1，**一条都不进面板**。
+
+相关测试：`test/import-precheck.test.tsx`。
+
+### 附：分享数据的物理隔离
+
+公开分享的响应**只含行程域**，顶层字段集固定为 `{plan_public, itinerary, budget_items, public_meta}`。构造逻辑集中在 `src/data/publicDto.ts`，**逐字段挑选**，绝不展开整个业务对象。账单、结算、票据、成员联系方式一律不出现；成员只给昵称。
+
+相关测试：`test/share-isolation.test.tsx`。
+
+---
+
+## 已知限制
+
+- **票据上传 / 成员邀请接受页 / 账单编辑弹窗**的界面尚未接入（对应的接口封装已就绪）。
+- **地图「点击地点 → 聚焦」**尚未与渲染器事件打通，目前只有适配器层面的聚焦能力。
+- **高德 SDK 的真实加载路径未在 jsdom 中验证**（测试只覆盖降级路径），真实地图需在浏览器里配置 `VITE_AMAP_KEY` 后确认。
+- **像素级视觉门禁尚未建立**：已有结构级断言（DOM 与共享包产物逐字节一致），但缺少跨端的截图比对。
+- **超管侧的「平台计划只读详情」**未接入界面。

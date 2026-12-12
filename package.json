@@ -1,0 +1,24 @@
+{
+  "name": "tripatlas-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TripAtlas / tripatlas-platform —— 旅行计划 + 记账 应用 Monorepo（本仓库为 platform 子集）",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:watch": "npm run test --workspaces --if-present -- --watch"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

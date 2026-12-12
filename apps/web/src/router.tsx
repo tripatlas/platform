@@ -1,0 +1,151 @@
+/**
+ * 前端路由表。
+ * ---------------------------------------------------------------
+ * | 路径 | 页面 | 所需权限 |
+ * |---|---|---|
+ * | `/login` | 登录 | 公开 |
+ * | `/plans` | 计划列表 | 登录 |
+ * | `/plans/new` | 计划创建向导 | 登录 |
+ * | `/plans/:planId` | 重定向到 `/plans/:planId/itinerary` | 成员 |
+ * | `/plans/:planId/itinerary` | 行程 Tab | C01（写需 C03） |
+ * | `/plans/:planId/expenses` | 记账 Tab | C05；团队视图需 C08/C10 |
+ * | `/plans/:planId/team` | 团队与权限 | 成员管理需 C12；分享需 C13 |
+ * | `/plans/:planId/import` | 导入向导 | C03 |
+ * | `/plans/:planId/versions/:versionId` | 指定版本 | C01 |
+ * | `/templates` | 模板生成页 | 登录 |
+ * | `/s/:token` | 分享只读页 | 匿名 |
+ * | `/admin` | 平台管理 | **仅超级管理员** |
+ * | `*` | 404 | — |
+ *
+ * 能力码的含义见 `src/lib/capabilities.ts`：C01 查看行程 / C02 查看总览与提醒 /
+ * C03 编辑行程 / C04 导出 / C05 新增账单 / C08 团队总额 / C10 全局结算 /
+ * C12 成员管理 / C13 分享管理。
+ * 【守卫只负责体验】每一个 API 仍由服务端强制。
+ */
+
+import type { ReactNode } from 'react';
+import {
+  createBrowserRouter,
+  Navigate,
+  Outlet,
+  RouterProvider,
+  useLocation,
+} from 'react-router-dom';
+import CircularProgress from '@mui/material/CircularProgress';
+import Box from '@mui/material/Box';
+import { AppShell } from './components/AppShell';
+import { useSession } from './hooks/useSession';
+import { LoginPage } from './pages/LoginPage';
+import { PlanListPage } from './pages/PlanListPage';
+import { PlanFormPage } from './pages/PlanFormPage';
+import { PlanDetailPage } from './pages/PlanDetailPage';
+import { ImportPage } from './pages/ImportPage';
+import { TemplatePage } from './pages/TemplatePage';
+import { SharePage } from './pages/SharePage';
+import { AdminPage } from './pages/AdminPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+
+/** 全屏加载态。 */
+function FullPageLoading(): JSX.Element {
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '60vh',
+      }}
+    >
+      <CircularProgress size={28} />
+    </Box>
+  );
+}
+
+/** 登录守卫：无会话 → 跳到 `/login`。 */
+function RequireAuth({ children }: { children: ReactNode }): JSX.Element {
+  const { session, loading } = useSession();
+  const location = useLocation();
+  if (loading) return <FullPageLoading />;
+  if (!session) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+  return <>{children}</>;
+}
+
+/**
+ * 超管守卫：普通用户**不可通过直接输入 URL 进入**平台管理
+ * （服务端同样返回 403）。
+ */
+function RequireSuperAdmin({ children }: { children: ReactNode }): JSX.Element {
+  const { session, loading, isSuperAdmin } = useSession();
+  if (loading) return <FullPageLoading />;
+  if (!session) return <Navigate to="/login" replace />;
+  if (!isSuperAdmin) return <Navigate to="/plans" replace />;
+  return <>{children}</>;
+}
+
+/** 带内边距的已登录布局。 */
+function AuthedLayout(): JSX.Element {
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
+  );
+}
+
+/** 无内边距的已登录布局（行程页需要贴合渲染器的高度布局）。 */
+function AuthedFlushLayout(): JSX.Element {
+  return (
+    <AppShell flush>
+      <Outlet />
+    </AppShell>
+  );
+}
+
+/** 路由表。 */
+export const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  { path: '/s/:token', element: <SharePage /> },
+  {
+    element: (
+      <RequireAuth>
+        <AuthedLayout />
+      </RequireAuth>
+    ),
+    children: [
+      { path: '/', element: <Navigate to="/plans" replace /> },
+      { path: '/plans', element: <PlanListPage /> },
+      { path: '/plans/new', element: <PlanFormPage /> },
+      { path: '/plans/:planId/import', element: <ImportPage /> },
+      { path: '/templates', element: <TemplatePage /> },
+      {
+        element: (
+          <RequireSuperAdmin>
+            <Outlet />
+          </RequireSuperAdmin>
+        ),
+        children: [{ path: '/admin', element: <AdminPage /> }],
+      },
+    ],
+  },
+  {
+    element: (
+      <RequireAuth>
+        <AuthedFlushLayout />
+      </RequireAuth>
+    ),
+    children: [
+      { path: '/plans/:planId', element: <Navigate to="itinerary" replace /> },
+      { path: '/plans/:planId/itinerary', element: <PlanDetailPage /> },
+      { path: '/plans/:planId/expenses', element: <PlanDetailPage /> },
+      { path: '/plans/:planId/team', element: <PlanDetailPage /> },
+      { path: '/plans/:planId/versions/:versionId', element: <PlanDetailPage /> },
+    ],
+  },
+  { path: '*', element: <NotFoundPage /> },
+]);
+
+/** 路由 Provider。 */
+export function AppRouter(): JSX.Element {
+  return <RouterProvider router={router} />;
+}
