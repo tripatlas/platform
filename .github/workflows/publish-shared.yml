@@ -59,12 +59,17 @@ jobs:
           test -f dist/index.js || { echo "::error::dist/index.js 缺失，构建未产出"; exit 1; }
           test -f dist/index.d.ts || { echo "::error::dist/index.d.ts 缺失，类型声明未产出"; exit 1; }
 
+      # 【为什么需要 PAT】`GITHUB_TOKEN` 对 npm.pkg.github.com **推不上去**：
+      #   实测 `PUT /@tripatlas%2fshared` 返回 403 `permission_denied: write_package`
+      #   （组织级禁止 Actions 令牌写包），而同一个账号的 PAT 可以。
+      #   因此优先用 `NPM_PUBLISH_TOKEN`（细粒度 PAT，仅 packages:write），
+      #   没有配置时才回退 GITHUB_TOKEN（在允许的组织里仍可用）。
       - name: 发布
         if: ${{ !inputs.dry-run }}
         working-directory: packages/shared
         run: npm publish --access restricted
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: 仅打包不发布
         if: ${{ inputs.dry-run }}
