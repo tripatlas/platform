@@ -1,0 +1,110 @@
+name: publish-image
+
+# 平台仓镜像发布（ghcr.io/tripatlas/platform）
+# ---------------------------------------------------------------
+# 【为什么必须有这个工作流】ci.yml 只**构建**镜像来跑断言，从不 push。
+#   于是 README / compose 里写的 `ghcr.io/tripatlas/platform:*` 长期是**死链** ——
+#   文档承诺了「一条命令拉起来」，而镜像根本不存在。构建绿 ≠ 可分发。
+#
+# 【tag 策略】
+#   · push main        → `latest` + `sha-<短 sha>`
+#   · push vX.Y.Z tag  → `X.Y.Z` + `X.Y`（+ `latest` 不动，语义化版本才是发布依据）
+#   · 手动触发          → 同样出 `sha-*`，便于回滚到任意提交
+#   `latest` 只是「main 最新一次成功构建」的便捷别名，**不承诺不变**；
+#   生产请钉 `X.Y.Z` 或 `@sha256:...`（摘要不可变）。
+#
+# 【为什么用 GITHUB_TOKEN 而不是 PAT】同一仓内推自己的包，`packages: write` 足够；
+#   额外 PAT 会把权限面扩大到使用者全部私有仓（这本身就是一条待还的债）。
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+# 发布不并发：两次构建同时推同一 tag 会互相覆盖，留下「tag 指向哪次构建」的歧义。
+concurrency:
+  group: publish-image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  publish:
+    name: 构建并推送镜像
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 计算 tag 与 OCI 标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short,prefix=sha-
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=TripAtlas
+            org.opencontainers.image.description=旅行计划 + 记账（server + web 同源托管，单容器自包含）
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+
+      - name: 构建并推送
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # GHA 缓存：与 ci.yml 的构建共享层，避免每次发布重装一遍依赖
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 【推送后必须再验一次】`build-push-action` 成功只说明「本地构建成功且未报错」，
+      # 历史上出现过「构建绿、tag 没上去」的静默失败。这里从**仓库侧**读回 manifest，
+      # 断言 tag 真的存在 —— 否则 README 里的 `docker run` 又变死链而 CI 全绿。
+      - name: 复核 tag 真的推上去了（从仓库侧读回 manifest）
+        run: |
+          set -u
+          tags="${{ steps.meta.outputs.tags }}"
+          echo "本次推送的 tag："
+          echo "$tags"
+          fail=0
+          for ref in $tags; do
+            if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+              echo "✓ $ref"
+            else
+              echo "::error::$ref 推送后读不到 manifest"
+              fail=1
+            fi
+          done
+          [ "$fail" = "0" ] || exit 1
+
+      - name: 摘要
+        run: |
+          {
+            echo "### 镜像已发布"
+            echo ""
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+            echo ""
+            echo "拉取：\`docker pull ${{ env.IMAGE }}:latest\`（私有包需先 \`docker login ghcr.io\`）"
+          } >> "$GITHUB_STEP_SUMMARY"

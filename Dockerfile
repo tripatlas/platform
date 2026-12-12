@@ -13,7 +13,8 @@
 #   本文件**不得**出现 `ENV JWT_SECRET=...` 之类（镜像不得内置密钥）。
 # 【共享包镜像内源码构建】`@tripatlas/shared` 在镜像内以**源码**方式安装并编译
 #   —— workspace 依赖不能靠宿主机预装产物。
-# 【镜像 tag】不可变语义化 tag（`v1.2.0`）+ commit SHA；**禁止用 `latest` 作为部署依据**。
+# 【镜像 tag】由 `.github/workflows/publish-image.yml` 发布：`latest`（跟随 main）+ `sha-<短sha>`；
+#   打 `vX.Y.Z` tag 时另出语义化版本。`latest` 会漂移，**生产钉 `X.Y.Z` 或 `@sha256:` 摘要**。
 #
 # ★★★ COPY 的目标路径一律写**绝对路径** ★★★
 #   COPY 的目标路径是相对**当前 WORKDIR** 解析的，不是相对仓库根。

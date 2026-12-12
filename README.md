@@ -139,7 +139,7 @@ docker run -d --name tripatlas \
   -v tripatlas-data:/app/data \
   -v tripatlas-backups:/app/backups \
   --restart unless-stopped \
-  ghcr.io/tripatlas/platform:v1.2.0
+  ghcr.io/tripatlas/platform:latest
 
 # ③ 看日志 / 探活 / 打开
 docker logs -f tripatlas
@@ -158,7 +158,7 @@ docker run -d --name tripatlas \
   -v tripatlas-data:/app/data \
   -v tripatlas-backups:/app/backups \
   --restart unless-stopped \
-  ghcr.io/tripatlas/platform:v1.2.0
+  ghcr.io/tripatlas/platform:latest
 ```
 
 > **`docker run` 的三个坑**
@@ -170,6 +170,22 @@ docker run -d --name tripatlas \
 >    （这是有意的 —— 显式给错值不该被静默替换成随机值）。
 >
 > 换卷 = 换密钥 = 所有人重新登录；备份时把 `data/secrets/` 和库一起备份。
+
+#### 镜像从哪来、用哪个 tag
+
+| 你看到的 tag | 什么时候产生 | 是否可变 |
+|---|---|---|
+| `latest` | 每次 push `main` 成功发布 | **会变**（= main 最新一次成功构建） |
+| `sha-<短sha>` | 同上，钉到具体提交 | 不变 |
+| `X.Y.Z` / `X.Y` | 打 `vX.Y.Z` tag 时 | 不变（发布依据） |
+| `@sha256:...` | 任何 tag 的摘要 | 不变（最严） |
+
+发布由 `.github/workflows/publish-image.yml` 完成（`ci.yml` 只构建、不推送）。
+示例里用 `latest` 是为了「复制就能跑」；**生产请钉 `X.Y.Z` 或摘要** —— `latest` 会随 main 漂移。
+
+> **包是私有的**：直接 `docker pull` 会 `denied`。先登录一次：
+> `docker login ghcr.io -u <你的 GitHub 用户名>`，密码填带 `read:packages` 的 PAT。
+> 不想登录也行 —— 用上面的 `docker compose up -d`，它在本地构建镜像，不依赖 registry。
 
 > **镜像是「应用镜像」，不是「服务端镜像」**：`apps/web` 在同一次多阶段构建里产出，
 > 产物随镜像分发，由 server 在 `/` 同源托管 —— 所以一条命令起的是**完整产品**（UI + API），
