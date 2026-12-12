@@ -64,7 +64,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 });
 
@@ -138,9 +138,9 @@ async function seedDb(): Promise<void> {
   await db.settings.clear();
   await db.plans.put({
     id: PLAN_ID,
-    title: '示例行程 · 九天九晚',
-    origin: '长沙',
-    destinations: ['西双版纳'],
+    title: '参考行程 · 九天九晚',
+    origin: '杭州',
+    destinations: ['黄山'],
     date_from: '2027-02-05',
     date_to: '2027-02-13',
     travelers: 3,

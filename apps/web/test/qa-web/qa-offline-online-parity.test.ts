@@ -65,7 +65,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
   ? fixtureModule.default
   : fixtureModule) as LegacyBundle;
 
-const trip = migrateLegacy(legacy, { travelers: 3, title: '示例行程' });
+const trip = migrateLegacy(legacy, { travelers: 3, title: '参考行程' });
 const PLAN_ID = 'plan_parity';
 
 const MEMBERS: Member[] = [
@@ -146,9 +146,9 @@ beforeEach(async () => {
   await db.settings.clear();
   await db.plans.put({
     id: PLAN_ID,
-    title: '示例行程 · 九天九晚',
-    origin: '长沙',
-    destinations: ['西双版纳'],
+    title: '参考行程 · 九天九晚',
+    origin: '杭州',
+    destinations: ['黄山'],
     date_from: '2027-02-05',
     date_to: '2027-02-13',
     travelers: 3,

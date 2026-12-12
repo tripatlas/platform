@@ -1,6 +1,6 @@
 {
   "name": "@tripatlas/shared",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "description": "tripatlas 统一数据契约、核心算法引擎与同源渲染器（唯一真源）",
   "publishConfig": {
@@ -85,6 +85,16 @@
       "types": "./dist/merge/importMerge.d.ts",
       "import": "./dist/merge/importMerge.js",
       "default": "./dist/merge/importMerge.js"
+    },
+    "./format": {
+      "types": "./dist/format/index.d.ts",
+      "import": "./dist/format/index.js",
+      "default": "./dist/format/index.js"
+    },
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js",
+      "default": "./dist/host/index.js"
     }
   },
   "files": [

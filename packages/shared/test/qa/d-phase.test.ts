@@ -2,7 +2,7 @@
  * QA · D. 阶段推导与账单阶段归属（记账按行程进程阶段的需求 + 平台仓根 README 的「回归基线」章节（内容量基线） + 平台仓根 README 的「回归基线」章节的「阶段推导」、「跨阶段日数量」条目）
  * ---------------------------------------------------------------
  * 期望值来源：
- * - 记账按行程进程阶段的需求 阶段表 & 11.10 验收：西双版纳 D1–D5（4 晚）/ 腾冲 D5–D8（3 晚）/ 芒市 D8–D9（1 晚）；
+ * - 记账按行程进程阶段的需求 阶段表 & 11.10 验收：黄山 D1–D5（4 晚）/ 上饶 D5–D8（3 晚）/ 衢州 D8–D9（1 晚）；
  * - 平台仓根 README 的「回归基线」章节（内容量基线） 派生量：跨阶段日 **2 天（D5、D8）**，**均归前一阶段**；Σnights = 8 = 9 − 1；
  * - 平台仓根 README 的「回归基线」章节的「跨阶段日数量」条目：满足 `phases[i].end_day_no === phases[i+1].start_day_no` 的阶段对数 === 2；
  * - 平台仓根 README 的「回归基线」章节的「跨阶段日」条目：落在 D5 / D8 的账单都应带 `is_cross_phase_day = true` 标记。
@@ -43,10 +43,10 @@ function expense(overrides: Partial<Expense> = {}): Expense {
 }
 
 describe('QA-D · 阶段推导基线（记账按行程进程阶段的需求 / 平台仓根 README 的「回归基线」章节（内容量基线））', () => {
-  it('推导出的 3 个阶段：西双版纳 4 晚 / 腾冲 3 晚 / 芒市 1 晚', () => {
+  it('推导出的 3 个阶段：黄山 4 晚 / 上饶 3 晚 / 衢州 1 晚', () => {
     expect(phases).toHaveLength(3);
-    expect(phases.map((p) => p.name)).toEqual(['西双版纳 4 晚', '腾冲 3 晚', '芒市 1 晚']);
-    expect(phases.map((p) => p.city)).toEqual(['西双版纳', '腾冲', '芒市']);
+    expect(phases.map((p) => p.name)).toEqual(['黄山 4 晚', '上饶 3 晚', '衢州 1 晚']);
+    expect(phases.map((p) => p.city)).toEqual(['黄山', '上饶', '衢州']);
   });
 
   it('起止日：D1–D5 / D5–D8 / D8–D9（记账按行程进程阶段的需求 阶段表）', () => {
@@ -78,19 +78,19 @@ describe('QA-D · 跨阶段日（记账按行程进程阶段的需求 / 平台�
     expect(boundaryPairs.map((p) => p.start_day_no)).toEqual([5, 8]);
   });
 
-  it('D5 跨阶段 → 归前一阶段（西双版纳）', () => {
+  it('D5 跨阶段 → 归前一阶段（黄山）', () => {
     const attribution = findPhaseForDay(phases, 5);
     expect(attribution.cross_phase).toBe(true);
     expect(attribution.candidates).toHaveLength(2);
-    expect(attribution.phase?.name).toBe('西双版纳 4 晚');
+    expect(attribution.phase?.name).toBe('黄山 4 晚');
     expect(attribution.phase?.id).toBe('phase-1');
   });
 
-  it('D8 跨阶段 → 归前一阶段（腾冲）', () => {
+  it('D8 跨阶段 → 归前一阶段（上饶）', () => {
     const attribution = findPhaseForDay(phases, 8);
     expect(attribution.cross_phase).toBe(true);
     expect(attribution.candidates).toHaveLength(2);
-    expect(attribution.phase?.name).toBe('腾冲 3 晚');
+    expect(attribution.phase?.name).toBe('上饶 3 晚');
     expect(attribution.phase?.id).toBe('phase-2');
   });
 

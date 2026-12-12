@@ -20,12 +20,12 @@ const FORBIDDEN_KEY = /^(expenses?|settlements?|transfers?|balances?|shares|paid
 const TRIP: TripData = {
   contract_version: '1.0',
   renderer_version: '1.0',
-  title: '示例行程',
-  subtitle: '长沙出发 · 2 天 1 晚',
+  title: '参考行程',
+  subtitle: '杭州出发 · 2 天 1 晚',
   meta: {
     travelers: 3,
-    origin: '长沙',
-    destinations: ['西双版纳'],
+    origin: '杭州',
+    destinations: ['黄山'],
     date_from: '2027-02-05',
     date_to: '2027-02-06',
     days: 2,
@@ -38,18 +38,18 @@ const TRIP: TripData = {
     {
       day_no: 1,
       date: '2027-02-05',
-      title: '2/5 长沙 → 景洪',
+      title: '2/5 杭州 → 黄山',
       place_keys: ['csx'],
       slots: { morning: '飞', afternoon: '住', evening: '逛' },
     },
   ],
-  places: [{ key: 'csx', name: '长沙黄花国际机场', lat: 28.18, lng: 113.22, type: 'air' }],
+  places: [{ key: 'csx', name: '杭州黄花国际机场', lat: 28.18, lng: 113.22, type: 'air' }],
   place_infos: {},
   ratings: {},
   meals: {},
   segments: [],
   transit_details: {},
-  budget_items: [{ day_no: 1, category: '机票', item: '长沙→景洪', low: 1800, high: 3520 }],
+  budget_items: [{ day_no: 1, category: '机票', item: '杭州→黄山', low: 1800, high: 3520 }],
 };
 
 /** 成员。 */

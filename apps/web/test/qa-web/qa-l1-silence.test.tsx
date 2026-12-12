@@ -59,7 +59,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 });
 
@@ -212,8 +212,8 @@ describe('QA · 预检面板只显示 L2（L1 静默）', () => {
       />,
     );
     const panelText = screen.getByTestId('import-precheck-panel').textContent ?? '';
-    expect(panelText).toContain('湄公河星光夜市');
-    expect(panelText).toContain('六国水上市场');
+    expect(panelText).toContain('屯溪老大桥');
+    expect(panelText).toContain('黎阳廊桥');
     expect(panelText).toContain('XREF_ORPHAN_RATING');
   });
 

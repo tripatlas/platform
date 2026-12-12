@@ -61,7 +61,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 });
 
@@ -460,8 +460,8 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
     const plan: Plan = {
       id: PLAN_ID,
       title: '探针计划',
-      origin: '长沙',
-      destinations: ['西双版纳'],
+      origin: '杭州',
+      destinations: ['黄山'],
       travelers: 3,
       preferences: [],
       member_roles: [],

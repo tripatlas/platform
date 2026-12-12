@@ -126,7 +126,7 @@ describe('D · 指纹只覆盖骨架，不含数据', () => {
     ]);
     // Manifest 的任何字段都不应包含行程内容
     const serialized = JSON.stringify(manifest);
-    expect(serialized).not.toContain('告庄');
+    expect(serialized).not.toContain('屯溪老街');
     expect(serialized).not.toContain('假期前');
   });
 });

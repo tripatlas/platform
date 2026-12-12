@@ -4,9 +4,9 @@
  * 实测基线（由 fixture 里的住宿基地推导）：
  * | 阶段 | 名称 | start_day_no | end_day_no | nights |
  * |---|---|---|---|---|
- * | P1 | 西双版纳 4 晚 | 1 | 5 | 4 |
- * | P2 | 腾冲 3 晚 | 5 | 8 | 3 |
- * | P3 | 芒市 1 晚 | 8 | 9 | 1 |
+ * | P1 | 黄山 4 晚 | 1 | 5 | 4 |
+ * | P2 | 上饶 3 晚 | 5 | 8 | 3 |
+ * | P3 | 衢州 1 晚 | 8 | 9 | 1 |
  */
 import { describe, expect, it } from 'vitest';
 
@@ -27,7 +27,7 @@ describe('C · 住宿基地推导（实测）', () => {
   it('推导��� 3 段住宿基地：4 / 3 / 1 晚', () => {
     expect(bases).toHaveLength(3);
     expect(bases.map((base) => base.nights)).toEqual([4, 3, 1]);
-    expect(bases.map((base) => base.city)).toEqual(['西双版纳', '腾冲', '芒市']);
+    expect(bases.map((base) => base.city)).toEqual(['黄山', '上饶', '衢州']);
     expect(bases.map((base) => base.start_day_no)).toEqual([1, 5, 8]);
   });
 
@@ -41,9 +41,9 @@ describe('C · 阶段推导（实测起止日）', () => {
   it('三个阶段的 start / end / nights 与基线一致', () => {
     expect(phases).toHaveLength(3);
     expect(phases.map((p) => [p.name, p.start_day_no, p.end_day_no, p.nights])).toEqual([
-      ['西双版纳 4 晚', 1, 5, 4],
-      ['腾冲 3 晚', 5, 8, 3],
-      ['芒市 1 晚', 8, 9, 1],
+      ['黄山 4 晚', 1, 5, 4],
+      ['上饶 3 晚', 5, 8, 3],
+      ['衢州 1 晚', 8, 9, 1],
     ]);
   });
 

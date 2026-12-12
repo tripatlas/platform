@@ -106,7 +106,7 @@ describe('E · 四级判定', () => {
     for (const alt of orphans[0]?.alternatives ?? []) actions.add(alt.actionId);
     expect(actions.size).toBeGreaterThanOrEqual(3);
     // 预检条目要显示地点名与评分，不能只有 key
-    expect(orphans[0]?.message).toContain('湄公河星光夜市');
+    expect(orphans[0]?.message).toContain('屯溪老大桥');
     expect(orphans[0]?.message).toContain('4.5');
   });
 

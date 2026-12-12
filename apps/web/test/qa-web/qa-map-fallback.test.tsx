@@ -43,7 +43,7 @@ function makePayload(): MapPayload {
   return {
     coordinate_system: 'GCJ-02',
     places: [
-      { key: 'gz', name: '告庄西双景', lat: 22.01, lng: 100.8, type: 'hotel' },
+      { key: 'gz', name: '屯溪老街·黎阳民宿', lat: 22.01, lng: 100.8, type: 'hotel' },
       { key: 'mz', name: '曼听公园', lat: 22.0, lng: 100.79, type: 'spot' },
     ],
     segments: [
@@ -110,7 +110,7 @@ describe('QA · 地图降级路径', () => {
     expect(text).toContain('显示地点列表');
     expect(text).toContain('2 个地点');
     // 降级视图里仍然能列出地点名与坐标
-    expect(text).toContain('告庄西双景');
+    expect(text).toContain('屯溪老街·黎阳民宿');
     expect(text).toContain('曼听公园');
     expect(unhandled).toEqual([]);
   });

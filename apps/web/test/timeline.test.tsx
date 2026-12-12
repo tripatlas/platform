@@ -39,8 +39,8 @@ const DAYS: ItineraryDay[] = [
 
 /** 阶段。 */
 const PHASES: Phase[] = [
-  { id: 'p1', name: '西双版纳 2 晚', start_day_no: 1, end_day_no: 2, source: 'auto_derived' },
-  { id: 'p2', name: '腾冲 1 晚', start_day_no: 3, end_day_no: 3, source: 'auto_derived' },
+  { id: 'p1', name: '黄山 2 晚', start_day_no: 1, end_day_no: 2, source: 'auto_derived' },
+  { id: 'p2', name: '上饶 1 晚', start_day_no: 3, end_day_no: 3, source: 'auto_derived' },
 ];
 
 describe('Timeline', () => {

@@ -33,12 +33,12 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
 
   it('静态产物里已包含三个 Tab 的内容（双击打开即见效果）', () => {
     // 行程 Tab
-    expect(exported).toContain('2/5 假期前');
+    expect(exported).toContain('2/5 · 杭州 → 黄山');
     // 费用 Tab
     expect(exported).toContain('¥17,540');
     expect(exported).toContain('¥29,630');
     // 总览 Tab
-    expect(exported).toContain('西双版纳 4 晚');
+    expect(exported).toContain('黄山 4 晚');
     expect(exported).toContain('9 天 8 晚');
   });
 
@@ -73,8 +73,8 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     const costtypesum = dom.elements.get('costtypesum');
 
     // 行程 Tab：由数据区 JSON 渲染出来
-    expect(daylist?.innerHTML).toContain('2/5 假期前');
-    expect(daylist?.innerHTML).toContain('告庄大金塔');
+    expect(daylist?.innerHTML).toContain('2/5 · 杭州 → 黄山');
+    expect(daylist?.innerHTML).toContain('屯溪老街');
     // 费用 Tab：节俭 / 舒适 / 均价 / 人均由脚本算出
     expect(costsum?.innerHTML).toContain('¥17,540');
     expect(costsum?.innerHTML).toContain('¥29,630');
@@ -98,7 +98,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     );
     runScript(runtime, dom);
 
-    expect(dom.elements.get('daylist')?.innerHTML).toContain('2/5 假期前');
+    expect(dom.elements.get('daylist')?.innerHTML).toContain('2/5 · 杭州 → 黄山');
     expect(dom.elements.get('costsum')?.innerHTML).toContain('¥17,540');
   });
 });

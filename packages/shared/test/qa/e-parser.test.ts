@@ -234,7 +234,7 @@ describe('QA-E · L2：孤儿口碑 → 预检面板（两条必须写死的差�
     const orphan = result.issues.find(
       (i) => i.code === ISSUE_CODES.XREF_ORPHAN_RATING && i.location.place_key === 'star',
     );
-    expect(orphan?.message).toContain('湄公河星光夜市');
+    expect(orphan?.message).toContain('屯溪老大桥');
     expect(orphan?.message).toContain('4.5');
   });
 });

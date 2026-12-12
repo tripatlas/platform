@@ -39,10 +39,10 @@ import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
 
 /** 基线快照的固定 sha256（与移动端仓那份一致）。 */
-const BASELINE_SHA256 = '7978f3e397ca25888c88eaa9cc4699858d06958073df935e43eb2cacb9066cc9';
+const BASELINE_SHA256 = 'e769a213bbedc2fb3f3e1fb4622e429c0c31fd03ae3468d8eca1e4aed930fb4b';
 
 /** 基线快照的固定字节数。 */
-const BASELINE_BYTES = 207277;
+const BASELINE_BYTES = 187294;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -62,7 +62,7 @@ function sha256(text: string): string {
 }
 
 describe('同源渲染基线快照', () => {
-  /** 渲染参考行程（与本地播种、基线生成完全同一条路径）。 */
+  /** 渲染参考行程（与基线生成完全同一条路径）。 */
   const trip = buildReferenceTrip();
   /** 渲染产物：原始完整 HTML 文档，不传任何 options。 */
   const rendered = renderTripHtml(trip);
@@ -115,6 +115,6 @@ describe('同源渲染基线快照', () => {
     expect(trip.meta.date_from).toBe('2027-02-05');
     expect(trip.meta.date_to).toBe('2027-02-13');
     expect(trip.meta.travelers).toBe(3);
-    expect(trip.title).toBe('示例行程');
+    expect(trip.title).toBe('参考行程');
   });
 });

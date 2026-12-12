@@ -53,7 +53,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 });
 const phases = derivePhases(deriveStayBases(trip), trip.days);

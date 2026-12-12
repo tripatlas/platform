@@ -19,11 +19,11 @@ import { buildEmptyTrip } from '../src/lib/emptyTrip';
 /** 构造一份最小但非空的行程数据。 */
 function buildSampleTrip(): ReturnType<typeof buildEmptyTrip> {
   const trip = buildEmptyTrip('测试行程');
-  trip.subtitle = '长沙出发 · 2 天 1 晚';
+  trip.subtitle = '杭州出发 · 2 天 1 晚';
   trip.meta = {
     travelers: 2,
-    origin: '长沙',
-    destinations: ['西双版纳'],
+    origin: '杭州',
+    destinations: ['黄山'],
     date_from: '2027-02-05',
     date_to: '2027-02-06',
     days: 2,
@@ -33,21 +33,21 @@ function buildSampleTrip(): ReturnType<typeof buildEmptyTrip> {
     {
       day_no: 1,
       date: '2027-02-05',
-      title: '2/5 长沙 → 景洪',
+      title: '2/5 杭州 → 黄山',
       place_keys: ['csx', 'gz'],
-      slots: { morning: '飞往景洪', afternoon: '入住', evening: '逛夜市' },
+      slots: { morning: '飞往黄山', afternoon: '入住', evening: '逛夜市' },
     },
     {
       day_no: 2,
       date: '2027-02-06',
-      title: '2/6 景洪',
+      title: '2/6 黄山',
       place_keys: ['gz'],
       slots: { morning: '热带花卉园', afternoon: '自由活动', evening: '返程' },
     },
   ];
   trip.places = [
-    { key: 'csx', name: '长沙黄花国际机场', lat: 28.18855, lng: 113.226041, type: 'air' },
-    { key: 'gz', name: '告庄西双景（住宿）', lat: 22.008005, lng: 100.822412, type: 'hotel' },
+    { key: 'csx', name: '杭州黄花国际机场', lat: 28.18855, lng: 113.226041, type: 'air' },
+    { key: 'gz', name: '屯溪老街·黎阳民宿（住宿）', lat: 22.008005, lng: 100.822412, type: 'hotel' },
   ];
   trip.segments = [
     {
@@ -56,14 +56,14 @@ function buildSampleTrip(): ReturnType<typeof buildEmptyTrip> {
       mode: 'air',
       from_key: 'csx',
       to_key: 'gz',
-      name: '长沙 → 景洪',
+      name: '杭州 → 黄山',
       duration: '2h40',
       cost_text: '¥900–1760/人',
     },
   ];
   trip.budget_items = [
-    { day_no: 1, category: '机票', item: '长沙→景洪', low: 1800, high: 3520, count_basis: 'per_person' },
-    { day_no: 1, category: '住宿', item: '告庄西双景', low: 400, high: 800, count_basis: 'per_group' },
+    { day_no: 1, category: '机票', item: '杭州→黄山', low: 1800, high: 3520, count_basis: 'per_person' },
+    { day_no: 1, category: '住宿', item: '屯溪老街·黎阳民宿', low: 400, high: 800, count_basis: 'per_group' },
   ];
   return trip;
 }

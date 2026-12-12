@@ -18,7 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Button from '@mui/material/Button';
 import { computeShares, createExpense, listMembers, sharesToRecord } from '../data/repository';
 import { newId } from '../lib/format';
-import { todayIso } from '../lib/date';
+import { parseYuanToCents, todayIso } from '@tripatlas/shared/format';
 import { buildLiveNodes, inferCurrentNodeKey } from '@tripatlas/shared/live';
 import { useAsyncData } from '../hooks/useAsyncData';
 import { usePermissions } from '../hooks/usePermissions';
@@ -35,23 +35,6 @@ interface LiveState {
    * 预设永远不全（包车师傅换路线、排队太久改吃别的），每个节点都要留自由输入口。
    */
   notes: Record<string, string>;
-}
-
-/**
- * 「元」字符串 → 分。
- *
- * 与共享包的 `yuanToCents` 分工不同：那个只接受整数元（引擎口径），
- * 这里要处理用户输入的 `88.5` / `88.50`，因此先解析再交给引擎。
- */
-function parseYuan(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
-  const [yuanPart, centPart = ''] = trimmed.split('.');
-  const yuanValue = Number(yuanPart);
-  const centValue = Number(centPart.padEnd(2, '0'));
-  if (!Number.isSafeInteger(yuanValue) || !Number.isSafeInteger(centValue)) return null;
-  const total = yuanValue * 100 + centValue;
-  return Number.isSafeInteger(total) ? total : null;
 }
 
 /** 读取本机状态。 */
@@ -124,9 +107,10 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
   /** 快捷记账：分类自动判定、付款人自己、支付方式「未指定」。 */
   const quickRecord = async (): Promise<void> => {
     if (!current) return;
-    const priceCents = parseYuan(unitPrice);
+    const priceCents = parseYuanToCents(unitPrice);
     const count = Math.max(1, Number.parseInt(qty, 10) || 1);
-    const cents = priceCents && priceCents > 0 ? priceCents * count : parseYuan(amount);
+    const cents =
+      priceCents && priceCents > 0 ? priceCents * count : parseYuanToCents(amount);
     if (!cents || cents <= 0) {
       setMessage('先输入金额（或单价 × 数量）');
       return;

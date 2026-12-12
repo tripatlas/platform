@@ -62,7 +62,7 @@ const legacy = rawLegacy;
 /** 迁移参数与 `src/data/referenceTrip.ts` 的 `REFERENCE_MIGRATE_OPTIONS` 一致（3 人 / 2027 / 同一标题）。 */
 const MIGRATE_OPTIONS = {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 } as const;
 
@@ -139,7 +139,7 @@ describe('QA · 年份回归（不得回落到当前系统年份）', () => {
   });
 
   it('不传 year、标题里也没有年份时，迁移结果的日期仍落在 2027 年', () => {
-    const migrated = migrateLegacy(legacy, { travelers: 3, title: '示例行程' });
+    const migrated = migrateLegacy(legacy, { travelers: 3, title: '参考行程' });
     expect(migrated.meta.date_from).toBe('2027-02-05');
     expect(migrated.meta.date_to).toBe('2027-02-13');
     expect(migrated.days).toHaveLength(9);
@@ -158,7 +158,7 @@ describe('QA · 年份回归（不得回落到当前系统年份）', () => {
   });
 
   it('显式传入 year 时以显式值为准', () => {
-    const migrated = migrateLegacy(legacy, { travelers: 3, title: '示例行程', year: 2030 });
+    const migrated = migrateLegacy(legacy, { travelers: 3, title: '参考行程', year: 2030 });
     expect(migrated.meta.date_from).toBe('2030-02-05');
     expect(migrated.meta.date_to).toBe('2030-02-13');
   });
@@ -247,18 +247,18 @@ describe('QA · 预算数值基线（手算 + 共享包算法双路对拍）', (
  * ────────────────────────────────────────────────────────────── */
 
 describe('QA · 阶段推导回归基线', () => {
-  it('3 个阶段：西双版纳 4 晚(D1–D5) / 腾冲 3 晚(D5–D8) / 芒市 1 晚(D8–D9)', () => {
+  it('3 个阶段：黄山 4 晚(D1–D5) / 上饶 3 晚(D5–D8) / 衢州 1 晚(D8–D9)', () => {
     const trip = migrateLegacy(legacy, MIGRATE_OPTIONS);
     const bases = deriveStayBases(trip);
     const phases = derivePhases(bases, trip.days);
 
     expect(phases).toHaveLength(3);
     expect(phases.map((phase) => phase.name)).toEqual([
-      '西双版纳 4 晚',
-      '腾冲 3 晚',
-      '芒市 1 晚',
+      '黄山 4 晚',
+      '上饶 3 晚',
+      '衢州 1 晚',
     ]);
-    expect(phases.map((phase) => phase.city)).toEqual(['西双版纳', '腾冲', '芒市']);
+    expect(phases.map((phase) => phase.city)).toEqual(['黄山', '上饶', '衢州']);
     expect(phases.map((phase) => phase.nights ?? 0)).toEqual([4, 3, 1]);
     expect(phases.map((phase) => [phase.start_day_no, phase.end_day_no])).toEqual([
       [1, 5],
@@ -301,13 +301,13 @@ describe('QA · 阶段推导回归基线', () => {
     expect(d5.cross_phase).toBe(true);
     expect(d5.is_cross_phase_day).toBe(true);
     expect(d5.candidates).toHaveLength(2);
-    expect(d5.phase?.name).toBe('西双版纳 4 晚'); // 归前一阶段
+    expect(d5.phase?.name).toBe('黄山 4 晚'); // 归前一阶段
 
     const d8 = findPhaseForDay(phases, 8);
     expect(d8.cross_phase).toBe(true);
     expect(d8.is_cross_phase_day).toBe(true);
     expect(d8.candidates).toHaveLength(2);
-    expect(d8.phase?.name).toBe('腾冲 3 晚'); // 归前一阶段
+    expect(d8.phase?.name).toBe('上饶 3 晚'); // 归前一阶段
 
     // 非跨阶段日
     for (const dayNo of [1, 2, 3, 4, 6, 7, 9]) {

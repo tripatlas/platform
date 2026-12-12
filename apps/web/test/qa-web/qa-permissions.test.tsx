@@ -71,7 +71,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 });
 
@@ -165,9 +165,9 @@ async function seedDb(): Promise<void> {
 
   await db.plans.put({
     id: PLAN_ID,
-    title: '示例行程 · 九天九晚',
-    origin: '长沙',
-    destinations: ['西双版纳', '腾冲', '芒市'],
+    title: '参考行程 · 九天九晚',
+    origin: '杭州',
+    destinations: ['黄山', '上饶', '衢州'],
     date_from: '2027-02-05',
     date_to: '2027-02-13',
     travelers: 3,
@@ -633,7 +633,7 @@ describe('QA · 平台级超管与计划级角色正交', () => {
   it('超管在计划内没有角色、没有任何计划级能力（平台能力不推导计划能力）', async () => {
     const container = await renderPlanDetail('superAdmin', 'itinerary');
     // 超管看到的是普通旅行页面，与普通用户完全一致（平台角色正交要求）
-    expect(container.textContent ?? '').toContain('示例行程 · 九天九晚');
+    expect(container.textContent ?? '').toContain('参考行程 · 九天九晚');
     // 但没有任何「超管专属」按钮
     expect(screen.queryByTestId('delete-plan')).toBeNull();
     // 也没有计划级能力的入口（平台角色不推导计划角色）
@@ -654,7 +654,7 @@ describe('QA · 平台级超管与计划级角色正交', () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getByText('还没有旅行计划')).toBeTruthy());
-    expect(screen.queryByText('示例行程 · 九天九晚')).toBeNull();
+    expect(screen.queryByText('参考行程 · 九天九晚')).toBeNull();
     cleanup();
   });
 });

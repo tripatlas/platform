@@ -86,7 +86,7 @@ describe('QA-G · 参考样例往返（上传 HTML 与 App 数据的双向同步
   it('往返后阶段推导结果不变（平台仓根 README 的「回归基线」章节（内容量基线））', () => {
     const phases = parsed.payload?.phases;
     expect(phases).toBeDefined();
-    expect(phases?.map((p) => p.name)).toEqual(['西双版纳 4 晚', '腾冲 3 晚', '芒市 1 晚']);
+    expect(phases?.map((p) => p.name)).toEqual(['黄山 4 晚', '上饶 3 晚', '衢州 1 晚']);
     expect(phases?.reduce((acc, p) => acc + (p.nights ?? 0), 0)).toBe(8);
   });
 });

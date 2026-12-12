@@ -97,8 +97,8 @@ describe('H · 旧格式 8 对象 → TripData', () => {
     expect(JSON.stringify(loadMigratedTrip())).toBe(JSON.stringify(data));
   });
 
-  it('年份提取：2027 示例行程 → 2027', () => {
-    expect(extractYear('2027 示例行程')).toBe(2027);
+  it('年份提取：2027 参考行程 → 2027', () => {
+    expect(extractYear('2027 参考行程')).toBe(2027);
     expect(extractYear(undefined)).toBeUndefined();
   });
 });

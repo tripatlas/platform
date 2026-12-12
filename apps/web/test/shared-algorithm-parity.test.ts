@@ -47,7 +47,7 @@ import rawLegacy from '../src/data/fixtures/reference-sample.json';
  */
 const TRIP: TripData = migrateLegacy(rawLegacy as never, {
   travelers: 3,
-  title: '示例行程',
+  title: '参考行程',
   year: 2027,
 });
 
