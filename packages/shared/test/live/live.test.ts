@@ -28,7 +28,8 @@ function makeTrip(): TripData {
       origin: '星城',
       destinations: ['云岭'],
     },
-    overview: { summary: '', route: [], highlights: [], decisions: [] },
+    // TripOverview 要求 kpis / route / decisions 三件套（没有 summary / highlights）
+    overview: { kpis: [], route: [], decisions: [] },
     stays: [],
     reminders: [],
     days: [
