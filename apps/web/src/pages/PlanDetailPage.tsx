@@ -184,9 +184,11 @@ export function PlanDetailPage(): JSX.Element {
           onChange={(_event, next: DetailTab) => navigate(tabPath(next))}
           data-testid="detail-tabs"
         >
-          {/* 「今日」是执行视角（当前走到哪一步 + 快捷记账），默认落点；
-              「行程」是浏览视角（整份行程 + 筛选）—— 与 App 端一致 */}
-          <Tab label="今日" value="live" />
+          {/* 「在路上」是执行视角（当前走到哪一步 + 当场记账），默认落点；
+              「行程」是浏览视角（整份行程 + 筛选）—— 与 App 端一致。
+              名字不用「今日」：它展示的是**整份行程**的当前定位 + 当天时间线，
+              不是只有今天，也不假设你真的在旅途中的那一天。 */}
+          <Tab label="在路上" value="live" />
           <Tab label="行程" value="itinerary" />
           <Tab label="记账" value="expenses" />
           <Tab label="团队" value="team" />
