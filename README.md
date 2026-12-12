@@ -111,14 +111,65 @@ npm run build        # 类型检查 + vite build
 
 ### 部署底座
 
+#### 方式一：`docker compose`（推荐）
+
 ```bash
-cp .env.example .env        # 填入 JWT_SECRET / SECRET_KEY（必填）
 docker compose up -d        # 默认：单容器 server + 内嵌 SQLite + 数据卷
 open http://localhost:8080  # ★ 打开就是完整产品（UI 由同一镜像同源托管）
 docker compose logs -f server
 curl http://localhost:8080/healthz    # 存活探针（不查依赖）
 curl http://localhost:8080/readyz     # 就绪探针（DB 连通 + 迁移完成）
 ```
+
+**不需要先建 `.env`**：`JWT_SECRET` / `SECRET_KEY` 留空时，服务端首次启动会自动生成
+64 字节随机密钥并**持久化到数据卷**（`data/secrets/`，权限 `0600`），重启沿用同一份，
+登录态不会掉。想自己管密钥（KMS / secrets manager）就照 `.env.example` 显式填；
+要「密钥只能外部注入、缺失即启动失败」，再加 `REQUIRE_EXPLICIT_SECRETS=true`。
+
+#### 方式二：`docker run`（不用 compose 文件）
+
+```bash
+# ① 建两个具名卷：数据（含库 / 票据 / 自动生成的密钥）与备份
+docker volume create tripatlas-data
+docker volume create tripatlas-backups
+
+# ② 一条命令起（镜像内已含 ENTRYPOINT：等库 → 跑迁移 → 起服务）
+docker run -d --name tripatlas \
+  -p 8080:8080 \
+  -v tripatlas-data:/app/data \
+  -v tripatlas-backups:/app/backups \
+  --restart unless-stopped \
+  ghcr.io/tripatlas/platform:v1.2.0
+
+# ③ 看日志 / 探活 / 打开
+docker logs -f tripatlas
+curl -fsS http://localhost:8080/readyz
+open http://localhost:8080
+```
+
+等价的手工变量（一般不必写，默认值已是这个形态）：
+
+```bash
+docker run -d --name tripatlas \
+  -p 8080:8080 \
+  -e NODE_ENV=production \
+  -e DATA_DIR=/app/data \
+  -e DATABASE_URL=file:/app/data/trip.db \
+  -v tripatlas-data:/app/data \
+  -v tripatlas-backups:/app/backups \
+  --restart unless-stopped \
+  ghcr.io/tripatlas/platform:v1.2.0
+```
+
+> **`docker run` 的三个坑**
+> 1. **必须挂 `/app/data`**：不挂卷 → 容器一删库和密钥一起没；且容器重建后会**重新生成密钥**，
+>    所有人被强制重新登录。
+> 2. **用具名卷，别直接 bind mount**：镜像以非 root 的 `node`（uid 1000）运行，
+>    宿主机目录若属 root，写入会 `EACCES`。确实要 bind 就先 `chown -R 1000:1000 ./data`。
+> 3. **不要 `-e JWT_SECRET=` 传空值以外的半截值**：显式值短于 32 字节会直接启动失败
+>    （这是有意的 —— 显式给错值不该被静默替换成随机值）。
+>
+> 换卷 = 换密钥 = 所有人重新登录；备份时把 `data/secrets/` 和库一起备份。
 
 > **镜像是「应用镜像」，不是「服务端镜像」**：`apps/web` 在同一次多阶段构建里产出，
 > 产物随镜像分发，由 server 在 `/` 同源托管 —— 所以一条命令起的是**完整产品**（UI + API），

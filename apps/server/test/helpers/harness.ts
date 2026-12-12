@@ -60,6 +60,7 @@ export function testConfig(dataDir: string, webDistDir = join(dataDir, 'no-web-d
     dbSsl: false,
     jwtSecret: 'test-jwt-secret-0000000000000000000000000000',
     secretKey: 'test-app-secret-000000000000000000000000000',
+    secretInfo: { jwtSecret: { source: 'env' }, secretKey: { source: 'env' } },
     dataDir,
     webDistDir,
     backupDir: join(dataDir, 'backups'),

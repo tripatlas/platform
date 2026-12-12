@@ -2,8 +2,12 @@
  * 应用配置。
  *
  * 变量清单严格对齐服务端环境变量清单。
- * - 标注「必填」的变量在 `production` 下缺失时 **必须启动失败并给出明确报错**（不得使用内置弱默认值）。
- * - 本地开发（`development`）允许自动生成开发密钥并落到 `data/.devkey`（不进版本库）。
+ * - **密钥类变量（`JWT_SECRET` / `SECRET_KEY`）可以留空**：留空时**首次启动自动生成**
+ *   并**持久化**到 `DATA_DIR/secrets/`（每个变量一个文件、权限 0600），重启后值不变。
+ *   这样「一条命令起」不需要用户先手填随机串，同时**镜像内不含任何密钥**。
+ * - 显式提供的密钥若**长度不足**，一律启动失败（显式给错值不能被静默替换）。
+ * - 需要「密钥只能由外部 secrets 注入」的部署（KMS / secrets manager），
+ *   置 `REQUIRE_EXPLICIT_SECRETS=true` 即可恢复 **缺失即启动失败** 的严格语义。
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +20,24 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 /** 日志输出格式。 */
 export type LogFormat = 'json' | 'pretty';
+
+/**
+ * 密钥来源。
+ *
+ * - `env`：来自环境变量（运维显式注入，优先级最高）；
+ * - `file`：来自 `DATA_DIR/secrets/` 下已持久化的文件（重启后复用）；
+ * - `legacy`：来自旧版共用的 `DATA_DIR/.devkey`（升级兼容，已迁移到分文件）；
+ * - `generated`：本次启动**首次生成**并已落盘。
+ */
+export type SecretSource = 'env' | 'file' | 'legacy' | 'generated';
+
+/** 单个密钥的来源信息（仅用于启动日志与排障，不参与业务逻辑）。 */
+export interface SecretInfo {
+  /** 取值来源。 */
+  source: SecretSource;
+  /** 落盘路径（`env` 来源时为空）。 */
+  path?: string;
+}
 
 /** 应用配置快照。 */
 export interface Config {
@@ -37,6 +59,8 @@ export interface Config {
   jwtSecret: string;
   /** 应用层密钥（分享令牌派生、密码哈希盐）。 */
   secretKey: string;
+  /** 两个密钥各自的来源（启动时据此决定是否打「自动生成」告警）。 */
+  secretInfo: { jwtSecret: SecretInfo; secretKey: SecretInfo };
   /** 数据目录（票据、导入缓存、导出产物）。 */
   dataDir: string;
   /**
@@ -133,33 +157,118 @@ function readEnum<T extends string>(env: NodeJS.ProcessEnv, key: string, allowed
   return raw as T;
 }
 
-/**
- * 开发态密钥：不存在时生成并写入 `data/.devkey`（不进版本库）。
- * 生产态密钥：必须由环境变量 / secrets 注入，缺失即启动失败。
- */
-function resolveSecret(env: NodeJS.ProcessEnv, key: string, dataDir: string, isProduction: boolean): string {
-  const fromEnv = env[key];
-  if (fromEnv && fromEnv.length >= 32) return fromEnv;
+/** 密钥最小长度（字节）。 */
+const MIN_SECRET_BYTES = 32;
 
-  if (isProduction) {
+/**
+ * 读取已持久化的密钥。
+ *
+ * @returns 文件不存在或内容为空时返回 `undefined`（交给下一级来源处理）。
+ * @throws {ConfigError} 文件存在但内容短于下限 —— 视为损坏，**不静默重建**。
+ */
+function readSecretFile(path: string): string | undefined {
+  if (!existsSync(path)) return undefined;
+  const raw = readFileSync(path, 'utf8').trim();
+  if (raw.length === 0) return undefined;
+  if (raw.length < MIN_SECRET_BYTES) {
+    // 【不静默重建】文件被截断时若自动换新密钥，所有登录态/派生令牌会无声失效，
+    // 且没有任何线索指向真正原因（磁盘写满、卷被部分覆盖）。
     throw new ConfigError(
-      `缺少必填环境变量 ${key}（至少 32 字节）。生产环境禁止内置弱默认值，请通过环境变量或 secrets 注入。`,
+      `密钥文件 ${path} 内容异常（长度 ${raw.length} 字节，需 ≥ ${MIN_SECRET_BYTES}）。` +
+        '请修复该文件，或删除后重启（删除会使既有登录态与派生令牌失效）。',
     );
   }
-  if (fromEnv && fromEnv.length > 0) {
-    throw new ConfigError(`环境变量 ${key} 长度不足（需 ≥ 32 字节，收到 ${fromEnv.length} 字节）`);
+  return raw;
+}
+
+/** 把密钥写入文件：目录 0700、文件 0600，避免同容器内其它进程顺手读到。 */
+function writeSecretFile(path: string, value: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, value, { encoding: 'utf8', mode: 0o600 });
+}
+
+/**
+ * 把「密钥是本次自动生成的」这件事写到 stderr。
+ *
+ * 【为什么不能用 logger】容器里的第一个装载配置的进程是 `wait-for-db`（早于日志器与迁移），
+ * 密钥正是在那里被生成。若只在 `index.ts` 里打日志，运维**永远看不到**这条告警 ——
+ * 日志器起来时密钥已经是「从文件读到」的了。这里直接输出一行 JSON，与启动期 CLI 的写法一致。
+ * **绝不输出密钥值本身**，只给变量名与路径。
+ */
+function announceSecret(event: string, variable: string, path: string): void {
+  process.stderr.write(`${JSON.stringify({ level: 'warn', message: event, variable, path })}\n`);
+}
+
+/**
+ * 解析一个密钥：**环境变量 → 已持久化文件 → 旧版共用密钥 → 首次生成并落盘**。
+ *
+ * 【为什么允许「没填就自动生成」】密钥是**每个部署各不相同的随机串**，
+ * 不是「代码里的弱默认值」——生成值 64 字节随机、落在数据卷、权限 0600，
+ * 既不进镜像也不进版本库，安全性上等价于用户自己 `randomBytes(64)` 抄进 `.env`，
+ * 却省掉了「一条命令起」之前必须手填两步的摩擦。
+ *
+ * 【严格模式】`strict` 为真时不做任何生成/回退，缺失即启动失败 ——
+ * 供「密钥只能由 KMS / secrets manager 注入」的部署使用。
+ *
+ * @param env 环境变量集合。
+ * @param key 环境变量名（同时决定落盘文件名：小写）。
+ * @param dataDir 数据目录（密钥落在其下的 `secrets/`）。
+ * @param strict 是否要求必须由环境变量显式提供。
+ * @returns 密钥值与来源。
+ * @throws {ConfigError} 显式值过短、严格模式下缺失、密钥文件损坏或无法写入。
+ */
+function resolveSecret(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  dataDir: string,
+  strict: boolean,
+): { value: string; info: SecretInfo } {
+  const fromEnv = env[key];
+
+  if (fromEnv !== undefined && fromEnv !== '') {
+    if (fromEnv.length < MIN_SECRET_BYTES) {
+      throw new ConfigError(
+        `环境变量 ${key} 长度不足（需 ≥ ${MIN_SECRET_BYTES} 字节，收到 ${fromEnv.length} 字节）。`,
+      );
+    }
+    return { value: fromEnv, info: { source: 'env' } };
   }
 
-  // 开发态：复用已有 devkey，没有则生成。
-  const devKeyPath = join(dataDir, '.devkey');
-  if (existsSync(devKeyPath)) {
-    const existing = readFileSync(devKeyPath, 'utf8').trim();
-    if (existing.length >= 32) return existing;
+  if (strict) {
+    throw new ConfigError(
+      `缺少必填环境变量 ${key}（至少 ${MIN_SECRET_BYTES} 字节）：当前开启了 REQUIRE_EXPLICIT_SECRETS，` +
+        '密钥只接受环境变量 / secrets 注入，不会自动生成。',
+    );
   }
+
+  const filePath = join(dataDir, 'secrets', key.toLowerCase());
+
+  const persisted = readSecretFile(filePath);
+  if (persisted) return { value: persisted, info: { source: 'file', path: filePath } };
+
+  // 旧版所有密钥共用 `data/.devkey`。升级后首次启动时沿用旧值并迁移到分文件：
+  // 直接换新密钥会让既有登录态（以及以密钥为盐的派生数据）整体失效。
+  const legacyPath = join(dataDir, '.devkey');
+  const legacy = readSecretFile(legacyPath);
+  if (legacy) {
+    writeSecretFile(filePath, legacy);
+    announceSecret('config.secret_migrated', key, filePath);
+    return { value: legacy, info: { source: 'legacy', path: filePath } };
+  }
+
   const generated = randomSecret();
-  mkdirSync(dirname(devKeyPath), { recursive: true });
-  writeFileSync(devKeyPath, generated, { encoding: 'utf8', mode: 0o600 });
-  return generated;
+  try {
+    writeSecretFile(filePath, generated);
+  } catch (error) {
+    // 【必须失败】拿不到持久化的密钥时，退化成「每次启动换一个」会让登录态随机失效，
+    // 排障成本极高；直接失败并给出可操作的指引更诚实。
+    throw new ConfigError(
+      `无法持久化 ${key} 到 ${filePath}（${error instanceof Error ? error.message : String(error)}）。` +
+        `请让数据目录可写，或通过环境变量 ${key} 显式注入密钥。`,
+    );
+  }
+  announceSecret('config.secret_generated', key, filePath);
+  return { value: generated, info: { source: 'generated', path: filePath } };
 }
 
 /**
@@ -217,6 +326,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   assertPostgresPassword(databaseUrl);
 
+  const strictSecrets = readBool(env, 'REQUIRE_EXPLICIT_SECRETS', false);
+  const jwt = resolveSecret(env, 'JWT_SECRET', dataDir, strictSecrets);
+  const appSecret = resolveSecret(env, 'SECRET_KEY', dataDir, strictSecrets);
+
   return {
     nodeEnv,
     isProduction,
@@ -225,8 +338,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     dbPoolMax: readInt(env, 'DB_POOL_MAX', 10),
     dbSsl: readBool(env, 'DB_SSL', false),
-    jwtSecret: resolveSecret(env, 'JWT_SECRET', dataDir, isProduction),
-    secretKey: resolveSecret(env, 'SECRET_KEY', dataDir, isProduction),
+    jwtSecret: jwt.value,
+    secretKey: appSecret.value,
+    secretInfo: { jwtSecret: jwt.info, secretKey: appSecret.info },
     dataDir,
     webDistDir: resolveWebDistDir(env.WEB_DIST_DIR),
     backupDir,

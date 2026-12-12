@@ -31,6 +31,14 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const logger = createLogger({ level: config.logLevel, format: config.logFormat });
 
+  // 密钥是「留空即自动生成并持久化」的：首次生成的那条告警由 config 层直接写 stderr
+  // （生成发生在 `wait-for-db` 阶段，那时还没有日志器）。这里只留一条 debug 级的来源快照，
+  // 供 `LOG_LEVEL=debug` 排障时确认「这个部署的密钥到底来自 env 还是数据卷」——**不输出值**。
+  logger.debug('config.secrets_resolved', {
+    jwtSecret: config.secretInfo.jwtSecret.source,
+    secretKey: config.secretInfo.secretKey.source,
+  });
+
   mkdirSync(config.dataDir, { recursive: true });
   mkdirSync(config.backupDir, { recursive: true });
 

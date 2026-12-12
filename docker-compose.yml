@@ -23,6 +23,12 @@
 #
 # 【实现约束】两种形态下服务端行为、数据模型、迁移脚本**完全一致**，
 #   仅连接串与并发能力不同（部署形态一致性条款）。
+# 【为什么 JWT_SECRET / SECRET_KEY 是「可选」】这两个密钥**留空即可**：
+#   服务端首次启动会生成 64 字节随机值并持久化到数据卷的 `data/secrets/`，
+#   重启沿用同一份（登录态不会掉）。因此 `docker compose up -d` **不需要先手填 .env**
+#   ——「一条命令起」才真正成立。显式提供则优先使用（secrets manager / KMS 场景）；
+#   若要求「密钥只能由外部注入」，置 `REQUIRE_EXPLICIT_SECRETS=true` 恢复缺失即启动失败。
+#   注意：密钥随数据卷走 —— **换卷 = 换密钥 = 所有人重新登录**，备份时与库一起备份。
 # ============================================================================
 name: tripatlas
 
@@ -40,8 +46,10 @@ services:
       HOST: 0.0.0.0
       # ★ 默认即内嵌 SQLite（数据卷路径）—— 用户无需任何配置
       DATABASE_URL: file:/app/data/trip.db
-      JWT_SECRET: ${JWT_SECRET:?必须通过 .env 提供}
-      SECRET_KEY: ${SECRET_KEY:?必须通过 .env 提供}
+      # 留空 = 首次启动自动生成并持久化到数据卷（data/secrets/）；显式提供则优先
+      JWT_SECRET: ${JWT_SECRET:-}
+      SECRET_KEY: ${SECRET_KEY:-}
+      REQUIRE_EXPLICIT_SECRETS: ${REQUIRE_EXPLICIT_SECRETS:-false}
       DATA_DIR: /app/data
       BACKUP_DIR: /app/backups
       CORS_ORIGINS: ${CORS_ORIGINS:-}
@@ -87,8 +95,10 @@ services:
       PORT: "8080"
       HOST: 0.0.0.0
       DATABASE_URL: postgres://${POSTGRES_USER:-trip}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-trip}
-      JWT_SECRET: ${JWT_SECRET:?必须通过 .env 提供}
-      SECRET_KEY: ${SECRET_KEY:?必须通过 .env 提供}
+      # 留空 = 首次启动自动生成并持久化到数据卷（data/secrets/）；显式提供则优先
+      JWT_SECRET: ${JWT_SECRET:-}
+      SECRET_KEY: ${SECRET_KEY:-}
+      REQUIRE_EXPLICIT_SECRETS: ${REQUIRE_EXPLICIT_SECRETS:-false}
       DATA_DIR: /app/data
       BACKUP_DIR: /app/backups
       CORS_ORIGINS: ${CORS_ORIGINS:-}

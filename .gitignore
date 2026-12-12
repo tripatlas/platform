@@ -7,3 +7,7 @@ coverage/
 .env.local
 *.log
 .vite/
+
+# 运行时数据目录：SQLite 库、票据图片、备份、**自动生成的密钥**（data/secrets/）
+# 【必须忽略】密钥一旦进版本库就等于全量泄露，且换机后所有部署共用同一密钥。
+data/
