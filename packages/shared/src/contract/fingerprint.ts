@@ -22,7 +22,7 @@
  * 指纹 = `sha256:` + SHA-256(canonicalJson(manifest))，**纯函数、确定性、可在导入时现场复算**。
  */
 
-import { canonicalJson, collapseWhitespace, normalizeSource } from './canonical-json.js';
+import { canonicalJson, normalizeSource } from './canonical-json.js';
 import { sha256Hex } from './sha256.js';
 import { CONTRACT_VERSION, RENDERER_VERSION } from './version.js';
 import { SKELETON_BEGIN_MARKER, SKELETON_END_MARKER } from './markers.js';
@@ -413,20 +413,4 @@ export function compareSkeletonFingerprint(
     missingMarkers,
     manifest,
   };
-}
-
-/**
- * 计算"骨架外壳"（数据区 / meta 区 / 三个资产块之外的部分）的归一化文本。
- * 供诊断与调试使用。
- */
-export function extractRawShell(html: string): string {
-  let shell = html;
-  for (const id of ['trip-css', 'trip-tokens']) {
-    const block = extractElementTagById(shell, 'style', id);
-    if (block) shell = shell.replace(block, '');
-  }
-  const bundle = extractElementTagById(shell, 'script', 'trip-renderer');
-  if (bundle) shell = shell.replace(bundle, '');
-  shell = shell.replace(/data-fingerprint\s*=\s*"[^"]*"/g, 'data-fingerprint=""');
-  return collapseWhitespace(normalizeSource(shell));
 }

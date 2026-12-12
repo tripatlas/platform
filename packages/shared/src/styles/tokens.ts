@@ -24,9 +24,6 @@ export const PROTECTED_TOKENS = {
   '--warn': '#fff7ed',
 } as const;
 
-/** 受保护令牌名（不可被删除）。 */
-export const PROTECTED_TOKEN_NAMES = Object.keys(PROTECTED_TOKENS) as readonly string[];
-
 /**
  * 完整默认令牌表。
  * 受保护配色 + 背景 / 文字 / 描边 / 圆角等中性令牌。
@@ -112,12 +109,4 @@ export function tokensToDeclarations(overrides?: StyleTokenMap): string {
  */
 export function tokensToCss(overrides?: StyleTokenMap): string {
   return `:root{${tokensToDeclarations(overrides)}}`;
-}
-
-/**
- * 找出覆盖表中**非法**的令牌名（导入预检用）。
- */
-export function findInvalidTokenNames(overrides?: StyleTokenMap): string[] {
-  if (!overrides) return [];
-  return Object.keys(overrides).filter((name) => !isStyleTokenName(name));
 }

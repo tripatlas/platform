@@ -138,7 +138,7 @@ export async function getMigrationStatus(db: Database, dir: string = MIGRATIONS_
   return { applied, expected, pending, ready: pending.length === 0 };
 }
 
-/** 迁移目录是否存在（供 CLI 做前置检查）。 */
+/** 迁移目录是否存在（预留：供 CLI 做前置检查，当前 CLI 未调用）。 */
 export function migrationsDirExists(dir: string = MIGRATIONS_DIR): boolean {
   return existsSync(dir);
 }

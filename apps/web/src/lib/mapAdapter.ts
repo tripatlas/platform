@@ -205,8 +205,8 @@ export const amapAdapter: MapAdapter = {
       if (markerByKey.size > 0) map.setFitView([...markerByKey.values()]);
       return {
         focus: (keys: string[]): void => {
-          // 复用已有落点：以前这里每次都 new 一批 Marker 加进地图，
-          // 点几次「聚焦」就多出几层重叠标记（既漏内存又看不清）。
+          // 复用已有落点：每次「聚焦」都 new 一批 Marker 加进地图，
+          // 会叠出多层重叠标记（既漏内存又看不清）。
           const targets = keys
             .map((key) => markerByKey.get(key))
             .filter((marker): marker is unknown => marker !== undefined);

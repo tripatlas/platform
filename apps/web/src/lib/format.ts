@@ -19,16 +19,3 @@ export function money(cents: number): string {
 export function yuan(value: number): string {
   return formatYuan(value);
 }
-
-/** 安全的除法（分母为 0 时返回 null，避免 NaN 泄漏到界面）。 */
-export function safeRatio(numerator: number, denominator: number): number | null {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) {
-    return null;
-  }
-  return numerator / denominator;
-}
-
-/** 深拷贝（结构化数据，无函数/循环引用）。 */
-export function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}

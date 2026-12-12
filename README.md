@@ -15,6 +15,9 @@
 行程渲染、契约解析、记账计算、指纹校验全部来自本仓的 `@tripatlas/shared`。
 因此本仓是「Web / 移动端 / 导出 HTML」三方**同源**的唯一实现处。
 
+> 在本仓改代码（编码代理 / 贡献者）先读 [`AGENTS.md`](./AGENTS.md)：命令、代码地图、
+> 结构性不变量、渲染器内联机制、注释与死代码规范都在那里。
+
 ---
 
 ## 目录结构
@@ -31,7 +34,8 @@ tripatlas-platform/
 │   ├── backup.sh                # 备份调度（VACUUM INTO 生成一致性副本）
 │   └── backup-sqlite.mjs        # SQLite 一致性备份实现
 ├── .github/workflows/
-│   ├── ci.yml                   # CI：类型检查 / 测试 / 构建 / Docker
+│   ├── ci.yml                   # CI：类型检查 / 测试 / 构建 / Docker（只构建不推送）
+│   ├── publish-image.yml        # 镜像发布（tag → ghcr.io）
 │   └── publish-shared.yml       # 共享包发布到 GitHub Packages
 ├── apps/
 │   ├── web/                     # Web 前端（Vite + React + TS）
@@ -308,7 +312,7 @@ node scripts/extract-fixture.mjs <源 HTML 路径> [输出 JSON 路径] [--title
 
 ---
 
-## 核心口径（务必先读）
+## 核心口径
 
 以下口径是 Web 前端、服务端、共享包与导出 HTML **共同遵守**的唯一标准。
 本节是仓库内**唯一可核对的来源** —— 各包注释中的「核心口径」「回归基线」指向均指回这里。

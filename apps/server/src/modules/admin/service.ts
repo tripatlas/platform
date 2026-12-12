@@ -642,5 +642,5 @@ export async function forbidShareLinkDelete(
   return granted;
 }
 
-/** 脱敏工具（供其它模块复用）。 */
+/** 脱敏工具集中出口（预留：供其它模块复用，当前无调用方）。 */
 export const adminMask = { maskEmail, maskPhone, hashPassword };

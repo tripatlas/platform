@@ -132,7 +132,6 @@ describe('能力矩阵（纯函数）', () => {
   });
 
   it('逐格比对能力矩阵', () => {
-    const roles: MemberRole[] = ['owner', 'admin', 'participant'];
     for (const capability of CAPABILITIES) {
       const [owner, admin, participant, viewer] = MATRIX[capability.id];
       expect([capability.id, roleHasCapability('owner', capability.id)]).toEqual([

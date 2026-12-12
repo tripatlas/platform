@@ -11,17 +11,10 @@ import type {
   BudgetCategory,
   CountBasis,
   DaySlotKey,
-  ExpenseCategory,
   MealSlot,
-  MemberContact,
-  MemberRole,
-  MemberStatus,
-  PaymentMethod,
   PlaceType,
-  ReminderCategory,
   SegmentMode,
   SplitMode,
-  UnitBasis,
   Verdict,
 } from '../types/index.js';
 
@@ -127,7 +120,6 @@ export const DEFAULT_COUNT_BASIS: Readonly<Record<BudgetCategory, CountBasis>> =
 /** 费用类别（账单 Expense）。 */
 export const EXPENSE_CATEGORIES = ['住宿', '交通', '门票', '餐饮', '购物', '娱乐', '其他'] as const;
 
-/** 支付方式（账单 Expense）。 */
 /**
  * 支付方式（账单 Expense）。
  *
@@ -158,21 +150,6 @@ export const SPLIT_MODE_LABELS: Readonly<Record<SplitMode, string>> = {
 /** 计划内角色（成员 Member，不含平台级角色）。 */
 export const MEMBER_ROLES = ['owner', 'admin', 'participant'] as const;
 
-/** 成员联系方式类型（成员 Member）。 */
-export const MEMBER_CONTACTS = ['phone', 'email', 'none'] as const;
-
-/** 成员状态（成员 Member）。 */
-export const MEMBER_STATUSES = ['active', 'exited'] as const;
-
-/**
- * 平台级角色（用户 User（平台级主体））。
- * **只允许服务端授予流程写入，客户端提交一律忽略**；与 `Member.role` 无任何推导关系。
- */
-export const PLATFORM_ROLES = ['user', 'super_admin'] as const;
-
-/** 平台用户状态（用户 User（平台级主体））。 */
-export const USER_STATUSES = ['active', 'banned'] as const;
-
 /* ── 判定工具 ────────────────────────────────────────────── */
 
 function makeGuard<T extends string>(values: readonly T[]): (value: unknown) => value is T {
@@ -186,26 +163,10 @@ export const isPlaceType = makeGuard<PlaceType>(PLACE_TYPES);
 export const isSegmentMode = makeGuard<SegmentMode>(SEGMENT_MODES);
 /** 餐食时段合法性判定。 */
 export const isMealSlot = makeGuard<MealSlot>(MEAL_SLOTS);
-/** 三段安排 key 合法性判定。 */
-export const isDaySlotKey = makeGuard<DaySlotKey>(DAY_SLOT_KEYS);
 /** 口碑取舍合法性判定。 */
 export const isVerdict = makeGuard<Verdict>(VERDICTS);
 /** 预算类别合法性判定。 */
 export const isBudgetCategory = makeGuard<BudgetCategory>(BUDGET_CATEGORIES);
-/** 口径标记合法性判定。 */
-export const isCountBasis = makeGuard<CountBasis>(COUNT_BASES);
-/** 账单口径标记合法性判定。 */
-export const isUnitBasis = makeGuard<UnitBasis>(UNIT_BASES);
-/** 费用类别合法性判定。 */
-export const isExpenseCategory = makeGuard<ExpenseCategory>(EXPENSE_CATEGORIES);
-/** 支付方式合法性判定。 */
-export const isPaymentMethod = makeGuard<PaymentMethod>(PAYMENT_METHODS);
-/** 分摊方式合法性判定。 */
-export const isSplitMode = makeGuard<SplitMode>(SPLIT_MODES);
-/** 计划内角色合法性判定。 */
-export const isMemberRole = makeGuard<MemberRole>(MEMBER_ROLES);
-/** 提醒分类合法性判定。 */
-export const isReminderCategory = makeGuard<ReminderCategory>(REMINDER_CATEGORIES);
 
 /**
  * 求"最近的合法枚举值"建议（AI 产出质量不可控时的容错与校验策略：枚举非法 → L2，给出最近的合法值建议）。

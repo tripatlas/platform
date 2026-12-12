@@ -44,7 +44,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // 让数据层初始化必定失败（模拟探测 / 初始化异常）

@@ -38,7 +38,7 @@ export const memberApi = {
       `/api/plans/${encodeURIComponent(planId)}/members/${encodeURIComponent(memberId)}`,
       { method: 'PATCH', body },
     ),
-  /** 移除成员（10 秒内可撤销）。 */
+  /** 移除成员（服务端软删除，成员状态置为 exited）。 */
   remove: (planId: string, memberId: string) =>
     request<void>(
       `/api/plans/${encodeURIComponent(planId)}/members/${encodeURIComponent(memberId)}`,

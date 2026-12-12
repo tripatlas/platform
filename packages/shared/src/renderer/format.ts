@@ -25,12 +25,3 @@ export function escapeHtml(value: string): string {
 }
 
 export { formatYuan };
-
-/**
- * 需要内联进运行时脚本的辅助函数清单。
- * 这些函数全部来自**单一实现**（`../money` 与本文件），浏览器端与 Node 端跑的是同一份代码。
- */
-export const RUNTIME_HELPERS: ReadonlyArray<(...args: never[]) => unknown> = [
-  escapeHtml,
-  formatYuan,
-] as const;

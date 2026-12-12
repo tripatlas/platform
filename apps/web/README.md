@@ -51,7 +51,7 @@ apps/web/
 │   │   ├── SharePage.tsx           匿名只读分享页
 │   │   ├── AdminPage.tsx           平台管理（仅超级管理员可见）
 │   │   └── NotFoundPage.tsx        404
-│   ├── components/         10 个组件
+│   ├── components/         12 个组件
 │   │   ├── AppShell.tsx            顶栏 + 内容区（含模式标记 / 待同步计数）
 │   │   ├── TripSurface.tsx         同源渲染宿主（行程内容的唯一挂载点）
 │   │   ├── MapView.tsx             地图视图（可降级为地点列表）
@@ -60,6 +60,8 @@ apps/web/
 │   │   ├── SettlementPanel.tsx     结算清单（净额表 + 最少转账）
 │   │   ├── ImportPrecheckPanel.tsx 导入预检面板（只显示 L2 级问题）
 │   │   ├── SandboxPreview.tsx      沙箱只读预览
+│   │   ├── SketchMap.tsx           纯 SVG 示意地图（MapView 的离线替代视图）
+│   │   ├── Icon.tsx                图标集
 │   │   ├── EmptyState.tsx          空状态（每个空态都有主行动）
 │   │   └── VersionSwitcher.tsx     行程版本切换
 │   ├── hooks/              5 个
@@ -85,7 +87,6 @@ apps/web/
 │   │   ├── referenceTrip.ts        参考行程构造器（仅回归基线 / 测试使用）
 │   │   ├── session.ts              登录 / 登出
 │   │   ├── types.ts                应用级领域类型
-│   │   ├── api.ts                  API 客户端的兼容再导出层
 │   │   └── fixtures/
 │   │       └── reference-sample.json   参考样例（旧格式；回归基线与测试用）
 │   ├── test/               渲染基线快照（与移动端仓那份逐字节相同）
@@ -101,7 +102,7 @@ apps/web/
 │       ├── clipboard.ts / date.ts / format.ts
 ├── scripts/
 │   └── generate-render-baseline.ts   生成渲染基线快照
-└── test/                  12 个测试文件 + setup.ts
+└── test/                  15 个测试文件 + `qa-web/`（独立复核）+ setup.ts
     ├── same-source-render.test.tsx   同源渲染与共享包产物一致
     ├── permissions.test.tsx          权限矩阵（纯函数 + UI 行为）
     ├── import-precheck.test.tsx      导入预检分级（L1 静默 / L2 显示）
@@ -112,8 +113,11 @@ apps/web/
     ├── timeline.test.tsx             时间轴
     ├── settlement-panel.test.tsx     结算清单
     ├── render-baseline.test.ts        渲染基线快照（跨端对拍）
+    ├── shared-algorithm-parity.test.ts  本地算法与共享包逐位一致
     ├── id-space.test.tsx              id 空间回归（成员 id vs 平台用户 id）
     ├── local-mode.e2e.test.tsx       本地模式端到端冒烟
+    ├── register.test.tsx             登录页的注册入口
+    ├── register-data.test.ts         注册写库与本地模式会话
     └── setup.ts
 ```
 
@@ -134,20 +138,10 @@ npm run preview      # 预览 dist/
 
 `predev` / `prebuild` 会先构建 `packages/shared`，确保共享包的新改动被前端吃到。
 
-> ⚠️ **改完 `packages/shared/src` 后，务必先在 `packages/shared` 下执行 `npm run build`，**
-> 再回来跑前端测试。**`npm test` 不会重建共享包**（只有 `npm run dev` / `npm run build` 有
-> `predev` / `prebuild` 钩子）—— 否则前端会**静默跑在旧的共享包代码上**：
-> 测试可能全绿，但结论是错的。这种情况比直接报错更危险。
-> 仓库里有一条门禁专门拦它（断言 `dist` 不得比 `src` 旧），一旦命中说明共享包该重建了。
->
-> 另一个更隐蔽的坑：**vitest 会把「软链进来的工作区依赖」内联并缓存转换结果**
-> （缓存在 `apps/web/node_modules/.vite/`）。共享包重建后，这份缓存可能**仍是旧的**——
-> 症状是「命令行的脚本算出新结果、但 `npm test` 算出旧结果」，两边对不上。
-> 遇到这种情况先清缓存：
->
-> ```bash
-> npm run test:clean     # 清掉 node_modules/.vite 后再跑
-> ```
+`npm test` 本身不重建共享包（只有 `dev` / `build` 有 `predev` / `prebuild` 钩子），
+因此在共享包改动未重建时，前端测试会跑在旧的 `dist` 上；仓库里有一条门禁断言
+`dist` 不得比 `src` 旧。另外 vitest 会缓存工作区依赖的转换结果
+（`apps/web/node_modules/.vite/`），共享包重建后如需清缓存：`npm run test:clean`。
 
 ### 环境变量
 
@@ -191,7 +185,7 @@ npx vitest run test/local-mode.e2e.test.tsx
 
 ## 三条实现约束
 
-这三条是本项目最容易踩坏的地方，**改代码前请先读**。
+这三条是本项目最容易踩坏的地方。
 
 ### 1. 同源渲染
 
@@ -214,8 +208,8 @@ npx vitest run test/local-mode.e2e.test.tsx
 或改了迁移参数导致数据漂移，对拍门禁都会立刻失败。
 
 基线由 `scripts/generate-render-baseline.ts` 产出，它**直接复用**
-`src/data/seed.ts` 导出的 `buildSeedTrip()` —— 与本地播种同一条构造路径，
-因此基线与 App 实际展示的数据不可能漂移。重新生成：
+`src/data/referenceTrip.ts` 导出的 `buildReferenceTrip()` —— 基线与对拍用例
+走的是同一条构造路径（同一份迁移参数），因此不可能漂移。重新生成：
 
 ```bash
 npx vite-node scripts/generate-render-baseline.ts

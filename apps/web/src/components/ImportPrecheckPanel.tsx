@@ -106,7 +106,6 @@ export function ImportPrecheckPanel({
         {l2Issues.map((issue, index) => {
           const key = issueKey(issue);
           const selected = decisions[key];
-          const defaultAction = issue.autoFix?.actionId;
           const options: Array<{ actionId: AutoFixActionId; label: string }> = [
             ...(issue.autoFix
               ? [{ actionId: issue.autoFix.actionId, label: issue.autoFix.label }]

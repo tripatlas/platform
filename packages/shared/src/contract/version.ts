@@ -24,33 +24,3 @@ export const RENDERER_VERSION = '1.1';
 
 /** 本包能够直接解析（无需迁移）的契约版本。 */
 export const SUPPORTED_CONTRACT_VERSIONS: readonly string[] = [CONTRACT_VERSION];
-
-/** 契约版本是否受支持。 */
-export function isSupportedContractVersion(version: unknown): boolean {
-  return typeof version === 'string' && SUPPORTED_CONTRACT_VERSIONS.includes(version);
-}
-
-/** 渲染器版本是否受支持。 */
-export function isSupportedRendererVersion(version: unknown): boolean {
-  return typeof version === 'string' && version === RENDERER_VERSION;
-}
-
-/**
- * 比较两个版本号（形如 "1.0"）。
- * 返回 <0 / 0 / >0。
- */
-export function compareVersions(left: string, right: string): number {
-  const parse = (v: string): number[] =>
-    v
-      .split('.')
-      .map((part) => Number.parseInt(part, 10))
-      .map((n) => (Number.isFinite(n) ? n : 0));
-  const a = parse(left);
-  const b = parse(right);
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i += 1) {
-    const diff = (a[i] ?? 0) - (b[i] ?? 0);
-    if (diff !== 0) return diff < 0 ? -1 : 1;
-  }
-  return 0;
-}

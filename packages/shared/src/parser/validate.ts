@@ -394,7 +394,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
   const segmentRefs = new Set(
     (data.segments ?? []).map((segment) => `${segment.day_no}|${segment.from_key}>${segment.to_key}`),
   );
-  for (const [ref, detail] of Object.entries(data.transit_details ?? {})) {
+  for (const ref of Object.keys(data.transit_details ?? {})) {
     if (!segmentRefs.has(ref)) {
       issues.push(
         makeIssue({

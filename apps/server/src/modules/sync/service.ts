@@ -165,9 +165,8 @@ async function applyOne(
     const expenseDeps = { db: deps.db, expenses: deps.expenses, members: deps.members, logger: deps.logger };
 
     if (mutation.op === 'create') {
-      // 与 REST 路由的 zod schema 保持同一口径。同步通道此前**没有任何校验**：
-      // 直接 Number() 后落库，NaN / 小数 / 超安全整数都能穿过去。
-      // 负数（退款）按数据契约仍是合法输入，故不拒绝负值。
+      // 与 REST 路由的 zod schema 保持同一口径：必须是安全整数（NaN / 小数 /
+      // 超安全整数一律拒绝）；负数（退款）按数据契约合法，不拒绝。
       const amount = Number(mutation.payload['amount'] ?? 0);
       if (!Number.isSafeInteger(amount)) {
         return {
@@ -177,8 +176,8 @@ async function applyOne(
         };
       }
 
-      // 付款人必须是**本计划的活动成员**。此前只过滤了 participants，
-      // payer_id 可被伪造成任意 id（含其它计划的成员）→ 结算里出现幽灵付款人。
+      // 付款人必须是**本计划的活动成员**：只校验 participants 不够 ——
+      // payer_id 可被伪造成任意 id（含其它计划的成员），结算里会出现幽灵付款人。
       const payerId = String(mutation.payload['payer_id'] ?? member.member_id);
       const payer = await deps.members.findByPlanAndMember(planId, payerId);
       if (!payer || payer.status !== 'active') {

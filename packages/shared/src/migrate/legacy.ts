@@ -40,7 +40,6 @@ import type {
   SegmentMode,
   TransitDetail,
   TripData,
-  Verdict,
 } from '../types/index.js';
 import {
   DEFAULT_COUNT_BASIS,

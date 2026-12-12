@@ -32,7 +32,6 @@ import { copyText } from '../lib/clipboard';
 import { MEMBER_ROLE_DESCRIPTIONS, MEMBER_ROLE_LABELS } from '../lib/capabilities';
 import { formatRelative } from '../lib/date';
 import type { Permissions } from '../hooks/usePermissions';
-import type { Plan } from '../data/types';
 import type { Member, MemberRole } from '@tripatlas/shared/types';
 import { MEMBER_ROLES } from '@tripatlas/shared/constants';
 
@@ -48,14 +47,12 @@ const ASSIGNABLE_ROLES: readonly MemberRole[] = MEMBER_ROLES.filter((role) => ro
 export interface TeamTabProps {
   /** 计划 id。 */
   planId: string;
-  /** 计划。 */
-  plan: Plan;
   /** 权限。 */
   permissions: Permissions;
 }
 
 /** 团队 Tab。 */
-export function TeamTab({ planId, plan, permissions }: TeamTabProps): JSX.Element {
+export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   const { data: members, reload } = useAsyncData<Member[]>(
     () => listMembers(planId),
     [planId],

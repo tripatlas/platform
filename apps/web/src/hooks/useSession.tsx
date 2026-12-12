@@ -19,7 +19,6 @@ import {
 import { getDataMode, initDataLayer, type DataMode } from '../data/repository';
 import {
   loadSession,
-  persistSession,
   signIn as doSignIn,
   signOut as doSignOut,
   signUp as doSignUp,

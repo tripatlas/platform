@@ -41,7 +41,9 @@ const SYNC_INTERVAL_MS = 30_000;
 /**
  * 离线队列同步 hook。
  *
- * @param planId 计划 id（用于 `pull` 的范围限定）
+ * 当前只做 push（把本地队列推给服务端）；pull 由会话/计划加载路径各自拉取。
+ *
+ * @param planId 计划 id（**预留**：后续按计划限定 pull 范围时使用）
  */
 export function useSyncEngine(planId: string | null): SyncEngineState {
   const [pending, setPending] = useState(0);
@@ -49,7 +51,6 @@ export function useSyncEngine(planId: string | null): SyncEngineState {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [hasConflicts, setHasConflicts] = useState(false);
   const syncingRef = useRef(false);
-  const cursorRef = useRef<string | undefined>(undefined);
 
   /** 统计队列长度。 */
   const countPending = useCallback(async (): Promise<void> => {
@@ -96,7 +97,6 @@ export function useSyncEngine(planId: string | null): SyncEngineState {
         }
       }
       setHasConflicts(conflicted.size > 0);
-      if (result.server_cursor) cursorRef.current = result.server_cursor;
       setLastSyncedAt(new Date().toISOString());
     } catch {
       // 网络仍不可用：保持队列原样，等待下一轮。

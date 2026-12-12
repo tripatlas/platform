@@ -213,7 +213,7 @@ export function PlanDetailPage(): JSX.Element {
         {tab === 'expenses' ? (
           <ExpenseTab planId={planId} plan={plan} permissions={permissions} />
         ) : null}
-        {tab === 'team' ? <TeamTab planId={planId} plan={plan} permissions={permissions} /> : null}
+        {tab === 'team' ? <TeamTab planId={planId} permissions={permissions} /> : null}
       </div>
     </div>
   );

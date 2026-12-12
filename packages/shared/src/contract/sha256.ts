@@ -78,8 +78,6 @@ export function sha256Hex(text: string): string {
       const y = w[i - 2] ?? 0;
       const s0 = (rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3)) >>> 0;
       const s1 = (rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10)) >>> 0;
-      const w15 = w[i - 15] ?? 0;
-      const w2 = w[i - 2] ?? 0;
       const w16 = w[i - 16] ?? 0;
       const w7 = w[i - 7] ?? 0;
       w[i] = (w16 + s0 + w7 + s1) >>> 0;

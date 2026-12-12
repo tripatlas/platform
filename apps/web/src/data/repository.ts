@@ -34,18 +34,13 @@ import type {
   TripData,
 } from '@tripatlas/shared/types';
 import { db } from './db';
-import {
-  adminApi,
-  ApiError,
-  authApi,
-  expenseApi,
-  itineraryApi,
-  memberApi,
-  planApi,
-  probeApi,
-  shareApi,
-  setAuthToken,
-} from './api';
+import { ApiError, authApi, probeApi, setAuthToken } from '../api/client';
+import { adminApi } from '../api/admin';
+import { expenseApi } from '../api/expenses';
+import { itineraryApi } from '../api/itinerary';
+import { memberApi } from '../api/members';
+import { planApi } from '../api/plans';
+import { shareApi } from '../api/share';
 import type {
   AdminPlanListItem,
   AdminUserListItem,
@@ -399,7 +394,7 @@ export async function transferPlanOwnership(
   }
 }
 
-/** 移除成员（10 秒内可撤销）。 */
+/** 移除成员（软删除：成员状态置为 exited）。 */
 export async function removeMember(planId: string, memberId: string): Promise<void> {
   const member = await db.members.get(memberId);
   if (!member) return;
@@ -409,7 +404,7 @@ export async function removeMember(planId: string, memberId: string): Promise<vo
   }
 }
 
-/** 恢复成员。 */
+/** 恢复成员（预留：撤销移除时用；当前 UI 未接线）。 */
 export async function restoreMember(planId: string, memberId: string): Promise<void> {
   const member = await db.members.get(memberId);
   if (!member) return;
@@ -634,7 +629,7 @@ export async function revokeShareLink(planId: string, linkId: string): Promise<v
   }
 }
 
-/** 恢复分享链接。 */
+/** 恢复分享链接（预留：撤销撤销时用；当前 UI 未接线）。 */
 export async function restoreShareLink(planId: string, linkId: string): Promise<void> {
   const link = await db.shareLinks.get(linkId);
   if (!link) return;

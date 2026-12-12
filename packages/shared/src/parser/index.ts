@@ -248,14 +248,6 @@ function finish(
   return result;
 }
 
-/**
- * 仅解析数据区（便捷入口，返回 TripData 或 null）。
- */
-export function parseTripData(input: string, options: ParseOptions = {}): TripData | null {
-  const result = parseImport(input, options);
-  return result.payload?.trip ?? null;
-}
-
 export { extractTopLevelLiterals };
 export * from './types.js';
 export * from './issues.js';

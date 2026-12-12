@@ -26,7 +26,6 @@ import { computeSkeletonFingerprint } from '../contract/fingerprint.js';
 import { createTemplateMeta } from '../contract/template-meta.js';
 import { CONTRACT_VERSION, RENDERER_VERSION } from '../contract/version.js';
 import { renderTripFragment, type TabKey } from '../renderer/index.js';
-import { derivePhasesForTrip } from '../parser/index.js';
 
 /** 导出选项。 */
 export interface ExportOptions {
@@ -173,7 +172,6 @@ export function exportContractPackage(data: TripData, options: ExportOptions = {
   });
   const fragment = options.compact ? compactFragment(rendered) : rendered;
   const fingerprint = computeSkeletonFingerprint(fragment);
-  const phases = derivePhasesForTrip(data);
   const meta = createTemplateMeta({
     fingerprint,
     ...(options.styleTokens ? { styleTokens: options.styleTokens } : {}),
@@ -209,23 +207,4 @@ export function exportContractPackage(data: TripData, options: ExportOptions = {
     '</html>',
     '',
   ].join('\n');
-}
-
-/**
- * 导出**带阶段**的契约包（数据区载荷含 `phases`）。
- *
- * 阶段属于行程版本、不写回 `TripData`（阶段推导算法），但放进数据区可以让
- * 导入方直接拿到推导结果（导入时仍会按住宿基地**重新推导**，不信任文件里的值）。
- */
-export function exportContractPackageWithPhases(
-  data: TripData,
-  options: ExportOptions = {},
-): string {
-  const html = exportContractPackage(data, options);
-  const phases = derivePhasesForTrip(data);
-  return html.replace(
-    /(<script type="application\/json" id="trip-data">)([\s\S]*?)(<\/script>)/,
-    (_match, open: string, body: string, close: string) =>
-      `${open}${body.replace(/\n}$/, `,\n  "phases": ${JSON.stringify(phases, null, 2)}\n}`)}${close}`,
-  );
 }

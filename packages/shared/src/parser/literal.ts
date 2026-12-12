@@ -174,7 +174,6 @@ class Scanner {
 /** 递归下降解析器。 */
 class Parser {
   private token: Token;
-  private lookahead: Token | null = null;
 
   constructor(private readonly scanner: Scanner) {
     this.token = scanner.next();
@@ -182,14 +181,7 @@ class Parser {
 
   /** 取下一个 token。 */
   private advance(): void {
-    this.token = this.lookahead ?? this.scanner.next();
-    this.lookahead = null;
-  }
-
-  /** 预读一个 token。 */
-  private peek(): Token {
-    if (!this.lookahead) this.lookahead = this.scanner.next();
-    return this.lookahead;
+    this.token = this.scanner.next();
   }
 
   /** 解析一个值。 */
