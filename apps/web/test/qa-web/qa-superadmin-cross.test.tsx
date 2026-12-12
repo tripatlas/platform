@@ -130,7 +130,6 @@ async function seed(): Promise<void> {
     source: 'import',
   } as never);
   for (const member of MEMBERS) await db.members.put(member);
-  await db.settings.put({ key: 'seeded:v1', value: true });
 }
 
 async function signInAsSuperAdmin(): Promise<void> {

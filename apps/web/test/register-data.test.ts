@@ -20,7 +20,6 @@ import { signUp } from '../src/data/session';
 async function resetDatabase(): Promise<void> {
   await db.open();
   await Promise.all(db.tables.map((table) => table.clear()));
-  await db.settings.delete('seeded:v1');
 }
 
 describe('本地注册', () => {

@@ -144,7 +144,6 @@ beforeEach(async () => {
   await db.itineraryVersions.clear();
   await db.members.clear();
   await db.settings.clear();
-  await db.settings.put({ key: 'seeded:v1', value: true });
   await db.plans.put({
     id: PLAN_ID,
     title: '示例行程 · 九天九晚',

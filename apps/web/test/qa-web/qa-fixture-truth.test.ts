@@ -59,7 +59,7 @@ const rawLegacy = (fixtureModule && 'default' in fixtureModule
 
 const legacy = rawLegacy;
 
-/** 迁移参数与 `src/data/seed.ts` 保持一致（3 人 / 2027 / 同一标题）。 */
+/** 迁移参数与 `src/data/referenceTrip.ts` 的 `REFERENCE_MIGRATE_OPTIONS` 一致（3 人 / 2027 / 同一标题）。 */
 const MIGRATE_OPTIONS = {
   travelers: 3,
   title: '示例行程',

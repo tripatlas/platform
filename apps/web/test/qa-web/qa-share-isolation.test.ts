@@ -65,8 +65,8 @@ const phases = derivePhases(deriveStayBases(trip), trip.days);
 const MEMBERS: Member[] = [
   {
     id: 'mem_zhang',
-    user_id: 'u_demo',
-    plan_id: 'plan_demo_yunnan',
+    user_id: 'u_owner',
+    plan_id: 'plan_qa_share',
     display_name: '张三（我）',
     role: 'owner',
     contact: 'phone',
@@ -76,7 +76,7 @@ const MEMBERS: Member[] = [
   {
     id: 'mem_li',
     user_id: 'u_li',
-    plan_id: 'plan_demo_yunnan',
+    plan_id: 'plan_qa_share',
     display_name: '李四',
     role: 'admin',
     contact: 'email',
@@ -86,7 +86,7 @@ const MEMBERS: Member[] = [
   {
     id: 'mem_wang',
     user_id: 'u_wang',
-    plan_id: 'plan_demo_yunnan',
+    plan_id: 'plan_qa_share',
     display_name: '王五',
     role: 'participant',
     contact: 'none',

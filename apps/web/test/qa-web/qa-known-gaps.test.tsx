@@ -169,7 +169,6 @@ async function seedDb(): Promise<void> {
   ]) {
     await db.expenses.put(expense);
   }
-  await db.settings.put({ key: 'seeded:v1', value: true });
 }
 
 async function signInAs(userId: string, email: string, displayName: string): Promise<void> {

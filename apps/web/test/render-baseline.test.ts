@@ -13,8 +13,8 @@
  *
  * 【基线的生成路径】
  * 基线由 `scripts/generate-render-baseline.ts` 产出，它**直接复用**
- * `src/data/seed.ts` 导出的 `buildSeedTrip()` ——
- * 与本地播种同一条构造路径，因此基线与 App 实际展示的数据不可能漂移。
+ * `src/data/referenceTrip.ts` 导出的 `buildReferenceTrip()` ——
+ * 与本测试同一条构造路径，因此基线与测试对拍的数据不可能漂移。
  *
  * 【本测试只依赖 apps/web 这里的文件】
  * 跨仓比对由移动端仓的用例负责；这里只保证本仓的基线是
@@ -36,7 +36,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderTripHtml } from '@tripatlas/shared/renderer';
-import { buildSeedTrip } from '../src/data/seed';
+import { buildReferenceTrip } from '../src/data/referenceTrip';
 
 /** 基线快照的固定 sha256（与移动端仓那份一致）。 */
 const BASELINE_SHA256 = '9231fe3e0597a226328e2d5b7e7ceb52500690730321c4cecc7ada022e563456';
@@ -63,7 +63,7 @@ function sha256(text: string): string {
 
 describe('同源渲染基线快照', () => {
   /** 渲染参考行程（与本地播种、基线生成完全同一条路径）。 */
-  const trip = buildSeedTrip();
+  const trip = buildReferenceTrip();
   /** 渲染产物：原始完整 HTML 文档，不传任何 options。 */
   const rendered = renderTripHtml(trip);
   /** 基线快照原文。 */
@@ -92,7 +92,7 @@ describe('同源渲染基线快照', () => {
   });
 
   it('渲染是确定性的（同一数据渲染两次完全相同）', () => {
-    expect(renderTripHtml(buildSeedTrip())).toBe(rendered);
+    expect(renderTripHtml(buildReferenceTrip())).toBe(rendered);
   });
 
   it('基线存的是原始完整 HTML 文档（不是 fragment、不是加作用域的版本）', () => {

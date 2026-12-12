@@ -203,8 +203,6 @@ async function seedDb(): Promise<void> {
     created_at: NOW,
     created_by: 'mem_owner',
   } as never);
-  // 播种标记：避免触发 fixture 播种路径（QA 期间源码侧发生过一次 fixture 改名）
-  await db.settings.put({ key: 'seeded:v1', value: true });
 }
 
 /** 切换登录身份（并同步 repository 的 CURRENT_USER_ID）。 */

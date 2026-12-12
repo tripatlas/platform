@@ -106,7 +106,6 @@ beforeEach(async () => {
   await db.itineraryVersions.clear();
   await db.members.clear();
   await db.settings.clear();
-  await db.settings.put({ key: 'seeded:v1', value: true });
 });
 
 afterEach(() => {

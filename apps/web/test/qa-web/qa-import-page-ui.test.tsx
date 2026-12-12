@@ -70,14 +70,13 @@ beforeAll(async () => {
       throw new Error('QA: 后端不可用（本地模式）');
     }),
   );
-  await db.settings.put({ key: 'seeded:v1', value: true });
   await db.settings.put({
     key: 'session:v1',
     value: {
       token: 'local_qa',
       user: {
         id: 'u_qa',
-        email: 'demo@trip.local',
+        email: 'qa@example.com',
         display_name: 'QA',
         platform_role: 'user',
         status: 'active',
@@ -94,7 +93,7 @@ afterEach(() => {
 describe('QA · 导入页端到端：L1 静默不刷屏', () => {
   it('解析参考行程后，预检面板恰好 2 条待确认，8 条 CONTENT_TRANSIT_MISSING 全部静默', async () => {
     render(
-      <MemoryRouter initialEntries={['/plans/plan_demo_yunnan/import']}>
+      <MemoryRouter initialEntries={['/plans/plan_qa_import/import']}>
         <SessionProvider>
           <Routes>
             <Route path="/plans/:planId/import" element={<ImportPage />} />

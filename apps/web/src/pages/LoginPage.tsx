@@ -3,8 +3,8 @@
  * ---------------------------------------------------------------
  * 【登录】
  * - 远程模式：调 `/api/auth/login`；
- * - 本地模式（后端未就绪）：任意非空邮箱 + 密码即可登录；
- *   演示账号见下方提示（`admin@trip.local` 是演示用超级管理员）。
+ * - 本地模式（后端未就绪）：任意非空邮箱 + 密码即可登录（本机库是空的，
+ *   没有任何预置计划/账号）；本地账号一律是普通用户，平台管理员只能由服务端授予。
  *
  * 【注册】
  * - 远程模式：调 `/api/auth/register`，成功后**直接登录**（服务端签发会话）；
@@ -19,7 +19,6 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import { useSession } from '../hooks/useSession';
-import { DEMO_ADMIN_EMAIL, DEMO_USER_EMAIL } from '../data/session';
 
 /** 当前表单：登录 or 注册。 */
 type AuthTab = 'login' | 'register';
@@ -45,8 +44,8 @@ export function LoginPage(): JSX.Element {
   }
 
   /**
-   * 数据层尚未初始化完成（正在探测后端 / 播种本地 fixture）时**不渲染表单** ——
-   * 否则用户可能在播种完成前登录，导致拿到一个没有演示数据的空账号。
+   * 数据层尚未初始化完成（正在探测后端 / 打开本地库）时**不渲染表单** ——
+   * 否则用户可能在数据层就绪前登录，落盘一个连不上本地库的会话。
    */
   if (loading) {
     return (
@@ -299,14 +298,12 @@ export function LoginPage(): JSX.Element {
             当前为<b>{mode === 'remote' ? '在线模式' : '本地模式'}</b>
             {mode === 'local' ? '（后端未就绪，数据存本机浏览器）' : ''}
           </div>
-          <div className="ta-small">
-            演示账号：
-            <code>{DEMO_USER_EMAIL}</code>（计划拥有者）
-            <br />
-            <code>{DEMO_ADMIN_EMAIL}</code>（平台超管）
-            <br />
-            本地模式下登录密码任意非空即可。
-          </div>
+          {mode === 'local' ? (
+            <div className="ta-small">
+              本地模式没有账号体系：任意非空邮箱 + 密码即可进入，数据只存在本机浏览器，
+              之后可以在同一页面注册/登录到服务端。
+            </div>
+          ) : null}
         </div>
       </Paper>
     </div>

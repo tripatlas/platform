@@ -20,7 +20,6 @@ import { db } from '../src/data/db';
 async function resetDatabase(): Promise<void> {
   await db.open();
   await Promise.all(db.tables.map((table) => table.clear()));
-  await db.settings.delete('seeded:v1');
 }
 
 describe('登录页的注册入口', () => {

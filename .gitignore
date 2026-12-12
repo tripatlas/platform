@@ -10,4 +10,9 @@ coverage/
 
 # 运行时数据目录：SQLite 库、票据图片、备份、**自动生成的密钥**（data/secrets/）
 # 【必须忽略】密钥一旦进版本库就等于全量泄露，且换机后所有部署共用同一密钥。
+# 不锚定路径，是为了同时盖住 `apps/server/data`（在 apps/server 下跑 dev 时的 cwd）。
 data/
+
+# 【必须放行】前端源码里也有一个叫 data 的目录（本地数据层）。
+# 若不放行，往 `apps/web/src/data/` 新增文件会被**静默忽略** —— 提交时凭空少一个文件。
+!apps/web/src/data/

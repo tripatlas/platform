@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------
  * - 远程模式：调用 `/api/auth/login` / `/api/auth/register`，令牌存本地；
  * - 本地模式（后端未就绪）：任意非空邮箱 + 密码即可登录，
- *   其中 `admin@trip.local` 是**演示用超级管理员**（README 有说明）。
+ *   本地账号**一律是普通用户**（平台管理员只能由服务端授予：
+ *   `DEFAULT_ADMIN` 环境变量或平台治理页）。
  *
  * 平台级角色（`super_admin`）与计划内角色（owner/admin/participant）
  * 是**两套独立概念**，不可互相推导。
@@ -15,12 +16,6 @@ import type { Session, User } from './types';
 import { newId } from '../lib/format';
 
 const SESSION_KEY = 'session:v1';
-
-/** 演示用超级管理员邮箱。 */
-export const DEMO_ADMIN_EMAIL = 'admin@trip.local';
-
-/** 演示用普通用户邮箱（本地模式播种的计划拥有者）。 */
-export const DEMO_USER_EMAIL = 'demo@trip.local';
 
 /** 读取当前会话。 */
 export async function loadSession(): Promise<Session | null> {
@@ -68,7 +63,7 @@ export async function signIn(email: string, password: string): Promise<Session> 
         id: newId('u'),
         email: trimmedEmail,
         display_name: trimmedEmail.split('@')[0] ?? trimmedEmail,
-        platform_role: trimmedEmail === DEMO_ADMIN_EMAIL ? 'super_admin' : 'user',
+        platform_role: 'user',
         status: 'active',
         created_at: new Date().toISOString(),
       };
@@ -126,7 +121,7 @@ export async function signUp(input: SignUpInput): Promise<Session> {
     id: newId('u'),
     email,
     display_name: displayName,
-    platform_role: email === DEMO_ADMIN_EMAIL ? 'super_admin' : 'user',
+    platform_role: 'user',
     status: 'active',
     created_at: new Date().toISOString(),
     last_login_at: new Date().toISOString(),

@@ -81,30 +81,18 @@ export function isRemoteAvailable(): boolean {
 }
 
 /**
- * 初始化数据层：探测后端 → 决定模式 → 播种本地 fixture。
+ * 初始化数据层：探测后端 → 决定模式。
+ *
+ * 【不做任何预置】本地库从**空**开始：没有演示计划、没有演示账号。
+ * 首次使用需要自己新建计划（空状态页有入口），这样用户看到的数据
+ * 全部是他自己录入的，不存在「分不清哪些是演示数据」的问题。
  *
  * @returns 是否连上了后端
  */
 export async function initDataLayer(): Promise<boolean> {
   remoteAvailable = await probeApi();
   currentMode = remoteAvailable ? 'remote' : 'local';
-  if (!remoteAvailable) {
-    await ensureSeedData();
-  }
   return remoteAvailable;
-}
-
-/* ── 播种 ─────────────────────────────────────────────────── */
-
-const SEED_FLAG = 'seeded:v1';
-
-/** 确保本地库里有可演示的数据（仅本地模式）。 */
-export async function ensureSeedData(): Promise<void> {
-  const seeded = await db.settings.get(SEED_FLAG);
-  if (seeded) return;
-  const { seedLocalData } = await import('./seed');
-  await seedLocalData();
-  await db.settings.put({ key: SEED_FLAG, value: true });
 }
 
 /* ── 计划 ─────────────────────────────────────────────────── */

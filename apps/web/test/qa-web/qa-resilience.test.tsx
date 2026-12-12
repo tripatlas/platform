@@ -16,12 +16,12 @@
  *       setLoading(false);              // ← 抛错时永远走不到
  *     }, []);
  *     ```
- *   `initDataLayer()` 内部 `ensureSeedData()` 会动态 `import('./seed')`；
- *   播种数据缺失 / 解析失败时该 import 抛错 → `initDataLayer` reject →
+ *   `initDataLayer()` 内部会探测后端 / 初始化数据层；
+ *   探测异常或数据层初始化抛错时 → `initDataLayer` reject →
  *   `bootstrap` reject → `loading` 永远为 true → 登录页与所有页面都卡在转圈。
  *
- * 复核期间的实际触发：源码侧把参考 fixture 改名而未同步 `seed.ts` 的 import，
- * 于是 `seed.ts` 解析失败 → 全站白屏转圈，无任何错误提示。
+ * 复核期间的实际触发：源码侧把参考 fixture 改名而未同步引用，
+ * 于是模块解析失败 → 全站白屏转圈，无任何错误提示。
  */
 
 import 'fake-indexeddb/auto';
@@ -47,13 +47,13 @@ vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-// 让数据层初始化必定失败（模拟播种 / 探测异常）
+// 让数据层初始化必定失败（模拟探测 / 初始化异常）
 vi.mock('../../src/data/repository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/data/repository')>();
   return {
     ...actual,
     initDataLayer: async (): Promise<boolean> => {
-      throw new Error('QA: 数据层初始化失败（模拟播种异常）');
+      throw new Error('QA: 数据层初始化失败（模拟探测异常）');
     },
   };
 });
