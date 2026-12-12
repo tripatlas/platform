@@ -6,7 +6,8 @@ name: ci
 #   ① 共享包 @tripatlas/shared —— 类型检查 / 测试 / 构建（发布前的最后一道闸）
 #   ② Web 前端 apps/web —— 类型检查 / 测试 / 生产构建
 #   ③ 服务端 apps/server —— 类型检查 / 测试 / lint / 生产构建
-#   ④ Docker 镜像 —— 能否真正构建出可运行的镜像（/healthz 与 /readyz 自检）
+#   ④ Docker 镜像 —— 能否构建出**真正可用**的镜像：
+#      不只探 API，还要证明「浏览器打开 8080 就是完整产品」（UI 入口 + 深链 + API 未被兜底吞掉）
 #
 # 本仓完全自包含：共享包通过 workspace 内的 file: 依赖引用，不依赖任何仓外目录。
 
@@ -29,9 +30,9 @@ jobs:
     name: 共享包 · 类型检查 / 测试 / 构建
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -52,9 +53,9 @@ jobs:
     name: Web 前端 · 类型检查 / 测试 / 构建
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -82,13 +83,27 @@ jobs:
         run: npm run build
         working-directory: apps/web
 
+      - name: 产物门禁 · 不得硬编码 API 地址
+        # 【为什么这条最便宜也最有效】同源部署依赖「未配置 VITE_API_BASE_URL 时以
+        #   window.location.origin 为基地址」。一旦产物里残留 localhost:8080，
+        #   远端用户会把自己的浏览器打到自己的机器上 —— 页面能开、接口全挂，
+        #   而且会被前端「本地模式」静默吞掉，靠人眼极难发现。
+        run: |
+          if grep -rq 'localhost:8080' dist; then
+            echo "::error::dist 内硬编码了 localhost:8080，远端用户会把请求打到自己机器"
+            grep -rl 'localhost:8080' dist
+            exit 1
+          fi
+          echo "✓ dist 内无 API 地址硬编码"
+        working-directory: apps/web
+
   server:
     name: 服务端 · 类型检查 / 测试 / lint / 构建
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -120,34 +135,72 @@ jobs:
         working-directory: apps/server
 
   docker:
-    name: Docker 镜像构建与健康检查
+    name: Docker 镜像构建与「一条命令起」验证
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: 构建镜像
         run: docker build -t tripatlas/platform:ci .
 
-      - name: 启动容器并验证健康检查
+      - name: 启动容器并验证完整可用性（UI + API 双通道）
         # 【为什么这里要自己造 .env】compose 的 `JWT_SECRET` / `SECRET_KEY` 是**必填**
         # （缺失即启动失败，这是有意的安全约束）。CI 里没有 .env 文件，
         # 所以用一次性随机值注入 —— 只用于跑通探针，绝不进入镜像层。
+        #
+        # 【为什么探针通过还不够】历史缺陷：镜像只打了 server，`/healthz` `/readyz` 全绿，
+        # 但 `GET /` 是 404 JSON —— CI 全绿而产品打不开。以下 6 条把「能打开、能刷新深链、
+        # API 没被兜底吞掉、产物没被钉死到某台机器」一并钉死。
         env:
           JWT_SECRET: ci-only-jwt-secret-000000000000000000000000
           SECRET_KEY: ci-only-app-secret-000000000000000000000000
         run: |
+          set -u
+          fail() {
+            echo "::error::$1"
+            docker compose logs --tail=100 server
+            docker compose down -v
+            exit 1
+          }
+
           docker compose up -d server
+          ready=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 \
               && curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then
               echo "healthz / readyz 均已就绪"
-              docker compose logs --tail=50 server
-              docker compose down -v
-              exit 0
+              ready=1
+              break
             fi
             sleep 2
           done
-          echo "::error::容器在 60 秒内未通过健康检查"
-          docker compose logs --tail=100 server
+          [ "$ready" = "1" ] || fail "容器在 60 秒内未通过健康检查"
+
+          # ① UI 入口可达 —— 「一条命令起一套完整部署」的真正含义
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">' \
+            || fail "GET / 未返回 UI 入口（镜像里可能没有 web 产物）"
+
+          # ② 深链走 SPA 兜底（浏览器刷新 /plans/xxx 不能 404）
+          curl -fsS -H 'Accept: text/html' http://127.0.0.1:8080/plans/does-not-exist \
+            | grep -q '<div id="root">' || fail "深链未回 index.html（SPA 兜底失效）"
+
+          # ③ 兜底不得吞 API：健康检查仍是 JSON
+          curl -fsS http://127.0.0.1:8080/api/health | grep -q '"ok":true' \
+            || fail "/api/health 被静态兜底吞掉"
+
+          # ④ API 的 404 语义未坏（必须仍是 404，不能变 200 HTML）
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/__nope)
+          [ "$code" = "404" ] || fail "/api/__nope 期望 404，实得 $code"
+
+          # ⑤ 缺失的静态资源不得被兜成 HTML（否则浏览器把 HTML 当脚本 → 白屏）
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/__nope.js)
+          [ "$code" = "404" ] || fail "/assets/__nope.js 期望 404，实得 $code"
+
+          # ⑥ 产物里不得硬编码 API 地址（远端用户会打到自己的机器）
+          if docker compose exec -T server grep -rq 'localhost:8080' apps/web/dist; then
+            fail "镜像内 web 产物硬编码了 localhost:8080"
+          fi
+
+          echo "✓ UI 入口 / 深链 / API 语义 / 资源 404 / 无地址硬编码 全部通过"
+          docker compose logs --tail=50 server
           docker compose down -v
-          exit 1

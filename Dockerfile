@@ -1,8 +1,13 @@
 # syntax=docker/dockerfile:1.7
 # ============================================================================
-# TripAtlas 服务端镜像（服务端镜像构建约定）
+# TripAtlas 应用镜像（server + web 同源托管）
 #
-# 【多阶段】builder 装依赖 + 编译；runtime 只带运行期依赖与编译产物。
+# 【单容器自包含】一个镜像同时提供 UI（静态产物）与 API：
+#   `docker compose up -d` → 浏览器打开 http://localhost:8080 就是完整产品，
+#   零外部依赖（内嵌 SQLite + 数据卷）。前端不由独立 nginx 容器提供 ——
+#   那会引入第二个端口与一套跨域白名单，与「一条命令起」的定位冲突。
+#
+# 【多阶段】builder 装依赖 + 编译（shared / server / web）；runtime 只带运行期依赖与产物。
 # 【非 root】runtime 以 `node` 用户运行（容器安全基线）。
 # 【镜像内无明文密钥】所有密钥经运行时环境变量 / secrets 注入；
 #   本文件**不得**出现 `ENV JWT_SECRET=...` 之类（镜像不得内置密钥）。
@@ -55,6 +60,27 @@ COPY apps/server/src/ /build/apps/server/src/
 #   且 `tsconfig.build.json` 只编译 `src/**` —— 测试与 vitest/eslint 配置对产物毫无贡献。
 RUN npm run build
 
+# ④ Web 前端：同一镜像内构建，产物在 runtime 由 server 同源托管
+#   【为什么打进同一个镜像】生产形态是**单容器 + 内嵌 SQLite**（零外部依赖、一条命令起）。
+#   前端另起 nginx 容器会引入第二个端口和一套跨域白名单，与「一条命令起」直接冲突；
+#   同源托管还能让浏览器请求不带 Origin，现有严格 CORS 白名单无需为自家前端开口子。
+#   体积账：dist 去掉 sourcemap 后约 0.85MB，镜像预算（<300MB）绰绰有余。
+#   【依赖层在前、源码层在后】改前端源码不会击穿 `npm ci` 的缓存。
+COPY apps/web/package.json         /build/apps/web/package.json
+COPY apps/web/package-lock.json    /build/apps/web/package-lock.json
+COPY apps/web/tsconfig.json        /build/apps/web/tsconfig.json
+COPY apps/web/vite.config.ts       /build/apps/web/vite.config.ts
+COPY apps/web/tailwind.config.ts   /build/apps/web/tailwind.config.ts
+COPY apps/web/postcss.config.js    /build/apps/web/postcss.config.js
+COPY apps/web/index.html           /build/apps/web/index.html
+WORKDIR /build/apps/web
+RUN npm ci --no-audit --no-fund
+COPY apps/web/src/ /build/apps/web/src/
+# 【VITE_API_BASE_URL 必须留空】留空 = 前端以 `window.location.origin` 为 API 基地址，
+#   即「页面从哪来、接口就打到哪」。若在这里注入绝对地址，镜像会被钉死到某个域名，
+#   换部署域名就得重新构建 —— 同源托管的意义就没了。
+RUN npm run build
+
 # ─────────────────────────── runtime ───────────────────────────
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
@@ -78,6 +104,9 @@ COPY --from=builder /build/packages/shared/package.json /app/packages/shared/pac
 COPY --from=builder /build/apps/server/dist        /app/apps/server/dist
 # 迁移脚本是 .sql —— tsc 不会搬运，需显式拷贝到 dist 旁边
 COPY --from=builder /build/apps/server/src/db/migrations /app/apps/server/dist/db/migrations
+# Web 产物：由 server 同源托管（`/` 即 UI）。服务端按 `WEB_DIST_DIR` 或
+#   `dist/middleware/../../../web/dist` 定位，即 /app/apps/web/dist —— 与这里的落点一致。
+COPY --from=builder /build/apps/web/dist           /app/apps/web/dist
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/backup.sh    /usr/local/bin/backup.sh

@@ -9,7 +9,7 @@
 > | **Web 前端** | `apps/web` | React + Vite 单页应用；行程三个 Tab、记账、团队、分享页、平台管理页 |
 > | **服务端** | `apps/server` | Express 4 + 驱动抽象层；48 个业务接口、平台级治理、审计、分享隔离 |
 > | **共享包** | `packages/shared` | **唯一真源**：数据契约、金额/分摊/阶段引擎、同源渲染器、导入解析、导出与迁移 |
-> | **部署底座** | `Dockerfile` / `docker-compose.yml` / `docker/` | 默认**单容器 + 内嵌 SQLite**；Postgres 为可选 profile |
+> | **部署底座** | `Dockerfile` / `docker-compose.yml` / `docker/` | 默认**单容器 + 内嵌 SQLite**（镜像内含 web 产物，`/` 即 UI）；Postgres 为可选 profile |
 
 移动端壳与平台适配在**独立的客户端仓**（`tripatlas-client`）里 —— 它**不含任何业务逻辑实现**：
 行程渲染、契约解析、记账计算、指纹校验全部来自本仓的 `@tripatlas/shared`。
@@ -23,7 +23,7 @@
 tripatlas-platform/
 ├── package.json                 # npm workspaces 根（workspaces: ["packages/*"]）
 ├── tsconfig.base.json           # TS 严格模式基线（strict + noUncheckedIndexedAccess）
-├── Dockerfile                   # 多阶段构建（共享包在镜像内「以源码方式」安装）
+├── Dockerfile                   # 多阶段构建：shared / server / web 均镜像内构建（web 由 server 同源托管）
 ├── docker-compose.yml           # 默认单容器 + 内嵌 SQLite；`--profile postgres` 可选双容器
 ├── .env.example                 # 环境变量契约
 ├── docker/
@@ -114,10 +114,18 @@ npm run build        # 类型检查 + vite build
 ```bash
 cp .env.example .env        # 填入 JWT_SECRET / SECRET_KEY（必填）
 docker compose up -d        # 默认：单容器 server + 内嵌 SQLite + 数据卷
+open http://localhost:8080  # ★ 打开就是完整产品（UI 由同一镜像同源托管）
 docker compose logs -f server
 curl http://localhost:8080/healthz    # 存活探针（不查依赖）
 curl http://localhost:8080/readyz     # 就绪探针（DB 连通 + 迁移完成）
 ```
+
+> **镜像是「应用镜像」，不是「服务端镜像」**：`apps/web` 在同一次多阶段构建里产出，
+> 产物随镜像分发，由 server 在 `/` 同源托管 —— 所以一条命令起的是**完整产品**（UI + API），
+> 不需要额外的 nginx / CDN / 跨域配置。API 与静态资源同源，`CORS_ORIGINS` 可留空。
+>
+> 若只要 API（不要 UI），可自行构建一个不含 `apps/web/dist` 的镜像：服务端会记一条
+> `web.dist_missing` 警告后以纯 API 形态正常启动，不会因此起不来。
 
 需要 Postgres 时（**同一份 compose，不维护第二套编排**）：
 

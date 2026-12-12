@@ -21,7 +21,16 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    /**
+     * 【生产不开 sourcemap】产物会随镜像分发到**用户自托管的机器**上，带 map 等于
+     * 把完整源码交付出去；且实测 map 占产物 4.2MB 里的 3.49MB，对 300MB 的镜像预算
+     * 毫无意义地膨胀。需要排障时**临时**把这里改成 `true` 单独构建一次即可。
+     *
+     * 【为什么不写成 `process.env.xxx === 'true'`】本文件的 `types` 只含 `vite/client`
+     * （见 tsconfig.json），`process` 不是全局声明 —— 本地靠上层 `@types/node` 侥幸能过，
+     * 但镜像内 `npm run build` 会直接报 `TS2591: Cannot find name 'process'` 而构建失败。
+     */
+    sourcemap: false,
     chunkSizeWarningLimit: 1500,
   },
   test: {

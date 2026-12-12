@@ -23,6 +23,7 @@ import { createCors } from './middleware/cors.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { serveWeb } from './middleware/serveWeb.js';
 import { installAsyncHandlerSupport } from './lib/asyncRouter.js';
 import { TtlCache } from './lib/cache.js';
 import type { Logger } from './logger.js';
@@ -255,6 +256,13 @@ export function createApp(context: AppContext): Express {
       logger,
     }),
   );
+
+  // ── Web 静态产物（同源托管：单容器形态下 `/` 就是 UI）──────────────────
+  // 【位置是契约】必须在**全部** `/api/*` 与探针之后、`notFound()` 之前：
+  //   · 放在前面 → 会截走 API 路由；
+  //   · 放在 notFound 之后 → 永远轮不到它，UI 依旧 404。
+  // 只兜「导航请求」（Accept 含 text/html 且路径无扩展名），API 的 404 仍是 JSON。
+  app.use(serveWeb(config.webDistDir, logger));
 
   app.use(notFound());
   app.use(errorHandler(logger));

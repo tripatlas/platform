@@ -9,6 +9,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
+import { resolveWebDistDir } from './middleware/serveWeb.js';
+
 /** 日志级别。 */
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -37,6 +39,14 @@ export interface Config {
   secretKey: string;
   /** 数据目录（票据、导入缓存、导出产物）。 */
   dataDir: string;
+  /**
+   * Web 静态产物目录（同源托管）。
+   *
+   * 【默认值以本模块位置为锚点解析】见 `middleware/serveWeb.ts` 的 `resolveWebDistDir`——
+   * 路径拼接的唯一真相源在那里，避免这里和中间件各算一次而错位。
+   * 目录不存在时服务端**仍可启动**（纯 API 形态），只是不提供 UI。
+   */
+  webDistDir: string;
   /** 备份目录。 */
   backupDir: string;
   /** 允许的跨域来源。 */
@@ -218,6 +228,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jwtSecret: resolveSecret(env, 'JWT_SECRET', dataDir, isProduction),
     secretKey: resolveSecret(env, 'SECRET_KEY', dataDir, isProduction),
     dataDir,
+    webDistDir: resolveWebDistDir(env.WEB_DIST_DIR),
     backupDir,
     corsOrigins: readList(env, 'CORS_ORIGINS'),
     trustProxy: readBool(env, 'TRUST_PROXY', false),

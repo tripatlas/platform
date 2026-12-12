@@ -37,9 +37,34 @@ export class ApiError extends Error {
   }
 }
 
-/** API 基地址。 */
-export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || 'http://localhost:8080';
+/**
+ * 解析 API 基地址。
+ *
+ * 三档优先级：
+ * 1. 显式绝对地址（`https://api.example.com`）→ 原样使用（跨源部署，需服务端
+ *    `CORS_ORIGINS` 白名单放行本前端来源）；
+ * 2. 显式相对路径（`/api-proxy`）→ 拼到当前 `origin`（同源反代）；
+ * 3. **未配置** → 生产取 `window.location.origin`（同源托管：镜像里的 server
+ *    同时提供 UI 与 API），开发态退回 `http://localhost:8080`（`vite dev` 在 5173）。
+ *
+ * 【为什么不能简单回退到 `http://localhost:8080`】生产同源部署时，那会让**远端用户**
+ * 把请求打到自己的机器（页面能开、接口全挂，且表现为「本地模式」而不是报错）。
+ * 【为什么也不能把 base 写成 `/`】`new URL(path, '/')` 会抛 `Invalid URL` ——
+ * base 必须是绝对 URL。所以这里统一归一化成**绝对 origin**，下游三处 `new URL` 才安全。
+ */
+function resolveApiBaseUrl(): string {
+  const raw = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  if (raw) {
+    if (raw.startsWith('/')) return `${origin}${raw.replace(/\/+$/, '')}`;
+    return raw.replace(/\/+$/, '');
+  }
+  return import.meta.env.DEV ? 'http://localhost:8080' : origin;
+}
+
+/** API 基地址（绝对 URL，无尾斜杠）。 */
+export const API_BASE_URL: string = resolveApiBaseUrl();
 
 /** 分享页口令（通过请求头传递，绝不放进 URL）。 */
 let sharePassword: string | undefined;

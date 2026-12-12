@@ -155,7 +155,7 @@ npm run preview      # 预览 dist/
 
 | 变量 | 说明 |
 |---|---|
-| `VITE_API_BASE_URL` | 服务端基地址。留空或服务端未就绪时自动进入本地模式。 |
+| `VITE_API_BASE_URL` | API 基地址。**留空（推荐）**＝同源（`window.location.origin`），即「页面从哪来、接口就打到哪」—— 镜像内构建就是留空，换域名无需重建。本地开发想直连本机服务端时填 `http://localhost:8080`（需服务端 `CORS_ORIGINS` 放行 5173）。填相对路径（如 `/api-proxy`）则拼到当前 origin。**不要**在生产构建里填 `localhost:8080`（CI 有门禁拦）。 |
 | `VITE_AMAP_KEY` | 高德地图 JS API 2.0 的浏览器端 key。留空即使用地点列表视图。 |
 
 ---

@@ -12,7 +12,12 @@
 **/*.tsbuildinfo
 
 # ── 运行时数据与密钥 ──────────────────────────────────────────────────────
-**/data
+# ★★★ 这里**不能**写 `**/data` ★★★
+#   `**/data` 会连 `apps/web/src/data/`（前端的整个数据层：repository / types / fixtures）
+#   一起排除出构建上下文。症状是镜像里 `npm run build` 报
+#   `TS2307: Cannot find module '../data/repository'` —— 而本地工作区是绿的，
+#   极难联想到是 dockerignore 干的。运行时数据目录只在**仓库根**，故用 `/data` 精确匹配。
+/data
 **/backups
 **/uploads
 .env

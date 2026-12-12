@@ -42,8 +42,14 @@ export interface Harness {
   login: (email: string, password: string) => Promise<string>;
 }
 
-/** 构造测试配置。 */
-export function testConfig(dataDir: string): Config {
+/**
+ * 构造测试配置。
+ *
+ * @param dataDir 临时数据目录。
+ * @param webDistDir Web 产物目录（默认指向一个**不存在**的路径 —— 让绝大多数用例
+ *   跑在「纯 API 形态」下，避免误命中真实 `apps/web/dist` 而让 404 断言变得不确定）。
+ */
+export function testConfig(dataDir: string, webDistDir = join(dataDir, 'no-web-dist')): Config {
   return {
     nodeEnv: 'test',
     isProduction: false,
@@ -55,6 +61,7 @@ export function testConfig(dataDir: string): Config {
     jwtSecret: 'test-jwt-secret-0000000000000000000000000000',
     secretKey: 'test-app-secret-000000000000000000000000000',
     dataDir,
+    webDistDir,
     backupDir: join(dataDir, 'backups'),
     corsOrigins: [],
     trustProxy: false,
@@ -80,11 +87,14 @@ export function testConfig(dataDir: string): Config {
 /**
  * 创建一个测试实例。
  *
- * @param options 可选项：`migrate`（默认 true）是否执行迁移。
+ * @param options 可选项：`migrate`（默认 true）是否执行迁移；
+ *   `webDistDir` 指定 Web 产物目录（默认不存在 = 纯 API 形态）。
  */
-export async function createHarness(options: { migrate?: boolean } = {}): Promise<Harness> {
+export async function createHarness(
+  options: { migrate?: boolean; webDistDir?: string } = {},
+): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), 'tripatlas-test-'));
-  const config = testConfig(dir);
+  const config = testConfig(dir, options.webDistDir);
   const logger = createLogger({ level: 'error', format: 'json' });
 
   const db = createDatabase(config.databaseUrl);
