@@ -81,7 +81,7 @@ function toMeta(row: ShareLinkRow): ShareLinkMeta {
     has_password: Boolean(row.password_hash),
     max_views: row.max_views,
     view_count: row.view_count,
-    revoked: row.reoked === 1,
+    revoked: row.revoked === 1,
     created_at: row.created_at,
     revoked_at: row.revoked_at,
   };

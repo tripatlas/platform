@@ -706,6 +706,142 @@ describe('接口契约（服务端接口清单）', () => {
       expect((second.body['results'] as { status: string }[])[0]?.status).toBe('already_applied');
     });
 
+    it('Y01 幂等键被别人占用时回 failed（不得回 already_applied 让客户端删掉自己的账）', async () => {
+      // owner 先用自己的键记一笔
+      const ownerMutation = {
+        client_mutation_id: 'shared-key-1',
+        entity: 'expense',
+        op: 'create',
+        plan_id: planId,
+        payload: {
+          occurred_on: '2027-02-06',
+          category: '餐饮',
+          payment_method: '现金',
+          payer_id: ownerMemberId,
+          amount: 1000,
+          unit_basis: 'per_group',
+          split_mode: 'equal',
+          participants: [ownerMemberId],
+        },
+      };
+      const first = await harness
+        .request()
+        .post('/api/sync/push')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ mutations: [ownerMutation] });
+      expect((first.body['results'] as { status: string }[])[0]?.status).toBe('applied');
+
+      // member 用同一个键推送：若回 already_applied，member 的客户端会删掉队列行 → 静默丢账
+      const hijack = await harness
+        .request()
+        .post('/api/sync/push')
+        .set('Authorization', `Bearer ${memberToken}`)
+        .send({ mutations: [{ ...ownerMutation, client_mutation_id: 'shared-key-1' }] });
+
+      const result = (hijack.body['results'] as { status: string; message?: string }[])[0];
+      expect(result?.status).toBe('failed');
+      expect(result?.message).toContain('幂等键');
+    });
+
+    it('Y01 付款人不是本计划成员 → failed（不得出现幽灵付款人）', async () => {
+      const response = await harness
+        .request()
+        .post('/api/sync/push')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          mutations: [
+            {
+              client_mutation_id: 'ghost-payer-1',
+              entity: 'expense',
+              op: 'create',
+              plan_id: planId,
+              payload: {
+                occurred_on: '2027-02-07',
+                category: '餐饮',
+                payment_method: '现金',
+                payer_id: 'member-of-another-plan',
+                amount: 1000,
+                unit_basis: 'per_group',
+                split_mode: 'equal',
+                participants: [ownerMemberId],
+              },
+            },
+          ],
+        });
+      const result = (response.body['results'] as { status: string; message?: string }[])[0];
+      expect(result?.status).toBe('failed');
+      expect(result?.message).toContain('付款人');
+    });
+
+    it('Y01 金额非安全整数 → failed（同步通道与 REST 路由同口径）', async () => {
+      const response = await harness
+        .request()
+        .post('/api/sync/push')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          mutations: [
+            {
+              client_mutation_id: 'bad-amount-1',
+              entity: 'expense',
+              op: 'create',
+              plan_id: planId,
+              payload: {
+                occurred_on: '2027-02-08',
+                category: '餐饮',
+                payment_method: '现金',
+                payer_id: ownerMemberId,
+                amount: 12.5,
+                unit_basis: 'per_group',
+                split_mode: 'equal',
+                participants: [ownerMemberId],
+              },
+            },
+          ],
+        });
+      const result = (response.body['results'] as { status: string; message?: string }[])[0];
+      expect(result?.status).toBe('failed');
+      expect(result?.message).toContain('安全整数');
+    });
+
+    it('Y02 pull 游标 = 本批最后一条变更的时间（不是「现在」，否则会永久漏拉）', async () => {
+      // 先造一条变更
+      await harness
+        .request()
+        .post('/api/sync/push')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          mutations: [
+            {
+              client_mutation_id: 'cursor-case-1',
+              entity: 'expense',
+              op: 'create',
+              plan_id: planId,
+              payload: {
+                occurred_on: '2027-02-09',
+                category: '餐饮',
+                payment_method: '现金',
+                payer_id: ownerMemberId,
+                amount: 800,
+                unit_basis: 'per_group',
+                split_mode: 'equal',
+                participants: [ownerMemberId],
+              },
+            },
+          ],
+        });
+
+      const response = await harness
+        .request()
+        .get('/api/sync/pull?since=1970-01-01T00:00:00.000Z')
+        .set('Authorization', `Bearer ${ownerToken}`);
+
+      const changes = response.body['changes'] as { updated_at: string }[];
+      expect(changes.length).toBeGreaterThan(0);
+      // 游标必须等于最后一条的 updated_at；若等于 nowIso，下次 `> cursor` 会跳过
+      // 查询之后、取时间之前提交的变更。
+      expect(response.body['server_cursor']).toBe(changes[changes.length - 1]?.updated_at);
+    });
+
     it('Y02 pull → changes[] + server_cursor；只返回自己可见范围', async () => {
       const response = await harness
         .request()

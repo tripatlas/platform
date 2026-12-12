@@ -108,11 +108,14 @@ export function buildMapPayload(data: TripData): MapPayload {
 
 /**
  * 把 JSON 文本安全地放进 `<script>` 块。
- * 只需转义 `</` 与 `<!--`，避免提前结束脚本块 / 触发 HTML 注释解析。
+ *
+ * 实现已下沉到 `contract/jsonScript.ts` —— 数据区（contract 层）与地图块
+ * （renderer 层）必须用**同一份**转义规则，否则总有一处会漏。
+ * 此处再导出仅为保持 `@tripatlas/shared/renderer` 的公开 API 不变。
  */
-export function safeJsonForScript(json: string): string {
-  return json.replace(/<\//g, '<\\/').replace(/<!--/g, '<\\!--');
-}
+import { safeJsonForScript } from '../contract/jsonScript.js';
+
+export { safeJsonForScript };
 
 /**
  * 渲染 **body 内联片段**（React `dangerouslySetInnerHTML` 可直接挂载）。

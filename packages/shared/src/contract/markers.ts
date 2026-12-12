@@ -22,6 +22,8 @@
  * 兼容：早期草案写法 `<!--TRIP_DATA_START-->` / `<!--TRIP_DATA_END-->` 仍然被识别（别名）。
  */
 
+import { safeJsonForScript } from './jsonScript.js';
+
 /** 数据区起始标记前缀。 */
 export const DATA_BEGIN_PREFIX = '<!--TRIP-DATA:BEGIN';
 
@@ -244,7 +246,9 @@ export function buildDataRegionBlock(payload: unknown, params: Record<string, st
   return [
     `${DATA_BEGIN_PREFIX}${comment}-->`,
     `<script type="application/json" id="${DATA_SCRIPT_ID}">`,
-    JSON.stringify(payload, null, 2),
+    // 必须过转义：payload 来自不可信输入（AI 生成 / 他人导入的行程），
+    // 含 `</script>` 就能提前结束脚本块 → 存储型 XSS。
+    safeJsonForScript(JSON.stringify(payload, null, 2)),
     `</script>`,
     DATA_END_MARKER,
   ].join('\n');
@@ -261,7 +265,8 @@ export function buildMetaRegionBlock(payload: unknown, params: Record<string, st
   return [
     `${META_BEGIN_PREFIX}${comment}-->`,
     `<script type="application/json" id="${META_SCRIPT_ID}">`,
-    JSON.stringify(payload, null, 2),
+    // 同上：元信息区同样是 JSON-in-script，必须转义。
+    safeJsonForScript(JSON.stringify(payload, null, 2)),
     `</script>`,
     META_END_MARKER,
   ].join('\n');

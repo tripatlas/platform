@@ -68,8 +68,20 @@ export async function push(
   const results: SyncMutationResult[] = [];
 
   for (const mutation of mutations) {
-    if (await deps.sync.hasMutation(mutation.client_mutation_id)) {
-      results.push({ client_mutation_id: mutation.client_mutation_id, status: 'already_applied' });
+    // 幂等键由客户端生成，服务端无法阻止两个账号撞同一个键。
+    // 只判断「键是否存在」会让撞键方拿到 already_applied 并删掉自己的队列行
+    // → 账静默丢失。因此必须区分「自己的键」与「别人的键」。
+    const owner = await deps.sync.findMutationOwner(mutation.client_mutation_id);
+    if (owner !== null) {
+      results.push(
+        owner === userId
+          ? { client_mutation_id: mutation.client_mutation_id, status: 'already_applied' }
+          : {
+              client_mutation_id: mutation.client_mutation_id,
+              status: 'failed',
+              message: '幂等键已被其他账号占用，请换新键后重试',
+            },
+      );
       continue;
     }
     try {
@@ -120,7 +132,19 @@ export async function pull(
     if (a.updated_at === b.updated_at) return a.id.localeCompare(b.id);
     return a.updated_at < b.updated_at ? -1 : 1;
   });
-  return { changes, server_cursor: nowIso() };
+
+  // 游标必须是**本批最后一条变更的时间**，不能是 `nowIso()`。
+  //
+  // 用 now 会制造永久漏拉：若此刻之前有变更没进本批（例如被 PULL_LIMIT 截断，
+  // 或恰好在查询之后、取时间之前提交），下次 `updated_at > now` 会把它们跳过，
+  // 且客户端再也无法察觉。取「最后一条」则天然可续：下一批从它之后继续。
+  //
+  // 【已知局限】`WHERE updated_at > ?` 是严格大于，同一毫秒内多条变更时，
+  // 与游标同毫秒的其余行会被跳过。当前写入时间戳精度为毫秒且写事务串行化，
+  // 同毫秒多行的概率极低；彻底解决需要复合游标（updated_at + id），
+  // 已记入交付台账作为后续项。
+  const cursor = changes.length > 0 ? (changes[changes.length - 1]?.updated_at ?? sinceIso) : sinceIso;
+  return { changes, server_cursor: cursor };
 }
 
 /** 应用单条 mutation。 */
@@ -141,12 +165,36 @@ async function applyOne(
     const expenseDeps = { db: deps.db, expenses: deps.expenses, members: deps.members, logger: deps.logger };
 
     if (mutation.op === 'create') {
+      // 与 REST 路由的 zod schema 保持同一口径。同步通道此前**没有任何校验**：
+      // 直接 Number() 后落库，NaN / 小数 / 超安全整数都能穿过去。
+      // 负数（退款）按数据契约仍是合法输入，故不拒绝负值。
+      const amount = Number(mutation.payload['amount'] ?? 0);
+      if (!Number.isSafeInteger(amount)) {
+        return {
+          client_mutation_id: mutation.client_mutation_id,
+          status: 'failed',
+          message: '金额必须是安全整数（单位：分）',
+        };
+      }
+
+      // 付款人必须是**本计划的活动成员**。此前只过滤了 participants，
+      // payer_id 可被伪造成任意 id（含其它计划的成员）→ 结算里出现幽灵付款人。
+      const payerId = String(mutation.payload['payer_id'] ?? member.member_id);
+      const payer = await deps.members.findByPlanAndMember(planId, payerId);
+      if (!payer || payer.status !== 'active') {
+        return {
+          client_mutation_id: mutation.client_mutation_id,
+          status: 'failed',
+          message: '付款人不是该旅行的成员',
+        };
+      }
+
       const created = await createExpense(expenseDeps, planId, member.member_id, {
         occurred_on: String(mutation.payload['occurred_on'] ?? nowIso().slice(0, 10)),
         category: String(mutation.payload['category'] ?? '其他'),
         payment_method: String(mutation.payload['payment_method'] ?? '现金'),
-        payer_id: String(mutation.payload['payer_id'] ?? member.member_id),
-        amount: Number(mutation.payload['amount'] ?? 0),
+        payer_id: payerId,
+        amount,
         unit_basis: String(mutation.payload['unit_basis'] ?? 'per_person'),
         split_mode: String(mutation.payload['split_mode'] ?? 'equal'),
         participants: Array.isArray(mutation.payload['participants'])
