@@ -47,8 +47,13 @@ import { ShareRepository } from './modules/share/repository.js';
 import { createSyncRouter } from './modules/sync/routes.js';
 import { SyncRepository } from './modules/sync/repository.js';
 
-/** 服务端版本号（写进 `/api/health`）。 */
-export const SERVER_VERSION = '0.1.0';
+/**
+ * 服务端版本号（写进 `/api/health`）。
+ *
+ * 【必须跟着发布走】发布 tag 时一起改 —— 它是「线上到底跑的是哪版」的唯一凭据，
+ * 落后于 package.json 会让排障时误判（曾经停在 0.1.0 而实际已发 0.2.0）。
+ */
+export const SERVER_VERSION = '0.2.1';
 
 /** 应用上下文 —— 全部依赖的聚合。 */
 export interface AppContext {
