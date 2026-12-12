@@ -498,7 +498,17 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{editing ? '编辑账单' : '记一笔'}</DialogTitle>
-        <DialogContent>
+        {/*
+          【为什么补 padding-top，而且写成重复类名】
+          MUI 自带一条 `.MuiDialogTitle-root + .MuiDialogContent-root{padding-top:0}`
+          （优先级 0,2,0），是给「标题 + 纯文本」准备的。这里第一行是 outlined
+          输入框，浮动标签会向上溢出输入框 9px；padding-top 为 0 时它正好落在
+          DialogContent 的裁剪区之外，标签被切掉一半。重复类名把优先级提到
+          0,3,0，才能稳定压过 MUI 那条规则。
+        */}
+        <DialogContent
+          sx={{ '&.MuiDialogContent-root.MuiDialogContent-root': { pt: 1.5 } }}
+        >
           <ExpenseForm
             members={teamMembers}
             initial={editing}

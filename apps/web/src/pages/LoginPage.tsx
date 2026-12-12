@@ -187,6 +187,14 @@ export function LoginPage(): JSX.Element {
           </Button>
         </div>
 
+        {/*
+          【为什么每个输入框都写 `shrink`】
+          浏览器自动填充（Chrome / Edge 记住密码）只会直接改 `input.value`，
+          **不会触发 React 的 onChange**，因此受控组件的 `value` 仍是空串，
+          MUI 判定「未填写」→ 浮动标签停在框内 → 标签与自动填充的邮箱/密码**叠字**。
+          登录框是自动填充的高发区，所以这里把标签固定成「已浮动」：
+          标签永远在边框缺口上，不会和输入内容抢同一行。
+        */}
         {tab === 'login' ? (
           <form onSubmit={(event) => void handleSubmit(event)}>
             <div style={{ display: 'grid', gap: 14 }}>
@@ -198,6 +206,7 @@ export function LoginPage(): JSX.Element {
                 required
                 fullWidth
                 autoComplete="username"
+                InputLabelProps={{ shrink: true }}
                 inputProps={{ 'data-testid': 'login-email' }}
               />
               <TextField
@@ -208,6 +217,7 @@ export function LoginPage(): JSX.Element {
                 required
                 fullWidth
                 autoComplete="current-password"
+                InputLabelProps={{ shrink: true }}
                 inputProps={{ 'data-testid': 'login-password' }}
               />
               {error ? (
@@ -236,6 +246,7 @@ export function LoginPage(): JSX.Element {
                 required
                 fullWidth
                 autoComplete="nickname"
+                InputLabelProps={{ shrink: true }}
                 inputProps={{ 'data-testid': 'register-name' }}
               />
               <TextField
@@ -246,6 +257,7 @@ export function LoginPage(): JSX.Element {
                 required
                 fullWidth
                 autoComplete="username"
+                InputLabelProps={{ shrink: true }}
                 inputProps={{ 'data-testid': 'register-email' }}
               />
               <TextField
@@ -257,6 +269,7 @@ export function LoginPage(): JSX.Element {
                 fullWidth
                 helperText="至少 8 位"
                 autoComplete="new-password"
+                InputLabelProps={{ shrink: true }}
                 inputProps={{ 'data-testid': 'register-password' }}
               />
               <TextField
@@ -267,6 +280,7 @@ export function LoginPage(): JSX.Element {
                 required
                 fullWidth
                 autoComplete="new-password"
+                InputLabelProps={{ shrink: true }}
                 inputProps={{ 'data-testid': 'register-confirm' }}
               />
               {error ? (
