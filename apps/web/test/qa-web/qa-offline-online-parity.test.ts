@@ -65,7 +65,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
   ? fixtureModule.default
   : fixtureModule) as LegacyBundle;
 
-const trip = migrateLegacy(legacy, { travelers: 3, title: '参考行程' });
+const trip = migrateLegacy(legacy, { travelers: 3, title: '合成样例' });
 const PLAN_ID = 'plan_parity';
 
 const MEMBERS: Member[] = [
@@ -126,10 +126,10 @@ function makeExpense(id: string, payerId: string, yuan: number, occurredOn: stri
 }
 
 const EXPENSES: Expense[] = [
-  makeExpense('e1', 'mem_a', 100, '2027-02-05'),
-  makeExpense('e2', 'mem_b', 200, '2027-02-09'),
-  makeExpense('e3', 'mem_c', 300, '2027-02-12'),
-  makeExpense('e4', 'mem_a', 50, '2027-02-13'),
+  makeExpense('e1', 'mem_a', 100, '2031-05-01'),
+  makeExpense('e2', 'mem_b', 200, '2031-05-05'),
+  makeExpense('e3', 'mem_c', 300, '2031-05-08'),
+  makeExpense('e4', 'mem_a', 50, '2031-05-09'),
 ];
 
 beforeEach(async () => {
@@ -146,11 +146,11 @@ beforeEach(async () => {
   await db.settings.clear();
   await db.plans.put({
     id: PLAN_ID,
-    title: '参考行程 · 九天九晚',
+    title: '合成样例 · 九日虚构',
     origin: '杭州',
-    destinations: ['黄山'],
-    date_from: '2027-02-05',
-    date_to: '2027-02-13',
+    destinations: ['云岭'],
+    date_from: '2031-05-01',
+    date_to: '2031-05-09',
     travelers: 3,
     preferences: [],
     member_roles: [],
@@ -234,7 +234,7 @@ describe('QA · 离在线口径一致性 · 阶段归属', () => {
 
   it('跨阶段日的账单归前一阶段（D5 / D8），且两侧口径一致', () => {
     const phases = derivePhases(deriveStayBases(trip), trip.days);
-    const crossDayExpenses = EXPENSES.filter((e) => e.occurred_on === '2027-02-09');
+    const crossDayExpenses = EXPENSES.filter((e) => e.occurred_on === '2031-05-05');
     expect(crossDayExpenses.length).toBeGreaterThan(0);
     for (const expense of crossDayExpenses) {
       const attribution = computeExpensePhase(expense, phases, trip.days);

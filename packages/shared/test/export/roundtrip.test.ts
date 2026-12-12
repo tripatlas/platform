@@ -48,7 +48,7 @@ describe('F · 往返无损', () => {
 
   it('往返后金额基线不变', () => {
     const low = back_low(reparsedTrip!);
-    expect(low).toBe(17540);
+    expect(low).toBe(14180);
   });
 });
 

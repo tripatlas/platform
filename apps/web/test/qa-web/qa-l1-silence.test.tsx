@@ -59,8 +59,8 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 });
 
 /* ──────────────────────────────────────────────────────────────
@@ -97,8 +97,8 @@ describe('QA · 导入问题清单（独立复现）', () => {
       'XREF_ORPHAN_RATING',
     ]);
     // 路径分别指向星 / 柳两个孤儿口碑
-    expect(blocking[0]?.location.path).toContain('/trip/ratings/star');
-    expect(blocking[1]?.location.path).toContain('/trip/ratings/liuguo');
+    expect(blocking[0]?.location.path).toContain('/trip/ratings/wuming');
+    expect(blocking[1]?.location.path).toContain('/trip/ratings/laohuai');
     // 两条问题都带定位标签与影响说明（面板要展示得出来）
     for (const issue of blocking) {
       expect(issue.location.label.length).toBeGreaterThan(0);
@@ -119,7 +119,7 @@ describe('QA · 导入问题清单（独立复现）', () => {
       .map(([key]) => key)
       .sort();
     expect(orphanPaths.sort()).toEqual(rawOrphans);
-    expect(rawOrphans).toEqual(['liuguo', 'star']);
+    expect(rawOrphans).toEqual(['laohuai', 'wuming']);
   });
 
   it('CONTENT_TRANSIT_MISSING 一律是 warn（L1），且数量为 8', () => {
@@ -212,8 +212,8 @@ describe('QA · 预检面板只显示 L2（L1 静默）', () => {
       />,
     );
     const panelText = screen.getByTestId('import-precheck-panel').textContent ?? '';
-    expect(panelText).toContain('屯溪老大桥');
-    expect(panelText).toContain('黎阳廊桥');
+    expect(panelText).toContain('无名渡口');
+    expect(panelText).toContain('老槐树');
     expect(panelText).toContain('XREF_ORPHAN_RATING');
   });
 

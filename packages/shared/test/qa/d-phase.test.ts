@@ -27,7 +27,7 @@ const phases = derivePhases(bases, trip.days);
 function expense(overrides: Partial<Expense> = {}): Expense {
   return {
     id: 'e1',
-    occurred_on: '2027-02-09',
+    occurred_on: '2031-05-05',
     phase_auto: true,
     category: '餐饮',
     payment_method: '微信',
@@ -43,10 +43,10 @@ function expense(overrides: Partial<Expense> = {}): Expense {
 }
 
 describe('QA-D · 阶段推导基线（记账按行程进程阶段的需求 / 平台仓根 README 的「回归基线」章节（内容量基线））', () => {
-  it('推导出的 3 个阶段：黄山 4 晚 / 上饶 3 晚 / 衢州 1 晚', () => {
+  it('推导出的 3 个阶段：云岭 4 晚 / 白露 3 晚 / 霜溪 1 晚', () => {
     expect(phases).toHaveLength(3);
-    expect(phases.map((p) => p.name)).toEqual(['黄山 4 晚', '上饶 3 晚', '衢州 1 晚']);
-    expect(phases.map((p) => p.city)).toEqual(['黄山', '上饶', '衢州']);
+    expect(phases.map((p) => p.name)).toEqual(['云岭 4 晚', '白露 3 晚', '霜溪 1 晚']);
+    expect(phases.map((p) => p.city)).toEqual(['云岭', '白露', '霜溪']);
   });
 
   it('起止日：D1–D5 / D5–D8 / D8–D9（记账按行程进程阶段的需求 阶段表）', () => {
@@ -78,19 +78,19 @@ describe('QA-D · 跨阶段日（记账按行程进程阶段的需求 / 平台�
     expect(boundaryPairs.map((p) => p.start_day_no)).toEqual([5, 8]);
   });
 
-  it('D5 跨阶段 → 归前一阶段（黄山）', () => {
+  it('D5 跨阶段 → 归前一阶段（云岭）', () => {
     const attribution = findPhaseForDay(phases, 5);
     expect(attribution.cross_phase).toBe(true);
     expect(attribution.candidates).toHaveLength(2);
-    expect(attribution.phase?.name).toBe('黄山 4 晚');
+    expect(attribution.phase?.name).toBe('云岭 4 晚');
     expect(attribution.phase?.id).toBe('phase-1');
   });
 
-  it('D8 跨阶段 → 归前一阶段（上饶）', () => {
+  it('D8 跨阶段 → 归前一阶段（白露）', () => {
     const attribution = findPhaseForDay(phases, 8);
     expect(attribution.cross_phase).toBe(true);
     expect(attribution.candidates).toHaveLength(2);
-    expect(attribution.phase?.name).toBe('上饶 3 晚');
+    expect(attribution.phase?.name).toBe('白露 3 晚');
     expect(attribution.phase?.id).toBe('phase-2');
   });
 
@@ -147,12 +147,12 @@ describe('QA-D · 账单阶段归属（记账按行程进程阶段的需求 / �
 
   it('按日期解析：occurred_on → day_no → 阶段（记账按行程进程阶段的需求「默认按发生日期自动落到对应阶段」）', () => {
     const resolve = buildDateToDayResolver(trip.days);
-    expect(resolve('2027-02-05')).toBe(1);
-    expect(resolve('2027-02-13')).toBe(9);
+    expect(resolve('2031-05-01')).toBe(1);
+    expect(resolve('2031-05-09')).toBe(9);
     expect(resolve('2027-03-01')).toBeUndefined();
 
     const attribution = attributeExpensePhase(
-      expense({ occurred_on: '2027-02-09' }), // D5
+      expense({ occurred_on: '2031-05-05' }), // D5
       phases,
       { dateToDayNo: resolve },
     );

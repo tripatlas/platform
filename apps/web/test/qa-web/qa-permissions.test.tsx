@@ -71,8 +71,8 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 });
 
 /* ── 固定测试数据 ── */
@@ -132,7 +132,7 @@ function makeExpense(id: string, payerId: string, yuan: number): Expense {
     id,
     // Dexie 按 plan_id 建索引；生产侧由 createExpense / seed 写入时补上
     plan_id: PLAN_ID,
-    occurred_on: '2027-02-05',
+    occurred_on: '2031-05-01',
     category: '餐饮',
     payment_method: '微信',
     payer_id: payerId,
@@ -165,11 +165,11 @@ async function seedDb(): Promise<void> {
 
   await db.plans.put({
     id: PLAN_ID,
-    title: '参考行程 · 九天九晚',
+    title: '合成样例 · 九日虚构',
     origin: '杭州',
-    destinations: ['黄山', '上饶', '衢州'],
-    date_from: '2027-02-05',
-    date_to: '2027-02-13',
+    destinations: ['云岭', '白露', '霜溪'],
+    date_from: '2031-05-01',
+    date_to: '2031-05-09',
     travelers: 3,
     preferences: [],
     member_roles: [],
@@ -633,7 +633,7 @@ describe('QA · 平台级超管与计划级角色正交', () => {
   it('超管在计划内没有角色、没有任何计划级能力（平台能力不推导计划能力）', async () => {
     const container = await renderPlanDetail('superAdmin', 'itinerary');
     // 超管看到的是普通旅行页面，与普通用户完全一致（平台角色正交要求）
-    expect(container.textContent ?? '').toContain('参考行程 · 九天九晚');
+    expect(container.textContent ?? '').toContain('合成样例 · 九日虚构');
     // 但没有任何「超管专属」按钮
     expect(screen.queryByTestId('delete-plan')).toBeNull();
     // 也没有计划级能力的入口（平台角色不推导计划角色）
@@ -654,7 +654,7 @@ describe('QA · 平台级超管与计划级角色正交', () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getByText('还没有旅行计划')).toBeTruthy());
-    expect(screen.queryByText('参考行程 · 九天九晚')).toBeNull();
+    expect(screen.queryByText('合成样例 · 九日虚构')).toBeNull();
     cleanup();
   });
 });

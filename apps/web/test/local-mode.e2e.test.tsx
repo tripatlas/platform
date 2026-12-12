@@ -152,11 +152,11 @@ describe('本地模式（空库起步）', () => {
     });
     await db.plans.put({
       id: 'plan_ref',
-      title: '参考行程',
+      title: '合成样例',
       origin: '杭州',
-      destinations: ['黄山', '上饶', '衢州'],
-      date_from: '2027-02-05',
-      date_to: '2027-02-13',
+      destinations: ['云岭', '白露', '霜溪'],
+      date_from: '2031-05-01',
+      date_to: '2031-05-09',
       travelers: 3,
       budget_min: 20000,
       budget_max: 35000,
@@ -193,6 +193,6 @@ describe('本地模式（空库起步）', () => {
     // 参考行程：9 天 / 32 个地点 / 38 段交通（回归基线）
     expect(host.querySelectorAll('#daybar button[data-day]').length).toBe(10); // 全部 + D1..D9
     expect(host.querySelectorAll('.daycard').length).toBe(9);
-    expect(host.textContent).toContain('参考行程');
+    expect(host.textContent).toContain('合成样例');
   });
 });

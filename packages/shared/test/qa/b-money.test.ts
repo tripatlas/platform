@@ -5,7 +5,7 @@
  * - 均价「恰为 .5 时取偶」：预算估算项 BudgetItem + 平台仓根 README 的「回归基线」章节的「最小行程导入判定与均价取偶」条目（low=100,high=101 → 100）；
  * - 禁止浮点金额：账单 Expense（金额单位为分，整数存储）+ 计量口径与「翻倍」规则；
  * - 「×人数」只发生一次：计量口径与「翻倍」规则 + 平台仓根 README 的「回归基线」章节的「机票按人数与整组的等价性」条目（¥1200×3 ≡ per_group ¥3600）；
- * - 人均 .5 取偶：C.2「人均（÷ 3 人）」= ¥7,862。
+ * - 人均 .5 取偶：C.2「人均（÷ 3 人）」= ¥6,450。
  */
 import { describe, expect, it } from 'vitest';
 
@@ -60,18 +60,18 @@ describe('QA-B · 均价 avgOf：四舍五入且恰为 .5 时取偶（预算估�
 });
 
 describe('QA-B · 人均 perPerson：四舍五入且 .5 取偶（C.2 / 7.4）', () => {
-  it('C.2 基线：均价 ¥23,585 ÷ 3 人 = ¥7,862', () => {
-    expect(perPerson(23585, 3)).toBe(7862);
-    // C.2 给出的另一条算法：(17540+29630)/6 = 7861.67 → 7862
-    expect(perPerson(47170, 6)).toBe(7862);
+  it('C.2 基线：均价 ¥19,350 ÷ 3 人 = ¥6,450', () => {
+    expect(perPerson(19350, 3)).toBe(6450);
+    // C.2 给出的另一条算法：(14180+24520)/6 = 6450
+    expect(perPerson(38700, 6)).toBe(6450);
   });
 
   it('除不尽时四舍五入', () => {
     expect(perPerson(100, 3)).toBe(33); // 33.33
     expect(perPerson(101, 3)).toBe(34); // 33.67
     expect(perPerson(102, 3)).toBe(34); // 34
-    expect(perPerson(17540, 3)).toBe(5847);
-    expect(perPerson(29630, 3)).toBe(9877);
+    expect(perPerson(14180, 3)).toBe(4727);
+    expect(perPerson(24520, 3)).toBe(8173);
   });
 
   it('恰为 .5 时取偶', () => {
@@ -96,8 +96,8 @@ describe('QA-B · 整数「分」运算无浮点误差（账单 Expense、计量
   });
 
   it('元 ↔ 分 的换算无误差', () => {
-    expect(yuanToCents(17540)).toBe(1754000);
-    expect(centsToYuan(1754000)).toBe(17540);
+    expect(yuanToCents(14180)).toBe(1418000);
+    expect(centsToYuan(1418000)).toBe(14180);
     // 经典浮点陷阱：1.005 * 100 !== 100.5
     expect(1.005 * 100).not.toBe(100.5);
   });
@@ -109,8 +109,8 @@ describe('QA-B · 整数「分」运算无浮点误差（账单 Expense、计量
   });
 
   it('展示函数基于整数，不做浮点累加', () => {
-    expect(formatYuan(17540)).toBe('¥17,540');
-    expect(formatCents(1754000)).toBe('¥17,540');
+    expect(formatYuan(14180)).toBe('¥14,180');
+    expect(formatCents(1418000)).toBe('¥14,180');
     expect(formatCents(1234)).toBe('¥12.34');
     expect(formatCents(-1234)).toBe('-¥12.34');
   });

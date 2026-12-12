@@ -16,21 +16,21 @@ import { Timeline } from '../src/components/Timeline';
 const DAYS: ItineraryDay[] = [
   {
     day_no: 1,
-    date: '2027-02-05',
+    date: '2031-05-01',
     title: 'D1',
     place_keys: [],
     slots: { morning: '', afternoon: '', evening: '' },
   },
   {
     day_no: 2,
-    date: '2027-02-06',
+    date: '2031-05-02',
     title: 'D2',
     place_keys: [],
     slots: { morning: '', afternoon: '', evening: '' },
   },
   {
     day_no: 3,
-    date: '2027-02-07',
+    date: '2031-05-03',
     title: 'D3',
     place_keys: [],
     slots: { morning: '', afternoon: '', evening: '' },

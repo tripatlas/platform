@@ -80,7 +80,7 @@ function makeMember(id: string, userId: string, role: MemberRole): Member {
 function makeExpense(id: string, payerId: string): Expense {
   return {
     id,
-    occurred_on: '2027-02-07',
+    occurred_on: '2031-05-03',
     phase_auto: true,
     category: '餐饮',
     payment_method: '微信',

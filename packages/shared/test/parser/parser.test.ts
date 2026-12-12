@@ -11,8 +11,8 @@ import { deepClone, loadMigratedTrip } from '../helpers/fixture.js';
 /** 去掉 2 条孤儿口碑（star / liuguo），得到内容完整的干净数据。 */
 function withoutOrphanRatings(trip: TripData): TripData {
   const clone = deepClone(trip);
-  delete clone.ratings['star'];
-  delete clone.ratings['liuguo'];
+  delete clone.ratings['wuming'];
+  delete clone.ratings['laohuai'];
   return clone;
 }
 
@@ -94,7 +94,7 @@ describe('E · 四级判定', () => {
     expect(result.level).toBe('L2');
     const orphans = result.issues.filter((issue) => issue.code === 'XREF_ORPHAN_RATING');
     expect(orphans).toHaveLength(2);
-    expect(orphans.map((issue) => issue.location.place_key).sort()).toEqual(['liuguo', 'star']);
+    expect(orphans.map((issue) => issue.location.place_key).sort()).toEqual(['laohuai', 'wuming']);
     expect(orphans[0]?.severity).toBe('blocking');
     // 两条必须写死的差异化校验规则 规则一：默认动作 = 自动补建地点
     expect(orphans[0]?.autoFix?.actionId).toBe('create_placeholder_place');
@@ -106,15 +106,15 @@ describe('E · 四级判定', () => {
     for (const alt of orphans[0]?.alternatives ?? []) actions.add(alt.actionId);
     expect(actions.size).toBeGreaterThanOrEqual(3);
     // 预检条目要显示地点名与评分，不能只有 key
-    expect(orphans[0]?.message).toContain('屯溪老大桥');
-    expect(orphans[0]?.message).toContain('4.5');
+    expect(orphans[0]?.message).toContain('无名渡口');
+    expect(orphans[0]?.message).toContain('4.2');
   });
 
   it('L2：长途段（air / road）缺公交明细 → 从 L1 升级为 L2', () => {
     const trip = withoutOrphanRatings(loadMigratedTrip());
     const clone = deepClone(trip);
     // 删掉第 1 天航班的公交明细（长途段）
-    delete clone.transit_details['1|csx>jhg'];
+    delete clone.transit_details['1|qc_air>yl_air'];
     const result = parseImport(exportContractPackage(clone));
 
     expect(result.level).toBe('L2');

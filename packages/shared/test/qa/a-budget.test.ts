@@ -29,26 +29,26 @@ describe('QA-A · 预算总量基线（C.2）', () => {
     expect(summary.item_count).toBe(38);
   });
 
-  it('节俭合计 = ¥17,540（C.2「节俭合计」）', () => {
-    expect(summary.low).toBe(17540);
+  it('节俭合计 = ¥14,180（C.2「节俭合计」）', () => {
+    expect(summary.low).toBe(14180);
   });
 
-  it('舒适合计 = ¥29,630（C.2「舒适合计」）', () => {
-    expect(summary.high).toBe(29630);
+  it('舒适合计 = ¥24,520（C.2「舒适合计」）', () => {
+    expect(summary.high).toBe(24520);
   });
 
-  it('预计均价 = ¥23,585（C.2：(17540+29630)/2 = 23585，恰为 .5 取偶）', () => {
-    expect(summary.avg).toBe(23585);
+  it('预计均价 = ¥19,350（C.2：(14180+24520)/2 = 19350，恰为 .5 取偶）', () => {
+    expect(summary.avg).toBe(19350);
     // 独立复算：均价就是 (low+high)/2，且 .5 取偶
-    expect(summary.avg).toBe(avgOf(17540, 29630));
-    expect((17540 + 29630) / 2).toBe(23585);
+    expect(summary.avg).toBe(avgOf(14180, 24520));
+    expect((14180 + 24520) / 2).toBe(19350);
   });
 
-  it('人均 = ¥7,862（C.2：(17540+29630)/6 = 7861.67 → 7862）', () => {
-    expect(summary.per_person).toBe(7862);
+  it('人均 = ¥6,450（C.2：(14180+24520)/6 = 7861.67 → 6450）', () => {
+    expect(summary.per_person).toBe(6450);
     // 独立复算：均价 ÷ 3 人，.5 取偶
-    expect(summary.per_person).toBe(perPerson(23585, 3));
-    expect(perPerson(47170, 6)).toBe(7862);
+    expect(summary.per_person).toBe(perPerson(19350, 3));
+    expect(perPerson(38700, 6)).toBe(6450);
   });
 
   it('人均口径的分母是出行人数 3（C.2「人均（÷ 3 人）」）', () => {
@@ -59,11 +59,11 @@ describe('QA-A · 预算总量基线（C.2）', () => {
 
 describe('QA-A · 分类别合计（C.2 表）', () => {
   const expected: Array<[string, number, number]> = [
-    ['机票', 7800, 11700],
-    ['住宿', 3200, 7200],
-    ['当地交通', 1800, 3200],
-    ['门票', 2040, 3330],
-    ['餐饮', 2700, 4200],
+    ['机票', 6600, 11000],
+    ['住宿', 3080, 6360],
+    ['当地交通', 1320, 2030],
+    ['门票', 700, 1090],
+    ['餐饮', 2480, 4040],
   ];
 
   for (const [category, low, high] of expected) {
@@ -75,10 +75,10 @@ describe('QA-A · 分类别合计（C.2 表）', () => {
     });
   }
 
-  it('5 个类别之和 === 总额（C.2 合计行：17,540 / 29,630）', () => {
+  it('5 个类别之和 === 总额（C.2 合计行：14,180 / 24,520）', () => {
     const rows = Object.values(byCategory);
-    expect(rows.reduce((acc, row) => acc + row.low, 0)).toBe(17540);
-    expect(rows.reduce((acc, row) => acc + row.high, 0)).toBe(29630);
+    expect(rows.reduce((acc, row) => acc + row.low, 0)).toBe(14180);
+    expect(rows.reduce((acc, row) => acc + row.high, 0)).toBe(24520);
   });
 
   it('类别顺序固定为 机票 → 住宿 → 当地交通 → 门票 → 餐饮（预算估算项 BudgetItem 枚举顺序）', () => {

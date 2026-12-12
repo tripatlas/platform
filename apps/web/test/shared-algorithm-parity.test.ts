@@ -47,8 +47,8 @@ import rawLegacy from '../src/data/fixtures/reference-sample.json';
  */
 const TRIP: TripData = migrateLegacy(rawLegacy as never, {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 });
 
 /** 阶段（住宿基地推导）。 */
@@ -65,7 +65,7 @@ const MEMBERS: Member[] = [
 const EXPENSES: Expense[] = [
   {
     id: 'e1',
-    occurred_on: '2027-02-07',
+    occurred_on: '2031-05-03',
     phase_auto: true,
     category: '餐饮',
     payment_method: '微信',
@@ -79,7 +79,7 @@ const EXPENSES: Expense[] = [
   },
   {
     id: 'e2',
-    occurred_on: '2027-02-09',
+    occurred_on: '2031-05-05',
     phase_auto: true,
     category: '住宿',
     payment_method: '现金',
@@ -126,7 +126,7 @@ describe('共享算法薄透传 · 口径一致性', () => {
       const expense: Expense = {
         ...EXPENSES[0] as Expense,
         id: `cross-${dayNo}`,
-        occurred_on: day?.date ?? '2027-02-09',
+        occurred_on: day?.date ?? '2031-05-05',
       };
       const attribution: PhaseAttribution = computeExpensePhase(expense, PHASES, TRIP.days);
       expect(attribution.is_cross_phase_day).toBe(true);

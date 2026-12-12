@@ -116,14 +116,14 @@ describe('QA-E · 8 段无公交明细（两条必须写死的差异化校验规
       .sort();
     expect(refs).toEqual(
       [
-        '2|manting>zongfo',
-        '2|daizhuang>river',
-        '2|river>gz',
-        '4|gz>mange',
-        '8|qiluo>heshun',
-        '8|silver>gold',
-        '9|exotic>tree',
-        '9|tree>puti',
+        '1|qc_home>qc_air',
+        '1|yl_air>yl_hotel',
+        '1|yl_hotel>yl_1',
+        '2|yl_hotel>yl_2',
+        '2|yl_2>yl_3',
+        '2|yl_3>yl_4',
+        '4|yl_8>yl_9',
+        '4|yl_9>yl_10',
       ].sort(),
     );
   });
@@ -194,7 +194,7 @@ describe('QA-E · L2：孤儿口碑 → 预检面板（两条必须写死的差�
   it('恰好命中 2 条 XREF_ORPHAN_RATING，key 为 star / liuguo（平台仓根 README 的「回归基线」章节（已知数据特征基线））', () => {
     const orphans = result.issues.filter((i) => i.code === ISSUE_CODES.XREF_ORPHAN_RATING);
     expect(orphans).toHaveLength(2);
-    expect(orphans.map((i) => i.location.place_key).sort()).toEqual(['liuguo', 'star']);
+    expect(orphans.map((i) => i.location.place_key).sort()).toEqual(['laohuai', 'wuming']);
   });
 
   it('验收清单的「内容缺失分级与不刷屏」条目：预检面板恰好 2 条，不得刷屏（27 处内容缺失不得进面板）', () => {
@@ -232,10 +232,10 @@ describe('QA-E · L2：孤儿口碑 → 预检面板（两条必须写死的差�
 
   it('5.11：预检条目要显示地点名与评分（不能只有 key）', () => {
     const orphan = result.issues.find(
-      (i) => i.code === ISSUE_CODES.XREF_ORPHAN_RATING && i.location.place_key === 'star',
+      (i) => i.code === ISSUE_CODES.XREF_ORPHAN_RATING && i.location.place_key === 'wuming',
     );
-    expect(orphan?.message).toContain('屯溪老大桥');
-    expect(orphan?.message).toContain('4.5');
+    expect(orphan?.message).toContain('无名渡口');
+    expect(orphan?.message).toContain('4.2');
   });
 });
 

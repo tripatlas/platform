@@ -40,8 +40,8 @@ export function clone<T>(value: T): T {
  */
 export function referenceTripWithoutOrphanRatings(): TripData {
   const trip = clone(referenceTrip());
-  delete trip.ratings['star'];
-  delete trip.ratings['liuguo'];
+  delete trip.ratings['wuming'];
+  delete trip.ratings['laohuai'];
   return trip;
 }
 
@@ -64,8 +64,8 @@ export function minimalTrip(): TripData {
       travelers: 3,
       origin: '测试出发地',
       destinations: ['测试目的地'],
-      date_from: '2027-02-05',
-      date_to: '2027-02-05',
+      date_from: '2031-05-01',
+      date_to: '2031-05-01',
       days: 1,
       nights: 0,
     },
@@ -75,7 +75,7 @@ export function minimalTrip(): TripData {
     days: [
       {
         day_no: 1,
-        date: '2027-02-05',
+        date: '2031-05-01',
         title: '第 1 天 · 测试目的地',
         place_keys: ['p1'],
         slots: { morning: '上午安排', afternoon: '下午安排', evening: '晚上安排' },

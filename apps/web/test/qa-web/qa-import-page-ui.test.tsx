@@ -57,8 +57,8 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 });
 const aiHtml = renderTripHtml(trip);
 
@@ -133,8 +133,8 @@ describe('QA · 导入页端到端：L1 静默不刷屏', () => {
     // 两条都是孤儿口碑
     const panelText = panel.textContent ?? '';
     expect(panelText).toContain('XREF_ORPHAN_RATING');
-    expect(panelText).toContain('屯溪老大桥');
-    expect(panelText).toContain('黎阳廊桥');
+    expect(panelText).toContain('无名渡口');
+    expect(panelText).toContain('老槐树');
 
     // 8 条 CONTENT_TRANSIT_MISSING 一条都不进面板
     const allIssues = parseImport(aiHtml).issues;

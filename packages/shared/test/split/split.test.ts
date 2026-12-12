@@ -140,7 +140,7 @@ describe('B2 · 双人均口径', () => {
     const expenses: Expense[] = [
       {
         id: 'e1',
-        occurred_on: '2027-02-05',
+        occurred_on: '2031-05-01',
         phase_auto: true,
         category: '餐饮',
         payment_method: '微信',
@@ -154,7 +154,7 @@ describe('B2 · 双人均口径', () => {
       },
       {
         id: 'e2',
-        occurred_on: '2027-02-05',
+        occurred_on: '2031-05-01',
         phase_auto: true,
         category: '购物',
         payment_method: '现金',
@@ -181,7 +181,7 @@ describe('B2 · 双人均口径', () => {
     const expenses: Expense[] = [
       {
         id: 'e1',
-        occurred_on: '2027-02-05',
+        occurred_on: '2031-05-01',
         phase_auto: true,
         category: '餐饮',
         payment_method: '微信',

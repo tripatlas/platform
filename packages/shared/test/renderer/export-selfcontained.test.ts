@@ -33,12 +33,12 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
 
   it('静态产物里已包含三个 Tab 的内容（双击打开即见效果）', () => {
     // 行程 Tab
-    expect(exported).toContain('2/5 · 杭州 → 黄山');
+    expect(exported).toContain('5/1 · 青川 → 云岭');
     // 费用 Tab
-    expect(exported).toContain('¥17,540');
-    expect(exported).toContain('¥29,630');
+    expect(exported).toContain('¥14,180');
+    expect(exported).toContain('¥24,520');
     // 总览 Tab
-    expect(exported).toContain('黄山 4 晚');
+    expect(exported).toContain('云岭 4 晚');
     expect(exported).toContain('9 天 8 晚');
   });
 
@@ -73,13 +73,13 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     const costtypesum = dom.elements.get('costtypesum');
 
     // 行程 Tab：由数据区 JSON 渲染出来
-    expect(daylist?.innerHTML).toContain('2/5 · 杭州 → 黄山');
-    expect(daylist?.innerHTML).toContain('屯溪老街');
+    expect(daylist?.innerHTML).toContain('5/1 · 青川 → 云岭');
+    expect(daylist?.innerHTML).toContain('望云台');
     // 费用 Tab：节俭 / 舒适 / 均价 / 人均由脚本算出
-    expect(costsum?.innerHTML).toContain('¥17,540');
-    expect(costsum?.innerHTML).toContain('¥29,630');
-    expect(costsum?.innerHTML).toContain('¥23,585');
-    expect(costsum?.innerHTML).toContain('¥7,862');
+    expect(costsum?.innerHTML).toContain('¥14,180');
+    expect(costsum?.innerHTML).toContain('¥24,520');
+    expect(costsum?.innerHTML).toContain('¥19,350');
+    expect(costsum?.innerHTML).toContain('¥6,450');
     expect(costdetail?.innerHTML).toContain('当前筛选合计（38 项）');
     expect(costtypesum?.innerHTML).toContain('合计');
     // 地图数据以事件方式交给前端 MapView（不含 SDK 逻辑）
@@ -98,7 +98,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     );
     runScript(runtime, dom);
 
-    expect(dom.elements.get('daylist')?.innerHTML).toContain('2/5 · 杭州 → 黄山');
-    expect(dom.elements.get('costsum')?.innerHTML).toContain('¥17,540');
+    expect(dom.elements.get('daylist')?.innerHTML).toContain('5/1 · 青川 → 云岭');
+    expect(dom.elements.get('costsum')?.innerHTML).toContain('¥14,180');
   });
 });

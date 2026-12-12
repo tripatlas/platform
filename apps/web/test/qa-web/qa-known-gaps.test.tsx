@@ -64,8 +64,8 @@ const legacy = (fixtureModule && 'default' in fixtureModule
 
 const trip = migrateLegacy(legacy, {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 });
 
 const PLAN_ID = 'plan_qa';
@@ -113,7 +113,7 @@ function makeExpense(id: string, payerId: string, yuan: number): Expense {
   return {
     id,
     plan_id: PLAN_ID,
-    occurred_on: '2027-02-05',
+    occurred_on: '2031-05-01',
     category: '餐饮',
     payment_method: '微信',
     payer_id: payerId,
@@ -138,11 +138,11 @@ async function seedDb(): Promise<void> {
   await db.settings.clear();
   await db.plans.put({
     id: PLAN_ID,
-    title: '参考行程 · 九天九晚',
+    title: '合成样例 · 九日虚构',
     origin: '杭州',
-    destinations: ['黄山'],
-    date_from: '2027-02-05',
-    date_to: '2027-02-13',
+    destinations: ['云岭'],
+    date_from: '2031-05-01',
+    date_to: '2031-05-09',
     travelers: 3,
     preferences: [],
     member_roles: [],

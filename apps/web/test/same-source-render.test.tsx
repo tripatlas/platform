@@ -23,23 +23,23 @@ function buildSampleTrip(): ReturnType<typeof buildEmptyTrip> {
   trip.meta = {
     travelers: 2,
     origin: '杭州',
-    destinations: ['黄山'],
-    date_from: '2027-02-05',
-    date_to: '2027-02-06',
+    destinations: ['云岭'],
+    date_from: '2031-05-01',
+    date_to: '2031-05-02',
     days: 2,
     nights: 1,
   };
   trip.days = [
     {
       day_no: 1,
-      date: '2027-02-05',
+      date: '2031-05-01',
       title: '2/5 杭州 → 黄山',
       place_keys: ['csx', 'gz'],
       slots: { morning: '飞往黄山', afternoon: '入住', evening: '逛夜市' },
     },
     {
       day_no: 2,
-      date: '2027-02-06',
+      date: '2031-05-02',
       title: '2/6 黄山',
       place_keys: ['gz'],
       slots: { morning: '热带花卉园', afternoon: '自由活动', evening: '返程' },
@@ -47,7 +47,7 @@ function buildSampleTrip(): ReturnType<typeof buildEmptyTrip> {
   ];
   trip.places = [
     { key: 'csx', name: '杭州黄花国际机场', lat: 28.18855, lng: 113.226041, type: 'air' },
-    { key: 'gz', name: '屯溪老街·黎阳民宿（住宿）', lat: 22.008005, lng: 100.822412, type: 'hotel' },
+    { key: 'gz', name: '云岭·听松客栈（住宿）', lat: 22.008005, lng: 100.822412, type: 'hotel' },
   ];
   trip.segments = [
     {
@@ -63,7 +63,7 @@ function buildSampleTrip(): ReturnType<typeof buildEmptyTrip> {
   ];
   trip.budget_items = [
     { day_no: 1, category: '机票', item: '杭州→黄山', low: 1800, high: 3520, count_basis: 'per_person' },
-    { day_no: 1, category: '住宿', item: '屯溪老街·黎阳民宿', low: 400, high: 800, count_basis: 'per_group' },
+    { day_no: 1, category: '住宿', item: '云岭·听松客栈', low: 400, high: 800, count_basis: 'per_group' },
   ];
   return trip;
 }

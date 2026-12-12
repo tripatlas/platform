@@ -24,7 +24,7 @@ const PAYLOAD: MapPayload = {
   coordinate_system: 'GCJ-02',
   places: [
     { key: 'csx', name: '杭州萧山国际机场 T3/T4', lat: 28.18855, lng: 113.226041, type: 'air' },
-    { key: 'gz', name: '屯溪老街·黎阳民宿（住宿）', lat: 22.008005, lng: 100.822412, type: 'hotel' },
+    { key: 'gz', name: '云岭·听松客栈（住宿）', lat: 22.008005, lng: 100.822412, type: 'hotel' },
     { key: 'noxy', name: '无坐标景点', type: 'spot' },
   ],
   segments: [
@@ -54,7 +54,7 @@ describe('地图降级', () => {
     const fallback = screen.getByTestId('map-fallback');
     expect(fallback.textContent).toContain('离线：显示地点列表');
     expect(fallback.textContent).toContain('杭州萧山国际机场 T3/T4');
-    expect(fallback.textContent).toContain('屯溪老街·黎阳民宿（住宿）');
+    expect(fallback.textContent).toContain('云岭·听松客栈（住宿）');
     expect(screen.queryByTestId('map-canvas')).toBeNull();
   });
 

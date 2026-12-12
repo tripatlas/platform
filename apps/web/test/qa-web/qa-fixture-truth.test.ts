@@ -59,11 +59,11 @@ const rawLegacy = (fixtureModule && 'default' in fixtureModule
 
 const legacy = rawLegacy;
 
-/** 迁移参数与 `src/data/referenceTrip.ts` 的 `REFERENCE_MIGRATE_OPTIONS` 一致（3 人 / 2027 / 同一标题）。 */
+/** 迁移参数与 `src/data/referenceTrip.ts` 的 `REFERENCE_MIGRATE_OPTIONS` 一致（3 人 / 2031 / 同一标题）。 */
 const MIGRATE_OPTIONS = {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 } as const;
 
 /* ──────────────────────────────────────────────────────────────
@@ -132,35 +132,35 @@ describe('QA · 年份回归（不得回落到当前系统年份）', () => {
    * 就会**回落到墙上时钟** —— 于是回归基线明年自己漂移，且不同消费者
    * （Web / 客户端 / 服务端）产出不同的 TripData，跨仓 diff 必然不为 0。
    *
-   * 【本文件的断言】不传 `year`、也不传带年份的标题时，结果**必须**是 2027。
+   * 【本文件的断言】不传 `year`、也不传带年份的标题时，结果**必须**是 2031。
    */
   it('样例自身声明了年份（_source.year）', () => {
-    expect((legacy as unknown as { _source?: { year?: number } })._source?.year).toBe(2027);
+    expect((legacy as unknown as { _source?: { year?: number } })._source?.year).toBe(2031);
   });
 
-  it('不传 year、标题里也没有年份时，迁移结果的日期仍落在 2027 年', () => {
-    const migrated = migrateLegacy(legacy, { travelers: 3, title: '参考行程' });
-    expect(migrated.meta.date_from).toBe('2027-02-05');
-    expect(migrated.meta.date_to).toBe('2027-02-13');
+  it('不传 year、标题里也没有年份时，迁移结果的日期仍落在 2031 年', () => {
+    const migrated = migrateLegacy(legacy, { travelers: 3, title: '合成样例' });
+    expect(migrated.meta.date_from).toBe('2031-05-01');
+    expect(migrated.meta.date_to).toBe('2031-05-09');
     expect(migrated.days).toHaveLength(9);
     for (const day of migrated.days) {
-      expect(day.date, `第 ${day.day_no} 天的日期必须落在 2027 年`).toMatch(/^2027-/);
+      expect(day.date, `第 ${day.day_no} 天的日期必须落在 2031 年`).toMatch(/^2031-/);
     }
   });
 
-  it('完全不传任何选项时，结果同样落在 2027 年（人数取样例自带的 travelers）', () => {
+  it('完全不传任何选项时，结果同样落在 2031 年（人数取样例自带的 travelers）', () => {
     const migrated = migrateLegacy(legacy);
     expect(migrated.meta.travelers).toBe(3);
-    expect(migrated.meta.date_from).toBe('2027-02-05');
+    expect(migrated.meta.date_from).toBe('2031-05-01');
     for (const day of migrated.days) {
-      expect(day.date).toMatch(/^2027-/);
+      expect(day.date).toMatch(/^2031-/);
     }
   });
 
   it('显式传入 year 时以显式值为准', () => {
-    const migrated = migrateLegacy(legacy, { travelers: 3, title: '参考行程', year: 2030 });
-    expect(migrated.meta.date_from).toBe('2030-02-05');
-    expect(migrated.meta.date_to).toBe('2030-02-13');
+    const migrated = migrateLegacy(legacy, { travelers: 3, title: '合成样例', year: 2030 });
+    expect(migrated.meta.date_from).toBe('2030-05-01');
+    expect(migrated.meta.date_to).toBe('2030-05-09');
   });
 });
 
@@ -169,7 +169,7 @@ describe('QA · 年份回归（不得回落到当前系统年份）', () => {
  * ────────────────────────────────────────────────────────────── */
 
 describe('QA · 预算数值基线（手算 + 共享包算法双路对拍）', () => {
-  it('手算：节俭 17540 / 舒适 29630 / 均价 23585 / 人均 7862', () => {
+  it('手算：节俭 14180 / 舒适 24520 / 均价 19350 / 人均 6450', () => {
     let low = 0;
     let high = 0;
     for (const row of legacy.COST ?? []) {
@@ -177,12 +177,12 @@ describe('QA · 预算数值基线（手算 + 共享包算法双路对拍）', (
       high += row.high;
     }
     // 独立手算
-    expect(low).toBe(17540);
-    expect(high).toBe(29630);
+    expect(low).toBe(14180);
+    expect(high).toBe(24520);
     // 均价口径：avg = (low + high) / 2，.5 取偶 —— 用共享包的 avgOf 复算
-    expect(avgOf(low, high)).toBe(23585);
+    expect(avgOf(low, high)).toBe(19350);
     // 人均：合计均价 ÷ 3 —— 用共享包的 perPerson 复算
-    expect(perPerson(avgOf(low, high), 3)).toBe(7862);
+    expect(perPerson(avgOf(low, high), 3)).toBe(6450);
   });
 
   it('共享包 summarizeBudget 与手算结果一致', () => {
@@ -190,16 +190,16 @@ describe('QA · 预算数值基线（手算 + 共享包算法双路对拍）', (
     const summary = summarizeBudget(trip.budget_items, 3);
 
     expect(summary.item_count).toBe(38);
-    expect(summary.low).toBe(17540);
-    expect(summary.high).toBe(29630);
-    expect(summary.avg).toBe(23585);
-    expect(summary.per_person).toBe(7862);
+    expect(summary.low).toBe(14180);
+    expect(summary.high).toBe(24520);
+    expect(summary.avg).toBe(19350);
+    expect(summary.per_person).toBe(6450);
     expect(summary.travelers).toBe(3);
     // 逐项均价之和应与合计均价一致（无口径漂移）
     expect(summary.avg_of_items).toBe(summary.avg);
   });
 
-  it('分类别合计：机票 7800/11700、住宿 3200/7200、当地交通 1800/3200、门票 2040/3330、餐饮 2700/4200', () => {
+  it('分类别合计：机票 6600/11000、住宿 3080/6360、当地交通 1320/2030、门票 700/1090、餐饮 2480/4040', () => {
     // 手算：按原始 COST 的 t 字段分组累加
     const manual = new Map<string, { low: number; high: number }>();
     for (const row of legacy.COST ?? []) {
@@ -208,11 +208,11 @@ describe('QA · 预算数值基线（手算 + 共享包算法双路对拍）', (
       bucket.high += row.high;
       manual.set(row.t, bucket);
     }
-    expect(manual.get('机票')).toEqual({ low: 7800, high: 11700 });
-    expect(manual.get('住宿')).toEqual({ low: 3200, high: 7200 });
-    expect(manual.get('当地交通')).toEqual({ low: 1800, high: 3200 });
-    expect(manual.get('门票')).toEqual({ low: 2040, high: 3330 });
-    expect(manual.get('餐饮')).toEqual({ low: 2700, high: 4200 });
+    expect(manual.get('机票')).toEqual({ low: 6600, high: 11000 });
+    expect(manual.get('住宿')).toEqual({ low: 3080, high: 6360 });
+    expect(manual.get('当地交通')).toEqual({ low: 1320, high: 2030 });
+    expect(manual.get('门票')).toEqual({ low: 700, high: 1090 });
+    expect(manual.get('餐饮')).toEqual({ low: 2480, high: 4040 });
 
     // 与共享包 summarizeBudgetByCategory 对拍（顺序固定为 固定类别顺序）
     const trip = migrateLegacy(legacy, MIGRATE_OPTIONS);
@@ -247,18 +247,18 @@ describe('QA · 预算数值基线（手算 + 共享包算法双路对拍）', (
  * ────────────────────────────────────────────────────────────── */
 
 describe('QA · 阶段推导回归基线', () => {
-  it('3 个阶段：黄山 4 晚(D1–D5) / 上饶 3 晚(D5–D8) / 衢州 1 晚(D8–D9)', () => {
+  it('3 个阶段：云岭 4 晚(D1–D5) / 白露 3 晚(D5–D8) / 霜溪 1 晚(D8–D9)', () => {
     const trip = migrateLegacy(legacy, MIGRATE_OPTIONS);
     const bases = deriveStayBases(trip);
     const phases = derivePhases(bases, trip.days);
 
     expect(phases).toHaveLength(3);
     expect(phases.map((phase) => phase.name)).toEqual([
-      '黄山 4 晚',
-      '上饶 3 晚',
-      '衢州 1 晚',
+      '云岭 4 晚',
+      '白露 3 晚',
+      '霜溪 1 晚',
     ]);
-    expect(phases.map((phase) => phase.city)).toEqual(['黄山', '上饶', '衢州']);
+    expect(phases.map((phase) => phase.city)).toEqual(['云岭', '白露', '霜溪']);
     expect(phases.map((phase) => phase.nights ?? 0)).toEqual([4, 3, 1]);
     expect(phases.map((phase) => [phase.start_day_no, phase.end_day_no])).toEqual([
       [1, 5],
@@ -301,13 +301,13 @@ describe('QA · 阶段推导回归基线', () => {
     expect(d5.cross_phase).toBe(true);
     expect(d5.is_cross_phase_day).toBe(true);
     expect(d5.candidates).toHaveLength(2);
-    expect(d5.phase?.name).toBe('黄山 4 晚'); // 归前一阶段
+    expect(d5.phase?.name).toBe('云岭 4 晚'); // 归前一阶段
 
     const d8 = findPhaseForDay(phases, 8);
     expect(d8.cross_phase).toBe(true);
     expect(d8.is_cross_phase_day).toBe(true);
     expect(d8.candidates).toHaveLength(2);
-    expect(d8.phase?.name).toBe('上饶 3 晚'); // 归前一阶段
+    expect(d8.phase?.name).toBe('白露 3 晚'); // 归前一阶段
 
     // 非跨阶段日
     for (const dayNo of [1, 2, 3, 4, 6, 7, 9]) {

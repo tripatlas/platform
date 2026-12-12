@@ -37,7 +37,7 @@ const members: Member[] = ['m1', 'm2', 'm3'].map((id) => ({
 /** 构造一笔账单（金额单位：分）。 */
 function expense(overrides: Partial<Expense> & Pick<Expense, 'id' | 'amount'>): Expense {
   return {
-    occurred_on: '2027-02-05',
+    occurred_on: '2031-05-01',
     phase_auto: true,
     category: '餐饮',
     payment_method: '微信',

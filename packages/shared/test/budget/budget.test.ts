@@ -19,27 +19,27 @@ describe('A · 预算基线（38 条真实预算项）', () => {
   });
 
   it('合计：节俭 ¥17,540 / 舒适 ¥29,630 / 均价 ¥23,585 / 人均 ¥7,862（÷3）', () => {
-    expect(summary.low).toBe(17540);
-    expect(summary.high).toBe(29630);
-    expect(summary.avg).toBe(23585);
-    expect(summary.per_person).toBe(7862);
+    expect(summary.low).toBe(14180);
+    expect(summary.high).toBe(24520);
+    expect(summary.avg).toBe(19350);
+    expect(summary.per_person).toBe(6450);
   });
 
   it('逐项均价之和与合计均价一致（口径自洽）', () => {
-    expect(summary.avg_of_items).toBe(23585);
+    expect(summary.avg_of_items).toBe(19350);
     expect(summary.avg).toBe(summary.avg_of_items);
   });
 
-  it('分类别合计：机票 7800/11700、住宿 3200/7200、当地交通 1800/3200、门票 2040/3330、餐饮 2700/4200', () => {
+  it('分类别合计：机票 6600/11000、住宿 3080/6360、当地交通 1320/2030、门票 700/1090、餐饮 2480/4040', () => {
     const byCategory = Object.fromEntries(
       summarizeBudgetByCategory(trip.budget_items).map((row) => [row.category, row]),
     );
 
-    expect(byCategory['机票']).toMatchObject({ low: 7800, high: 11700, count: 3 });
-    expect(byCategory['住宿']).toMatchObject({ low: 3200, high: 7200, count: 8 });
-    expect(byCategory['当地交通']).toMatchObject({ low: 1800, high: 3200, count: 9 });
-    expect(byCategory['门票']).toMatchObject({ low: 2040, high: 3330, count: 9 });
-    expect(byCategory['餐饮']).toMatchObject({ low: 2700, high: 4200, count: 9 });
+    expect(byCategory['机票']).toMatchObject({ low: 6600, high: 11000, count: 4 });
+    expect(byCategory['住宿']).toMatchObject({ low: 3080, high: 6360, count: 8 });
+    expect(byCategory['当地交通']).toMatchObject({ low: 1320, high: 2030, count: 8 });
+    expect(byCategory['门票']).toMatchObject({ low: 700, high: 1090, count: 9 });
+    expect(byCategory['餐饮']).toMatchObject({ low: 2480, high: 4040, count: 9 });
 
     // 分类别之和 === 总计
     const rows = Object.values(byCategory);
@@ -47,9 +47,9 @@ describe('A · 预算基线（38 条真实预算项）', () => {
     expect(rows.reduce((acc, row) => acc + row.high, 0)).toBe(summary.high);
   });
 
-  it('人均：节俭 ¥5,847 / 舒适 ¥9,877（与参考模板 KPI 一致）', () => {
-    expect(Math.round(summary.low / 3)).toBe(5847);
-    expect(Math.round(summary.high / 3)).toBe(9877);
+  it('人均：节俭 ¥4,727 / 舒适 ¥8,173（与参考模板 KPI 一致）', () => {
+    expect(Math.round(summary.low / 3)).toBe(4727);
+    expect(Math.round(summary.high / 3)).toBe(8173);
   });
 
   it('住宿按整间计价（per_group），其余按人计价（per_person）', () => {

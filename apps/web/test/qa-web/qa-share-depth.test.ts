@@ -53,7 +53,7 @@ const legacy = (fixtureModule && 'default' in fixtureModule
   ? fixtureModule.default
   : fixtureModule) as LegacyBundle;
 
-const trip = migrateLegacy(legacy, { travelers: 3, title: '参考行程' });
+const trip = migrateLegacy(legacy, { travelers: 3, title: '合成样例' });
 const phases = derivePhases(deriveStayBases(trip), trip.days);
 
 const MEMBERS: Member[] = [

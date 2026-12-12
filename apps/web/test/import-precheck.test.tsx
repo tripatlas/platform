@@ -23,7 +23,7 @@ function makeIssue(overrides: Partial<ImportIssue>): ImportIssue {
     severity: 'blocking',
     category: 'xref',
     message: '口碑记录的 place_key 不在地点字典中',
-    location: { path: '/trip/ratings/star', label: '口碑 star' },
+    location: { path: '/trip/ratings/wuming', label: '口碑 star' },
     impact: '该口碑不会显示在地点卡片上',
     autoFix: { actionId: 'create_placeholder_place', label: '自动补建地点' },
     alternatives: [{ actionId: 'keep_as_is', label: '原样导入' }],
@@ -35,8 +35,8 @@ function makeIssue(overrides: Partial<ImportIssue>): ImportIssue {
 function parseReference(): ReturnType<typeof parseImport> {
   const trip = migrateLegacy(rawLegacy as never, {
     travelers: 3,
-    title: '参考行程',
-    year: 2027,
+    title: '合成样例',
+    year: 2031,
   });
   return parseImport(JSON.stringify({ trip }));
 }
@@ -119,7 +119,7 @@ describe('参考数据实测基线', () => {
     const l2 = selectPrecheckIssues(result.issues);
     expect(l2).toHaveLength(2);
     expect(l2.every((issue) => issue.code === 'XREF_ORPHAN_RATING')).toBe(true);
-    expect(l2.map((issue) => issue.location.place_key).sort()).toEqual(['liuguo', 'star']);
+    expect(l2.map((issue) => issue.location.place_key).sort()).toEqual(['laohuai', 'wuming']);
   });
 
   it('8 段无公交明细的交通段保持 L1 静默，不进预检面板', () => {

@@ -38,27 +38,27 @@ describe('H · 旧格式 8 对象 → TripData', () => {
 
   it('关键统计与预算基线一致', () => {
     const summary = summarizeBudget(data.budget_items, data.meta.travelers);
-    expect(summary.low).toBe(17540);
-    expect(summary.high).toBe(29630);
-    expect(summary.avg).toBe(23585);
-    expect(summary.per_person).toBe(7862);
+    expect(summary.low).toBe(14180);
+    expect(summary.high).toBe(24520);
+    expect(summary.avg).toBe(19350);
+    expect(summary.per_person).toBe(6450);
     expect(data.meta.travelers).toBe(3);
     expect(data.meta.days).toBe(9);
     expect(data.meta.nights).toBe(8);
   });
 
-  it('日期由标题的 M/D + 年份推导（2027-02-05 → 2027-02-13）', () => {
-    expect(data.meta.date_from).toBe('2027-02-05');
-    expect(data.meta.date_to).toBe('2027-02-13');
-    expect(data.days[0]?.date).toBe('2027-02-05');
-    expect(data.days[8]?.date).toBe('2027-02-13');
+  it('日期由标题的 M/D + 年份推导（2031-05-01 → 2031-05-09）', () => {
+    expect(data.meta.date_from).toBe('2031-05-01');
+    expect(data.meta.date_to).toBe('2031-05-09');
+    expect(data.days[0]?.date).toBe('2031-05-01');
+    expect(data.days[8]?.date).toBe('2031-05-09');
   });
 
   it('产出 2 条孤儿口碑（star / liuguo），且被导入器判为 L2', () => {
-    expect(data.ratings['star']).toBeDefined();
-    expect(data.ratings['liuguo']).toBeDefined();
-    expect(data.ratings['star']?.place_key).toBe('star');
-    expect(data.ratings['liuguo']?.place_key).toBe('liuguo');
+    expect(data.ratings['wuming']).toBeDefined();
+    expect(data.ratings['laohuai']).toBeDefined();
+    expect(data.ratings['wuming']?.place_key).toBe('wuming');
+    expect(data.ratings['laohuai']?.place_key).toBe('laohuai');
 
     const parsed = parseImport(JSON.stringify({ trip: data }));
     const orphans = parsed.issues.filter((issue) => issue.code === 'XREF_ORPHAN_RATING');
@@ -68,9 +68,9 @@ describe('H · 旧格式 8 对象 → TripData', () => {
 
   it('公交明细 key 形如 {day_no}|{from_key}>{to_key}（公交/班线明细 TransitDetail）', () => {
     const keys = Object.keys(data.transit_details);
-    expect(keys).toContain('1|cs_city>csx');
-    expect(keys).toContain('9|lum>csx');
-    expect(data.transit_details['1|cs_city>csx']?.line).toContain('地铁');
+    expect(keys).toContain('3|yl_7>yl_hotel');
+    expect(keys).toContain('9|sx_air>qc_home');
+    expect(data.transit_details['3|yl_7>yl_hotel']?.line).toContain('地铁');
   });
 
   it('地点类型与交通方式是两套枚举，互不混用', () => {

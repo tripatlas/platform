@@ -20,14 +20,14 @@ const FORBIDDEN_KEY = /^(expenses?|settlements?|transfers?|balances?|shares|paid
 const TRIP: TripData = {
   contract_version: '1.0',
   renderer_version: '1.0',
-  title: '参考行程',
+  title: '合成样例',
   subtitle: '杭州出发 · 2 天 1 晚',
   meta: {
     travelers: 3,
     origin: '杭州',
-    destinations: ['黄山'],
-    date_from: '2027-02-05',
-    date_to: '2027-02-06',
+    destinations: ['云岭'],
+    date_from: '2031-05-01',
+    date_to: '2031-05-02',
     days: 2,
     nights: 1,
   },
@@ -37,7 +37,7 @@ const TRIP: TripData = {
   days: [
     {
       day_no: 1,
-      date: '2027-02-05',
+      date: '2031-05-01',
       title: '2/5 杭州 → 黄山',
       place_keys: ['csx'],
       slots: { morning: '飞', afternoon: '住', evening: '逛' },

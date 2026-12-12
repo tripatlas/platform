@@ -24,8 +24,8 @@ const legacy = rawLegacy as unknown as LegacyBundle;
 /** 参考样例的迁移参数（Web 端与客户端、基线快照必须完全一致）。 */
 export const REFERENCE_MIGRATE_OPTIONS = {
   travelers: 3,
-  title: '参考行程',
-  year: 2027,
+  title: '合成样例',
+  year: 2031,
 } as const;
 
 /**

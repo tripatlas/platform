@@ -39,10 +39,10 @@ import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
 
 /** 基线快照的固定 sha256（与移动端仓那份一致）。 */
-const BASELINE_SHA256 = 'e769a213bbedc2fb3f3e1fb4622e429c0c31fd03ae3468d8eca1e4aed930fb4b';
+const BASELINE_SHA256 = 'ef7bdd291e9012c10006b6eeda63b63f7225608c6b19952390fc785facf7ad31';
 
 /** 基线快照的固定字节数。 */
-const BASELINE_BYTES = 187294;
+const BASELINE_BYTES = 174446;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -112,9 +112,9 @@ describe('同源渲染基线快照', () => {
 
   it('迁移参数已显式钉死（不随系统时间漂移）', () => {
     // 年份若落到墙上时钟，跨端对拍会立刻失败。
-    expect(trip.meta.date_from).toBe('2027-02-05');
-    expect(trip.meta.date_to).toBe('2027-02-13');
+    expect(trip.meta.date_from).toBe('2031-05-01');
+    expect(trip.meta.date_to).toBe('2031-05-09');
     expect(trip.meta.travelers).toBe(3);
-    expect(trip.title).toBe('参考行程');
+    expect(trip.title).toBe('合成样例');
   });
 });
