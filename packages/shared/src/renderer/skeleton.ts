@@ -105,9 +105,12 @@ h1{font-size:19px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em;line-heig
 .frow.hidden{display:none}
 .flab{flex:none;width:28px;font-size:11px;color:var(--muted);font-weight:700;line-height:27px;letter-spacing:.04em}
 .chips{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
-.chips button{flex:none;padding:4px 10px;font-size:12px;line-height:1.5;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--body-ink);cursor:pointer;font-family:inherit;transition:background .16s,border-color .16s,color .16s}
+/* 【字重固定 600，选中态只换底色】选中时再改 font-weight 会让 chip 变宽/变窄，
+   一排能塞下的个数随之变化（「选全部时第一排到 D6，选 D1 就变成 D7」）——
+   整行重排、位置跳动，用户会点错。所以所有 chip 同一字重，靠底色区分选中。 */
+.chips button{flex:none;padding:4px 10px;font-size:12px;line-height:1.5;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--body-ink);cursor:pointer;font-family:inherit;font-weight:600;transition:background .16s,border-color .16s,color .16s}
 .chips button:hover{border-color:var(--accent-line);background:var(--soft);color:var(--accent)}
-.chips button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .legend{display:none;flex-wrap:wrap;gap:4px 12px;margin:6px 0 0;padding-left:36px}
 .legend.on{display:flex}
 .lg{font-size:11px;color:var(--sub);white-space:nowrap;display:inline-flex;align-items:center}
