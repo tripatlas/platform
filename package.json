@@ -1,6 +1,6 @@
 {
   "name": "tripatlas-platform",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "TripAtlas / tripatlas-platform —— 旅行计划 + 记账 应用 Monorepo（本仓库为 platform 子集）",

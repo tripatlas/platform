@@ -53,7 +53,7 @@ import { SyncRepository } from './modules/sync/repository.js';
  * 【必须跟着发布走】发布 tag 时一起改 —— 它是「线上到底跑的是哪版」的唯一凭据，
  * 落后于 package.json 会让排障时误判「线上到底跑的是哪版」。
  */
-export const SERVER_VERSION = '0.2.2';
+export const SERVER_VERSION = '0.2.3';
 
 /** 应用上下文 —— 全部依赖的聚合。 */
 export interface AppContext {
