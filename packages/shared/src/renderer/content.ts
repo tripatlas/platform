@@ -11,7 +11,7 @@
  * 【自包含约束】
  * 每个函数只能引用：自身参数、局部变量、以及下列"运行时作用域内声明"的自由变量：
  *   `escapeHtml` / `formatYuan` / `avgOf` / `perPerson` / `budgetItemAvg` /
- *   `summarizeBudget` / `summarizeBudgetByCategory` / `filterBudgetItems` / `BUDGET_CATEGORIES`
+ *   `summarizeBudget` / `filterBudgetItems`
  * 这些自由变量由 `../runtime.ts` 在浏览器端统一定义（值来自同一份真源）。
  */
 
@@ -222,12 +222,12 @@ export function renderDayCards(ctx: RenderContext, data: TripData, filter?: DayF
         const name = place ? place.name : key;
         const rating = data.ratings[key];
         if (!rating) {
-          return `<span class="spot">${escapeHtml(name)}</span>`;
+          return `<span class="spot spot-link" data-key="${escapeHtml(place ? place.key : key)}" role="button" tabindex="0">${escapeHtml(name)}</span>`;
         }
         const skipClass = rating.verdict === '可跳过' ? ' skip' : '';
         const score = rating.score ? `<i class="st">★${escapeHtml(rating.score)}</i>` : '';
         const verdict = rating.verdict ? `<i class="vd">${escapeHtml(rating.verdict)}</i>` : '';
-        return `<span class="spot${skipClass}" title="${escapeHtml(
+        return `<span class="spot spot-link${skipClass}" data-key="${escapeHtml(place ? place.key : key)}" role="button" tabindex="0" title="${escapeHtml(
           [
             rating.score ? `口碑 ★${rating.score}` : '',
             rating.platform ?? '',
@@ -264,7 +264,9 @@ export function renderDayCards(ctx: RenderContext, data: TripData, filter?: DayF
             ? `<div class="cny2"><b>特别提醒</b>：${escapeHtml(segment.alert)}</div>`
             : '';
           return (
-            `<div class="mini t-${segment.mode}" data-mode="${segment.mode}">` +
+            `<div class="mini t-${segment.mode}" data-mode="${segment.mode}"` +
+            ` data-segment-id="${escapeHtml(segment.id)}"` +
+            ` data-from="${escapeHtml(segment.from_key)}" data-to="${escapeHtml(segment.to_key)}">` +
             `<div class="top"><span class="mini-mode">${escapeHtml(
               ctx.segmentModeLabels[segment.mode] ?? segment.mode,
             )}</span><span>${escapeHtml(fromName)} → ${escapeHtml(toName)}</span></div>` +
@@ -297,6 +299,43 @@ export function renderDayCards(ctx: RenderContext, data: TripData, filter?: DayF
     );
   }
   return cards.join('');
+}
+
+/** 地图点击看板的展示模型（字段名刻意中性，宿主只负责摆放，不重画内容）。 */
+export interface PlaceCard {
+  title: string;
+  lines: string[];
+  link?: { label: string; href: string };
+}
+
+/**
+ * 构建地图点击看板的内容（**唯一一份实现**）。
+ *
+ * 导出 HTML 的运行时与 App 内的 MapView 都消费这个函数的结果：
+ * 前者生成 InfoWindow，后者以纯文本节点摆放，宿主不直接读行程正文字段。
+ *
+ * @param data 行程数据（唯一真源）
+ * @param key 地点 key
+ */
+export function buildPlaceCard(data: TripData, key: string): PlaceCard {
+  const place = data.places.find((item) => item.key === key);
+  if (!place) return { title: '', lines: [] };
+  const info = data.place_infos[key];
+  const rating = data.ratings[key];
+  const lines: string[] = [];
+  const ratingParts: string[] = [];
+  if (rating?.score) ratingParts.push(`口碑 ★${rating.score}`);
+  if (rating?.verdict) ratingParts.push(rating.verdict);
+  if (rating?.duration) ratingParts.push(`建议 ${rating.duration}`);
+  if (ratingParts.length > 0) lines.push(ratingParts.join(' · '));
+  if (info?.desc) lines.push(info.desc);
+  if (info?.food) lines.push(`吃什么：${info.food}`);
+  if (info?.ticket_note) lines.push(`票务：${info.ticket_note}`);
+  return {
+    title: place.name,
+    lines,
+    ...(info?.guide_url ? { link: { label: '详细攻略 ↗', href: info.guide_url } } : {}),
+  };
 }
 
 /**

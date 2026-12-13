@@ -39,10 +39,10 @@ import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
 
 /** 基线快照的固定 sha256（与移动端仓那份一致）。 */
-const BASELINE_SHA256 = 'ecccdd0901f38df2dc3919cac463c69a2bb908f79ddd3cb421b7c3647c7ff4e7';
+const BASELINE_SHA256 = 'ec2bf7aad986267be209486b013b0b0c96b95377e8d9899c964081ee95733ef3';
 
 /** 基线快照的固定字节数。 */
-const BASELINE_BYTES = 200367;
+const BASELINE_BYTES = 213977;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -107,7 +107,7 @@ describe('同源渲染基线快照', () => {
   it('产物中不含任何地图 SDK / 密钥（地图与渲染解耦）', () => {
     expect(rendered).not.toContain('AMap');
     expect(rendered).not.toContain('webapi.amap.com');
-    expect(rendered).not.toContain('key=');
+    expect(rendered).not.toMatch(/[?&]key=/);
   });
 
   it('迁移参数已显式钉死（不随系统时间漂移）', () => {

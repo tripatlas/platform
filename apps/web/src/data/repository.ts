@@ -191,13 +191,28 @@ export async function getPlan(planId: string): Promise<Plan | undefined> {
 /** 创建计划。 */
 export async function createPlan(form: PlanForm, ownerUserId: string): Promise<Plan> {
   const now = new Date().toISOString();
-  const plan: Plan = {
-    ...form,
-    id: newId('plan'),
-    owner_user_id: ownerUserId,
-    created_at: now,
-    updated_at: now,
-  };
+
+  /*
+   * 远程模式必须**等服务端创建成功再落本地**：
+   * 旧实现是 fire-and-forget，服务端 schema 不匹配（title≠name / 元≠分）
+   * 时 400 被吞掉，计划只存在于本机，平台管理当然看不到。
+   */
+  const remote = currentMode === 'remote' ? await planApi.create(form) : null;
+  const plan: Plan = remote
+    ? {
+        ...remote,
+        owner_user_id: ownerUserId,
+        created_at: remote.created_at || now,
+        updated_at: remote.updated_at || now,
+      }
+    : {
+        ...form,
+        id: newId('plan'),
+        owner_user_id: ownerUserId,
+        created_at: now,
+        updated_at: now,
+      };
+
   await db.plans.put(plan);
 
   // 创建者自动成为 owner 成员。
@@ -212,16 +227,6 @@ export async function createPlan(form: PlanForm, ownerUserId: string): Promise<P
     status: 'active',
   };
   await db.members.put(member);
-
-  if (currentMode === 'remote') {
-    void planApi
-      .create(form)
-      .then(async (remote) => {
-        await db.plans.put({ ...plan, id: remote.id });
-        await db.members.update(member.id, { plan_id: remote.id });
-      })
-      .catch(() => undefined);
-  }
   return plan;
 }
 
@@ -229,32 +234,43 @@ export async function createPlan(form: PlanForm, ownerUserId: string): Promise<P
 export async function updatePlan(planId: string, patch: Partial<PlanForm>): Promise<void> {
   const plan = await db.plans.get(planId);
   if (!plan) return;
+  if (currentMode === 'remote') {
+    // 服务端的 preferences 是**整对象替换**：只补其中一项时，另外几项要带上原值，
+    // 否则「改住宿标准」会把偏好标签 / 成员角色清空。
+    const wirePatch: Partial<PlanForm> =
+      patch.preferences !== undefined || patch.accommodation_standard !== undefined
+        ? {
+            ...patch,
+            preferences: patch.preferences ?? plan.preferences,
+            member_roles: patch.member_roles ?? plan.member_roles,
+          }
+        : patch;
+    // 先落服务端再落本地：服务端失败时保留旧值，避免「界面改了、平台没变」。
+    await planApi.update(planId, wirePatch);
+  }
   const next: Plan = { ...plan, ...patch, updated_at: new Date().toISOString() };
   await db.plans.put(next);
-  if (currentMode === 'remote') {
-    void planApi.update(planId, patch).catch(() => undefined);
-  }
 }
 
 /** 软删除计划（10 秒内可撤销）。 */
 export async function deletePlan(planId: string): Promise<void> {
   const plan = await db.plans.get(planId);
   if (!plan) return;
-  await db.plans.put({ ...plan, deleted_at: new Date().toISOString() });
   if (currentMode === 'remote') {
-    void planApi.remove(planId).catch(() => undefined);
+    await planApi.remove(planId);
   }
+  await db.plans.put({ ...plan, deleted_at: new Date().toISOString() });
 }
 
 /** 恢复计划。 */
 export async function restorePlan(planId: string): Promise<void> {
   const plan = await db.plans.get(planId);
   if (!plan) return;
+  if (currentMode === 'remote') {
+    await planApi.restore(planId);
+  }
   const { deleted_at: _removed, ...rest } = plan;
   await db.plans.put({ ...rest, updated_at: new Date().toISOString() });
-  if (currentMode === 'remote') {
-    void planApi.restore(planId).catch(() => undefined);
-  }
 }
 
 /* ── 行程版本 ─────────────────────────────────────────────── */

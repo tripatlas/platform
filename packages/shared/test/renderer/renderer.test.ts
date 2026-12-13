@@ -144,6 +144,13 @@ describe('G · 行程筛选联动（日期 / 方式都作用于日卡片）', ()
     expect(days.length).toBeLessThan(trip.days.length);
   });
 
+  it('看点带地点 key，宿主可以据此联动地图', () => {
+    const html = renderDayCards(ctx, trip);
+    const keys = [...html.matchAll(/class="spot[^"]*" data-key="([^"]+)"/g)].map((match) => match[1]);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.every((key) => trip.places.some((place) => place.key === key))).toBe(true);
+  });
+
   it('日期 + 方式取交集，其他日子不出现', () => {
     const segment = trip.segments.find((item) => item.day_no === 2) ?? trip.segments[0];
     expect(segment).toBeDefined();
@@ -170,7 +177,7 @@ describe('G · 地图解耦（只输出容器 + 序列化数据，不含 SDK）'
     expect(html).not.toContain('AMap');
     expect(html).not.toContain('map.qq.com');
     expect(html).not.toContain('webapi.amap.com');
-    expect(html).not.toContain('key=');
+    expect(html).not.toMatch(/[?&]key=/);
   });
 });
 
@@ -188,5 +195,12 @@ describe('G · 运行时脚本（与渲染函数同源）', () => {
     const script = buildRuntimeScript(buildRenderContext());
     expect(script).not.toContain('eval(');
     expect(script).not.toContain('new Function');
+  });
+
+  it('运行时脚本转发看点聚焦与费用类型筛选', () => {
+    const script = buildRuntimeScript(buildRenderContext());
+    expect(script).toContain("'trip:focus'");
+    expect(script).toContain('place_key');
+    expect(script).toContain('category');
   });
 });

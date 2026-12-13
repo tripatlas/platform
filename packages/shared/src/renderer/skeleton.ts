@@ -156,6 +156,9 @@ ${tabRules}
 .footrow>div{flex:1;min-width:0;color:var(--body-ink)}
 .spots{display:flex;flex-wrap:wrap;gap:6px}
 .spot{font-size:12px;line-height:1.5;border:1px solid var(--soft-line);background:var(--soft);border-radius:8px;padding:2px 8px;color:var(--accent);white-space:nowrap}
+.spot-link{cursor:pointer}
+.spot-link:hover,.spot-link:focus-visible{border-color:var(--accent);outline:none}
+.spot.on{border-color:var(--accent);background:var(--warn);color:var(--warn-ink)}
 .spot .st{font-style:normal;color:var(--city);font-size:11px;margin-left:4px;font-weight:700}
 .spot .vd{font-style:normal;color:var(--sub);font-size:11px;margin-left:4px}
 .spot.skip{color:var(--muted);border-color:var(--line);background:var(--bg)}
@@ -385,7 +388,7 @@ export function renderSkeleton(
         `<div class="scope" id="costscope">${renderCostScope(ctx, data)}</div>` +
         `<div class="frow" id="costdayfrow"><span class="flab">日期</span><div class="chips" id="costdaybar">${costDayChips}</div></div>` +
         `<div class="frow" id="costtypefrow"><span class="flab">类型</span><div class="chips" id="costtypebar">${costTypeChips}</div></div>` +
-        `<p class="tiny">以上筛选只作用于费用页，与顶部行程筛选互不影响。均价 = (节俭 + 舒适) / 2，四舍五入（.5 取偶）。</p>` +
+        `<p class="tiny">以上筛选与顶部行程筛选同时生效（取交集）作用于地图。均价 = (节俭 + 舒适) / 2，四舍五入（.5 取偶）。</p>` +
         `<div class="costsum" id="costsum" data-sk="costsum">${renderCostSummary(ctx, data)}</div>` +
         `<div class="secttl">费用明细</div>` +
         `<div class="tablewrap"><table class="costtable">` +

@@ -36,6 +36,8 @@ const MODE_TEXT: Readonly<Record<SegmentMode, string>> = {
 export interface SketchMapFilter {
   day_no?: number;
   mode?: string;
+  /** 费用类型对应的日期集合。 */
+  days?: number[];
 }
 
 /** 示意图属性。 */
@@ -44,8 +46,14 @@ export interface SketchMapProps {
   payload: MapPayload;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
-  /** 日期 / 方式筛选（只画相关线段与落点）。 */
+  /** 日期 / 方式 / 费用类型筛选（只画相关线段与落点）。 */
   filter?: SketchMapFilter;
+  /** 单点聚焦（点击「看点」时传入地点 key）。 */
+  spotKey?: string;
+  /** 点击当日交通段时的两个端点（示意图也收敛到该段）。 */
+  segmentKeys?: string[];
+  /** 清除单点聚焦。 */
+  onClearSpot?: () => void;
   /** 地点被点击。 */
   onSelectPlace?: (key: string) => void;
 }
@@ -60,14 +68,46 @@ export function filterSketchPayload(
   payload: MapPayload,
   filter: SketchMapFilter | undefined,
   focusKeys: readonly string[],
+  spotKey?: string,
+  segmentKeys: readonly string[] = [],
 ): MapPayload {
+  if (segmentKeys.length === 2) {
+    const wanted = new Set(segmentKeys);
+    return {
+      ...payload,
+      segments: payload.segments.filter(
+        (segment) => wanted.has(segment.from_key) && wanted.has(segment.to_key),
+      ),
+      places: payload.places.filter((place) => wanted.has(place.key)),
+    };
+  }
+  if (spotKey) {
+    const keys = new Set<string>([spotKey]);
+    const segments = payload.segments.filter((segment) => {
+      if (segment.from_key !== spotKey && segment.to_key !== spotKey) return false;
+      keys.add(segment.from_key);
+      keys.add(segment.to_key);
+      return true;
+    });
+    return {
+      ...payload,
+      segments,
+      places: payload.places.filter((place) => keys.has(place.key)),
+    };
+  }
+
   const byDay = typeof filter?.day_no === 'number' && filter.day_no > 0;
   const byMode = typeof filter?.mode === 'string' && filter.mode !== '';
-  if (!byDay && !byMode) return payload;
+  // `days` 字段存在即表示费用筛选在生效：空数组 = 类型与日期交集为空，一条段都不留。
+  const hasDays = Array.isArray(filter?.days);
+  const daySet = new Set(hasDays ? filter.days : []);
+  if (!byDay && !byMode && !hasDays) return payload;
 
   const segments = payload.segments.filter(
     (segment) =>
-      (!byDay || segment.day_no === filter.day_no) && (!byMode || segment.mode === filter.mode),
+      (!byDay || segment.day_no === filter.day_no) &&
+      (!byMode || segment.mode === filter.mode) &&
+      (!hasDays || daySet.has(segment.day_no)),
   );
   if (focusKeys.length === 0) return { ...payload, segments };
   const wanted = new Set(focusKeys);
@@ -83,14 +123,20 @@ export function SketchMap({
   payload,
   focusKeys = [],
   filter,
+  spotKey = '',
+  segmentKeys = [],
+  onClearSpot,
   onSelectPlace,
 }: SketchMapProps): JSX.Element {
   const [hover, setHover] = useState<string | null>(null);
-  const focus = new Set(focusKeys);
+  const focus = new Set(spotKey ? [spotKey, ...focusKeys] : [...focusKeys, ...segmentKeys]);
   const visible = useMemo(
-    () => filterSketchPayload(payload, filter, focusKeys),
-    [payload, filter, focusKeys],
+    () => filterSketchPayload(payload, filter, focusKeys, spotKey, segmentKeys),
+    [payload, filter, focusKeys, spotKey, segmentKeys],
   );
+  const focusedPlace = spotKey
+    ? payload.places.find((place) => place.key === spotKey && place.lat !== undefined)
+    : undefined;
 
   const model = useMemo(() => {
     const located = visible.places.filter(
@@ -199,7 +245,13 @@ export function SketchMap({
       <div className="ta-sketch__head">
         <span>
           行程示意图 · {model.points.length} 个地点 · GCJ-02（高德公开瓦片，不需要 key）
+          {focusedPlace ? ` · 聚焦：${focusedPlace.name}` : ''}
         </span>
+        {spotKey && onClearSpot ? (
+          <button type="button" className="ta-sketch__clear" onClick={onClearSpot}>
+            查看全程
+          </button>
+        ) : null}
         <span className="ta-sketch__legend">
           {(Object.keys(MODE_TEXT) as SegmentMode[]).map((mode) => (
             <span key={mode} className="ta-sketch__legenditem">

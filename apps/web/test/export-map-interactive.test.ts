@@ -5,6 +5,8 @@
  * 点击「＋」必须真的换到更高 zoom 的瓦片，而不是只放大位图。
  */
 import { describe, expect, it } from 'vitest';
+import { fireEvent } from '@testing-library/react';
+import { JSDOM } from 'jsdom';
 import { renderTripHtml } from '@tripatlas/shared/renderer';
 
 import { buildReferenceTrip } from '../src/data/referenceTrip';
@@ -47,6 +49,29 @@ describe('导出 HTML 交互地图', () => {
     expect(lineCount()).toBe(before);
   });
 
+  it('点击落点弹出地图看板，点击路段高亮', () => {
+    mountExportedHtml();
+
+    const dot = document.querySelector<SVGCircleElement>('.mpsvg__overlay circle[data-key]');
+    expect(dot).not.toBeNull();
+    fireEvent.click(dot!);
+    const popup = document.querySelector<HTMLElement>('.mpsvg__popup');
+    expect(popup).not.toBeNull();
+    expect(popup!.hidden).toBe(false);
+    expect(popup!.textContent!.length).toBeGreaterThan(2);
+    fireEvent.click(popup!.querySelector<HTMLButtonElement>('[data-close-info]')!);
+    expect(popup!.hidden).toBe(true);
+
+    const hit = document.querySelector<SVGLineElement>('line[data-segment-id]');
+    expect(hit).not.toBeNull();
+    fireEvent.click(hit!);
+    expect(
+      [...document.querySelectorAll('.mpsvg__overlay line')].some(
+        (line) => line.getAttribute('stroke') === '#dc2626',
+      ),
+    ).toBe(true);
+  });
+
   it('点击放大后加载更高 zoom 的瓦片', () => {
     mountExportedHtml();
 
@@ -64,5 +89,64 @@ describe('导出 HTML 交互地图', () => {
 
     buttons[1]!.click();
     expect(zoomOf()).toBe(before);
+  });
+});
+
+/**
+ * 真实浏览器时序：JSDOM 直接解析整份导出 HTML 并执行其中的 <script>，
+ * 不再「先塞 DOM、再单独 new Function 跑脚本」。这条用例拦的是上一轮
+ * d2c6cee 的假绿：脚本依赖的 DOM 必须已经在同一次解析里就位。
+ */
+describe('导出 HTML 的真实加载顺序', () => {
+  it('费用日期/类型、看点、交通段在单次解析后就能联动地图', () => {
+    const dom = new JSDOM(renderTripHtml(buildReferenceTrip()), {
+      runScripts: 'dangerously',
+      pretendToBeVisual: true,
+    });
+    const doc = dom.window.document;
+    try {
+      // 脚本在 body 末尾、数据区之后；解析完成时地图控件已经升级完成。
+      expect(doc.querySelector('.mpsvg__view')).not.toBeNull();
+      const lineCount = (): number =>
+        doc.querySelectorAll('.mpsvg__overlay line[data-segment-id]').length;
+      const before = lineCount();
+      expect(before).toBeGreaterThan(1);
+
+      // 费用类型：导出地图必须自己把 category 映射到相关日期（没有宿主可用）。
+      const chip = doc.querySelector<HTMLButtonElement>(
+        '#costtypebar button[data-ctype]:not([data-ctype=""])',
+      );
+      expect(chip).not.toBeNull();
+      chip!.click();
+      expect(lineCount()).toBeLessThan(before);
+      expect(doc.querySelector('#costdetail')?.textContent).toContain(
+        chip!.getAttribute('data-ctype'),
+      );
+
+      // 费用日期同样直接收敛线段。
+      const dayChip = doc.querySelector<HTMLButtonElement>(
+        '#costdaybar button[data-cday]:not([data-cday="0"])',
+      );
+      expect(dayChip).not.toBeNull();
+      dayChip!.click();
+      expect(lineCount()).toBeLessThanOrEqual(before);
+
+      // 看点 → 看板与聚焦；当日交通 → 路段高亮。
+      const spot = doc.querySelector<HTMLElement>('.spot[data-key]');
+      expect(spot).not.toBeNull();
+      spot!.click();
+      expect(doc.querySelector<HTMLElement>('.mpsvg__popup')?.hidden).toBe(false);
+
+      const mini = doc.querySelector<HTMLElement>('.mini[data-segment-id]');
+      expect(mini).not.toBeNull();
+      mini!.click();
+      expect(
+        [...doc.querySelectorAll('.mpsvg__overlay line')].some(
+          (line) => line.getAttribute('stroke') === '#dc2626',
+        ),
+      ).toBe(true);
+    } finally {
+      dom.window.close();
+    }
   });
 });

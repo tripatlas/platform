@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { MapPayload, RenderLayout } from '@tripatlas/shared/renderer';
+import { buildPlaceCard, type MapPayload, type RenderLayout } from '@tripatlas/shared/renderer';
 import type { StyleTokenMap } from '@tripatlas/shared/styles';
 import type { TripData } from '@tripatlas/shared/types';
 import { activateTripRuntime, buildTripArtifacts, mirrorBodyClass } from '../lib/tripRender';
@@ -63,17 +63,28 @@ export function parseMapPayload(text: string | null | undefined): MapPayload | n
   }
 }
 
-/** 渲染器 `trip:filter` 事件的 detail（day_no / mode 都可能缺省）。 */
+/** 渲染器 `trip:filter` 事件的 detail（day_no / mode / category 都可能缺省）。 */
 export interface TripFilterDetail {
   day_no?: number;
   mode?: string;
+  /** 费用页的「类型」筛选。 */
+  category?: string;
+  /** 费用页的「日期」筛选（与类型取交集）。 */
+  cost_day_no?: number;
+  /**
+   * 费用筛选允许的日期集合（宿主算出，供降级示意图收敛线段）。
+   * 字段**存在**即表示费用筛选在生效：空数组 = 类型与日期交集为空（不放松约束）。
+   */
+  days?: number[];
 }
 
-/** 是否带有效筛选条件：day_no 为正数，或 mode 非空。 */
+/** 是否带有效筛选条件：day_no 为正数，或 mode / category / cost_day_no 非空。 */
 export function hasTripFilter(filter: TripFilterDetail | undefined | null): boolean {
   return (
     (typeof filter?.day_no === 'number' && filter.day_no > 0) ||
-    (typeof filter?.mode === 'string' && filter.mode !== '')
+    (typeof filter?.mode === 'string' && filter.mode !== '') ||
+    (typeof filter?.category === 'string' && filter.category !== '') ||
+    (typeof filter?.cost_day_no === 'number' && filter.cost_day_no > 0)
   );
 }
 
@@ -90,10 +101,15 @@ export function segmentsForFilter(
 ): MapPayload['segments'] {
   const byDay = typeof filter?.day_no === 'number' && filter.day_no > 0;
   const byMode = typeof filter?.mode === 'string' && filter.mode !== '';
-  if (!byDay && !byMode) return payload.segments;
+  // `days` 字段存在即表示费用筛选在生效：空数组 = 类型与日期交集为空，一条段都不留。
+  const hasDays = Array.isArray(filter?.days);
+  const daySet = new Set(hasDays ? filter.days : []);
+  if (!byDay && !byMode && !hasDays) return payload.segments;
   return payload.segments.filter(
     (segment) =>
-      (!byDay || segment.day_no === filter.day_no) && (!byMode || segment.mode === filter.mode),
+      (!byDay || segment.day_no === filter.day_no) &&
+      (!byMode || segment.mode === filter.mode) &&
+      (!hasDays || daySet.has(segment.day_no)),
   );
 }
 
@@ -120,8 +136,12 @@ export function TripSurface({
    * 不能让渲染器知道地图，也不能让地图自己再存一份筛选状态。
    */
   const [filterKeys, setFilterKeys] = useState<string[]>([]);
-  /** 当前筛选条件（日期 / 方式），降级示意图用它只画相关线段与落点。 */
+  /** 当前筛选条件（日期 / 方式 / 费用类型），降级示意图用它只画相关线段与落点。 */
   const [filterDetail, setFilterDetail] = useState<TripFilterDetail>({});
+  /** 点「看点」聚焦的单个地点；空串 = 不聚焦。 */
+  const [spotKey, setSpotKey] = useState('');
+  /** 点当日交通段时聚焦的两个端点。 */
+  const [segmentKeys, setSegmentKeys] = useState<string[]>([]);
 
   // 渲染产物：fragment 是**共享包产出的原始 HTML**，一字不改。
   const artifacts = buildTripArtifacts(data, {
@@ -165,14 +185,40 @@ export function TripSurface({
     if (!payload) return undefined;
     const onFilter = (event: Event): void => {
       const detail = (event as CustomEvent<TripFilterDetail>).detail ?? {};
-      // 日期与方式可各自单独选中（另一种为空），两者都为空才清空聚焦。
+      // 筛选变化时先退出单点看点与路段聚焦，否则旧焦点会盖住新筛选的视野。
+      setSpotKey('');
+      setSegmentKeys([]);
+      // 日期、方式、费用类型可以各自单独选中；全为空才清空聚焦。
       if (!hasTripFilter(detail)) {
         setFilterDetail({});
         setFilterKeys([]);
         return;
       }
+      // 费用筛选（类型 ∩ 日期）没有坐标，能落到地图的是「交集涉及的日期」。
+      // days 字段存在即表示费用筛选生效；空数组 = 类型与日期交集为空。
+      const byCategory = typeof detail.category === 'string' && detail.category !== '';
+      const costDay = typeof detail.cost_day_no === 'number' && detail.cost_day_no > 0 ? detail.cost_day_no : 0;
+      let categoryDays: number[] | undefined;
+      if (byCategory || costDay > 0) {
+        const days = byCategory
+          ? new Set(
+              data.budget_items
+                .filter((item) => item.category === detail.category)
+                .map((item) => item.day_no),
+            )
+          : null;
+        if (costDay > 0) {
+          // 费用日期与费用类型取交集：类型里没有这一天 → 交集为空（空数组）。
+          categoryDays = days && !days.has(costDay) ? [] : [costDay];
+        } else {
+          categoryDays = [...days!];
+        }
+      }
+      const scopedDetail: TripFilterDetail =
+        categoryDays !== undefined ? { ...detail, days: categoryDays } : detail;
+
       const keys = new Set<string>();
-      for (const segment of segmentsForFilter(payload, detail)) {
+      for (const segment of segmentsForFilter(payload, scopedDetail)) {
         keys.add(segment.from_key);
         keys.add(segment.to_key);
       }
@@ -181,11 +227,38 @@ export function TripSurface({
         const day = data.days.find((item) => item.day_no === detail.day_no);
         for (const key of day?.place_keys ?? []) keys.add(key);
       }
-      setFilterDetail(detail);
+      if (categoryDays !== undefined && categoryDays.length > 0) {
+        const days = new Set(categoryDays);
+        for (const day of data.days) {
+          if (!days.has(day.day_no)) continue;
+          for (const key of day.place_keys) keys.add(key);
+        }
+      }
+      setFilterDetail(scopedDetail);
       setFilterKeys([...keys]);
     };
+    const onFocus = (event: Event): void => {
+      const detail = (event as CustomEvent<{ place_key?: string }>).detail;
+      setSpotKey(typeof detail?.place_key === 'string' ? detail.place_key : '');
+      setSegmentKeys([]);
+    };
+    /** 当日交通段卡点击：只挪地图到这一段两端，不弹地点看板。 */
+    const onSegmentFocus = (event: Event): void => {
+      const detail = (event as CustomEvent<{ from_key?: string; to_key?: string }>).detail;
+      const keys = [detail?.from_key, detail?.to_key].filter(
+        (key): key is string => typeof key === 'string' && key !== '',
+      );
+      setSpotKey('');
+      setSegmentKeys(keys);
+    };
     document.addEventListener('trip:filter', onFilter);
-    return () => document.removeEventListener('trip:filter', onFilter);
+    document.addEventListener('trip:focus', onFocus);
+    document.addEventListener('trip:focus-segment', onSegmentFocus);
+    return () => {
+      document.removeEventListener('trip:filter', onFilter);
+      document.removeEventListener('trip:focus', onFocus);
+      document.removeEventListener('trip:focus-segment', onSegmentFocus);
+    };
   }, [payload, data]);
 
   return (
@@ -207,6 +280,11 @@ export function TripSurface({
               payload={payload}
               focusKeys={filterKeys.length > 0 ? filterKeys : focusKeys}
               filter={filterDetail}
+              spotKey={spotKey}
+              segmentKeys={segmentKeys}
+              placeCard={spotKey ? buildPlaceCard(data, spotKey) : undefined}
+              onClearSpot={() => setSpotKey('')}
+              onSelectPlace={setSpotKey}
               enableMap={enableMap}
             />,
             mapElement,
