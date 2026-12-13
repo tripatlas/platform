@@ -281,6 +281,18 @@ docker run -d --name tripatlas \
 发布由 `.github/workflows/publish-image.yml` 完成（`ci.yml` 只构建、不推送）。
 示例里用 `latest` 是为了「复制就能跑」；**生产请钉 `X.Y.Z` 或摘要** —— `latest` 会随 main 漂移。
 
+**tag 命名空间（三类发布互不串台）**：
+
+| tag 形如 | 仓库 | 触发 | 产物 |
+|---|---|---|---|
+| `vX.Y.Z` | 本仓 | `publish-image.yml` | `ghcr.io/tripatlas/platform:X.Y.Z`（镜像） |
+| `shared-vX.Y.Z` | 本仓 | `publish-shared.yml` | `@tripatlas/shared@X.Y.Z`（npm 包） |
+| `vX.Y.Z` | `tripatlas/client` | `publish-release.yml` | 客户端 Release + APK |
+
+三者前缀互斥或分仓；每条发布链都会先校验 **tag 版本 == 对应 package.json 版本**，
+不一致直接失败，避免「打错 tag 发出错版本」。共享包发布用仓库 secret
+`NPM_PUBLISH_TOKEN`（需 `write:packages`）—— 本组织的 Actions `GITHUB_TOKEN` 写包会被拒。
+
 > **包是私有的**：直接 `docker pull` 会 `denied`。先登录一次：
 > `docker login ghcr.io -u <你的 GitHub 用户名>`，密码填带 `read:packages` 的 PAT。
 > 不想登录也行 —— 用上面的 `docker compose up -d`，它在本地构建镜像，不依赖 registry。

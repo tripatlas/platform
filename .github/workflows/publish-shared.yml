@@ -2,15 +2,21 @@ name: publish-shared
 
 # 把共享包 @tripatlas/shared 发布到 GitHub Packages。
 # ---------------------------------------------------------------
-# 触发方式：
-#   ① 手动触发（workflow_dispatch）—— 首次发布用这个；
-#   ② 打标签 `shared-v*` —— 版本发布用这个。
+# 【tag 命名空间（本仓只有一个 repo，两类 tag 必须彻底分开）】
+#   · `vX.Y.Z`        → 平台镜像（publish-image.yml）；
+#   · `shared-vX.Y.Z` → 本工作流，共享包。
+#   两者前缀互斥（`shared-v*` 不以 `v` 开头），互不触发。
+#   客户端仓的 `vX.Y.Z` 属于另一个 repo，触发它自己的 publish-release.yml。
 #
-# 客户端仓通过 `@tripatlas/shared@^0.1.0` 从本 registry 安装，
-# 因此每次发布后，客户端执行一次 `npm install` 即可拿到新版本。
+# 【鉴权：不要用 GITHUB_TOKEN】
+#   本组织禁止 Actions 令牌写包：`PUT /@tripatlas%2fshared` 实测 403
+#   `permission_denied: write_package`，所以旧的「GITHUB_TOKEN 自带 packages: write」
+#   注释是错的，CI 上每次打 shared tag 都会红。
+#   现在用仓库 secret `NPM_PUBLISH_TOKEN`（有 write:packages 的 PAT / OAuth token），
+#   在发布前用 `npm whoami` 验证；没配就直接失败并给出明确提示，不再隐性 403。
 #
-# 鉴权使用仓库自带的 GITHUB_TOKEN（自带 packages: write 权限），
-# 不需要任何个人访问令牌入库。
+# 【幂等】版本已存在就跳过发布（重打 tag / 补发不会红），
+#   但前面的类型检查 / 测试 / 构建 / pack 仍每次都跑。
 
 on:
   push:
@@ -31,8 +37,12 @@ jobs:
   publish:
     name: 构建并发布 @tripatlas/shared
     runs-on: ubuntu-latest
+    # push 事件只放行 shared-v 前缀；手动触发（补发）放行。
+    if: ${{ github.event_name != 'push' || startsWith(github.ref, 'refs/tags/shared-v') }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -42,6 +52,18 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - run: npm ci
+
+      - name: 校验 tag 与包版本一致（防止打错 tag 发出错版本）
+        if: ${{ startsWith(github.ref, 'refs/tags/shared-v') }}
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME#shared-v}"
+          pkg="$(node -p "require('./packages/shared/package.json').version")"
+          echo "tag 版本: $tag / package.json: $pkg"
+          [ "$tag" = "$pkg" ] || {
+            echo "::error::tag shared-v$tag 与 packages/shared/package.json 的 $pkg 不一致";
+            exit 1;
+          }
 
       - name: 类型检查
         run: npm run typecheck --workspace=@tripatlas/shared
@@ -59,17 +81,37 @@ jobs:
           test -f dist/index.js || { echo "::error::dist/index.js 缺失，构建未产出"; exit 1; }
           test -f dist/index.d.ts || { echo "::error::dist/index.d.ts 缺失，类型声明未产出"; exit 1; }
 
-      # 【为什么需要 PAT】`GITHUB_TOKEN` 对 npm.pkg.github.com **推不上去**：
-      #   实测 `PUT /@tripatlas%2fshared` 返回 403 `permission_denied: write_package`
-      #   （组织级禁止 Actions 令牌写包），而同一个账号的 PAT 可以。
-      #   因此优先用 `NPM_PUBLISH_TOKEN`（细粒度 PAT，仅 packages:write），
-      #   没有配置时才回退 GITHUB_TOKEN（在允许的组织里仍可用）。
-      - name: 发布
+      - name: 校验 registry 凭证（失败要说得清，不要再隐性 403）
         if: ${{ !inputs.dry-run }}
         working-directory: packages/shared
-        run: npm publish --access restricted
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::缺少仓库 secret NPM_PUBLISH_TOKEN（需 write:packages 的 PAT/OAuth token）"
+            exit 1
+          fi
+          who="$(npm whoami)" || {
+            echo "::error::NPM_PUBLISH_TOKEN 无法登录 npm.pkg.github.com"
+            exit 1
+          }
+          echo "registry 身份: $who"
+
+      - name: 发布（版本已存在则跳过，保证重打 tag 也是绿的）
+        if: ${{ !inputs.dry-run }}
+        working-directory: packages/shared
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
+        run: |
+          set -eu
+          version="$(node -p "require('./package.json').version")"
+          if npm view "@tripatlas/shared@${version}" version >/dev/null 2>&1; then
+            echo "版本 $version 已在 registry，跳过发布（幂等）"
+          else
+            npm publish --access restricted
+            echo "已发布 @tripatlas/shared@$version"
+          fi
 
       - name: 仅打包不发布
         if: ${{ inputs.dry-run }}
