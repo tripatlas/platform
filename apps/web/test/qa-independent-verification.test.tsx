@@ -276,7 +276,9 @@ describe('QA-E · Web 在路上整天展开', () => {
 });
 
 describe('QA-F · 基线锚点独立重算', () => {
-  it('快照文件 sha256 与三处常量一致，两仓快照逐字节相同', () => {
+  it('快照文件 sha256 与本仓声明的常量一致', () => {
+    // 只锚定本仓：跨仓逐字节对拍是 client 仓 verify-cross-repo.mjs 的职责，
+    // 这里不再伸到仓外读 client 仓文件（CI 只 checkout 本仓，路径必然不存在）。
     const platformBaseline = readFileSync(
       path.join(ROOT, 'src', 'test', '__snapshots__', 'trip-render-reference.html'),
     );
@@ -285,10 +287,5 @@ describe('QA-F · 基线锚点独立重算', () => {
       readFileSync(path.join(HERE, 'render-baseline.test.ts'), 'utf8'),
     )?.[1];
     expect(declared).toBe(digest);
-
-    const clientBaseline = readFileSync(
-      path.join(ROOT, '..', '..', '..', 'tripatlas-client', 'src', 'test', '__snapshots__', 'trip-render-reference.html'),
-    );
-    expect(clientBaseline.equals(platformBaseline)).toBe(true);
   });
 });
