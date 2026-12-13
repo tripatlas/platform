@@ -1,28 +1,27 @@
 /**
- * 自带示意图（**不依赖任何地图 Key / 网络**）。
+ * 自带示意图（**不依赖任何地图 Key**）。
  * ---------------------------------------------------------------
- * 【为什么需要它】真实地图（高德 JS API）要 `VITE_AMAP_KEY`。没配 Key、
- * 离线、或被墙掉时，页面原本直接退化成「地点列表」——用户看到的不是地图，
- * 而是一串坐标，观感上像是「地图坏了」。
+ * 【为什么需要它】真实地图（高德 JS API）要 `VITE_AMAP_KEY`。没配 key、离线、
+ * 或被墙掉时，页面不能只剩一串「地点 · 坐标」——那看着就像地图坏了。
  *
- * 这里用渲染器给出的 `MapPayload`（GCJ-02 坐标 + 交通段 + 方式配色）
- * 画一张**示意图**：落点、连线、配色全部来自同源数据，零外部请求，
- * 断网也能看见「从哪到哪、怎么串起来」。它不是导航地图（没有底图、不能缩放
- * 到街道级），但足以回答「这趟行程的空间形状」。
+ * 【做法：与导出文件同一套瓦片】
+ * 用**高德公开栅格瓦片**（`webrd0x.is.autonavi.com/appmaptile`，无 key、GCJ-02）
+ * 拼出真实底图，再在同一个 `<svg>` 里画落点与连线（`<image>` + `<circle>/<line>`），
+ * 天然对齐、随容器缩放，不引入任何第三方地图库。
+ * 投影与瓦片选级来自共享包 `@tripatlas/shared/renderer` 的 `planTiles/worldXY` ——
+ * **与导出 HTML 同一份实现**，不会出现「导出算一套、App 算另一套」。
  *
- * 【红线】不引入任何第三方地图 SDK，也不硬编码配色 ——
- * 线段颜色取 `payload.mode_colors`（受保护令牌表），与行程正文的图例一致。
+ * 【降级链】真实地图 → 瓦片示意图 → 纯 SVG 点线 → 地点列表。
+ * 瓦片加载失败（离线 / 被拦）时 `<image>` 空白，浅色底 + 点线仍在，不报错、不白屏。
  */
 
 import { useMemo, useState } from 'react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
+import { amapTileUrl, planTiles, worldXY } from '@tripatlas/shared/renderer';
 import type { SegmentMode } from '@tripatlas/shared/types';
 
-/** 画布逻辑尺寸（用 viewBox 自适应容器）。 */
-const VIEW_W = 1000;
-const VIEW_H = 620;
-/** 内边距（留给标签）。 */
-const PAD = 48;
+/** 瓦片边长（高德公开瓦片固定 256）。 */
+const TILE = 256;
 
 /** 交通方式中文（图例）。 */
 const MODE_TEXT: Readonly<Record<SegmentMode, string>> = {
@@ -43,101 +42,94 @@ export interface SketchMapProps {
   onSelectPlace?: (key: string) => void;
 }
 
-/**
- * 经纬度 → 画布坐标。
- *
- * 【为什么按 cos(纬度) 压经度】不压的话高纬度行程会被横向拉长，
- * 看起来像「地图变形」；压一下至少比例是地理正确的（仍是等距圆柱近似，
- * 城市级行程足够用）。
- */
-function project(payload: MapPayload): {
-  points: Array<{ key: string; name: string; type: string; x: number; y: number }>;
-  lines: Array<{ id: string; mode: SegmentMode; x1: number; y1: number; x2: number; y2: number }>;
-} {
-  const located = payload.places.filter(
-    (place) => place.lat !== undefined && place.lng !== undefined,
-  );
-  if (located.length === 0) return { points: [], lines: [] };
-
-  const lats = located.map((place) => place.lat as number);
-  const lngs = located.map((place) => place.lng as number);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-  const midLat = (minLat + maxLat) / 2;
-  const kx = Math.cos((midLat * Math.PI) / 180) || 1;
-
-  const spanX = Math.max((maxLng - minLng) * kx, 1e-6);
-  const spanY = Math.max(maxLat - minLat, 1e-6);
-  const scale = Math.min((VIEW_W - PAD * 2) / spanX, (VIEW_H - PAD * 2) / spanY);
-
-  const cx = (minLng + maxLng) / 2;
-  const cy = (minLat + maxLat) / 2;
-  const toXY = (lng: number, lat: number): { x: number; y: number } => ({
-    x: VIEW_W / 2 + (lng - cx) * kx * scale,
-    y: VIEW_H / 2 - (lat - cy) * scale,
-  });
-
-  const byKey = new Map(located.map((place) => [place.key, place]));
-  const points = located.map((place) => ({
-    key: place.key,
-    name: place.name,
-    type: place.type,
-    ...toXY(place.lng as number, place.lat as number),
-  }));
-
-  const lines: Array<{
-    id: string;
-    mode: SegmentMode;
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-  }> = [];
-  for (const segment of payload.segments) {
-    const from = byKey.get(segment.from_key);
-    const to = byKey.get(segment.to_key);
-    if (!from || !to) continue;
-    if (from.lat === undefined || from.lng === undefined) continue;
-    if (to.lat === undefined || to.lng === undefined) continue;
-    const a = toXY(from.lng, from.lat);
-    const b = toXY(to.lng, to.lat);
-    lines.push({ id: segment.id, mode: segment.mode, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
-  }
-
-  return { points, lines };
-}
-
 /** 自带示意图。 */
 export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapProps): JSX.Element {
-  const { points, lines } = useMemo(() => project(payload), [payload]);
   const [hover, setHover] = useState<string | null>(null);
   const focus = new Set(focusKeys);
 
-  /**
-   * 标签避让。
-   *
-   * 【为什么必须做】一趟行程里 30+ 个地点，绝大多数挤在同一座城市，
-   * 全画标签就是一团黑。这里按「重要度」（城市/机场 > 住宿 > 景点）
-   * 逐个尝试放置，和已放下的标签框相交就放弃 —— 放弃的地点仍然可以悬停看名字。
-   */
+  const model = useMemo(() => {
+    const located = payload.places.filter(
+      (place) => place.lat !== undefined && place.lng !== undefined,
+    );
+    if (located.length === 0) {
+      return { located, box: null, points: [], lines: [], tiles: [] };
+    }
+    const box = planTiles(
+      located.map((place) => place.lng as number),
+      located.map((place) => place.lat as number),
+    );
+    const toXY = (lng: number, lat: number): { x: number; y: number } => {
+      const p = worldXY(lng, lat, box.z);
+      return { x: p.x - box.ox, y: p.y - box.oy };
+    };
+
+    const points = located.map((place) => ({
+      key: place.key,
+      name: place.name,
+      type: place.type,
+      ...toXY(place.lng as number, place.lat as number),
+    }));
+
+    const byKey = new Map(located.map((place) => [place.key, place]));
+    const lines: Array<{
+      id: string;
+      mode: SegmentMode;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+    }> = [];
+    for (const segment of payload.segments) {
+      const from = byKey.get(segment.from_key);
+      const to = byKey.get(segment.to_key);
+      if (!from || !to) continue;
+      if (from.lat === undefined || from.lng === undefined) continue;
+      if (to.lat === undefined || to.lng === undefined) continue;
+      const a = toXY(from.lng, from.lat);
+      const b = toXY(to.lng, to.lat);
+      lines.push({ id: segment.id, mode: segment.mode, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    }
+
+    const tiles: Array<{ key: string; x: number; y: number; href: string }> = [];
+    for (let row = 0; row < box.rows; row += 1) {
+      for (let col = 0; col < box.cols; col += 1) {
+        tiles.push({
+          key: `${row}-${col}`,
+          x: col * TILE,
+          y: row * TILE,
+          href: amapTileUrl(box.ox / TILE + col, box.oy / TILE + row, box.z),
+        });
+      }
+    }
+
+    return { located, box, points, lines, tiles };
+  }, [payload]);
+
+  /** 标签避让：按类型重要度贪心放置，相交就跳过（仍可悬停看名字）。 */
   const labels = useMemo(() => {
-    const priority: Record<string, number> = { 城市: 0, 机场: 1, 车站: 2, 码头: 3, 住宿: 4, 景点: 5 };
+    const priority: Record<string, number> = {
+      city: 0,
+      airport: 1,
+      station: 2,
+      port: 3,
+      hotel: 4,
+      spot: 5,
+    };
     const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
     const out = new Map<string, { x: number; y: number; anchor: 'start' | 'end' }>();
-    const ordered = [...points].sort(
+    const width = model.box?.w ?? 0;
+    const ordered = [...model.points].sort(
       (a, b) => (priority[a.type] ?? 9) - (priority[b.type] ?? 9) || a.y - b.y,
     );
     for (const point of ordered) {
-      const width = Math.min(190, point.name.length * 11 + 10);
-      const flip = point.x > VIEW_W - width - 24;
+      const w = Math.min(180, point.name.length * 11 + 8);
+      const flip = point.x > width - w - 20;
       const x = flip ? point.x - 8 : point.x + 8;
       const box = {
-        x1: flip ? x - width : x,
-        y1: point.y - 12,
-        x2: flip ? x : x + width,
-        y2: point.y + 6,
+        x1: flip ? x - w : x,
+        y1: point.y - 11,
+        x2: flip ? x : x + w,
+        y2: point.y + 5,
       };
       const clash = placed.some(
         (item) => !(box.x2 < item.x1 || box.x1 > item.x2 || box.y2 < item.y1 || box.y1 > item.y2),
@@ -147,9 +139,9 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
       out.set(point.key, { x, y: point.y + 4, anchor: flip ? 'end' : 'start' });
     }
     return out;
-  }, [points]);
+  }, [model]);
 
-  if (points.length === 0) {
+  if (model.points.length === 0 || !model.box) {
     return (
       <div className="ta-map-fallback" data-testid="map-fallback">
         <div className="ta-map-fallback__head">这些地点没有坐标，画不出示意图。</div>
@@ -160,7 +152,9 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
   return (
     <div className="ta-sketch" data-testid="map-sketch">
       <div className="ta-sketch__head">
-        <span>行程示意图 · {points.length} 个地点 · GCJ-02（不连外网，离线可用）</span>
+        <span>
+          行程示意图 · {model.points.length} 个地点 · GCJ-02（高德公开瓦片，不需要 key）
+        </span>
         <span className="ta-sketch__legend">
           {(Object.keys(MODE_TEXT) as SegmentMode[]).map((mode) => (
             <span key={mode} className="ta-sketch__legenditem">
@@ -172,12 +166,27 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
       </div>
       <svg
         className="ta-sketch__canvas"
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+        viewBox={`0 0 ${model.box.w} ${model.box.h}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label="行程示意图"
       >
-        {lines.map((line) => (
+        {/* 底图瓦片：加载失败就留空（浅色底 + 点线仍在），不报错 */}
+        <rect width={model.box.w} height={model.box.h} fill="var(--surface-2)" />
+        {model.tiles.map((tile) => (
+          <image
+            key={tile.key}
+            x={tile.x}
+            y={tile.y}
+            width={TILE}
+            height={TILE}
+            href={tile.href}
+            // React 的 SVG 类型里没有 referrerPolicy，用属性透传（浏览器支持）
+            {...({ referrerPolicy: 'no-referrer' } as Record<string, string>)}
+            preserveAspectRatio="none"
+          />
+        ))}
+        {model.lines.map((line) => (
           <line
             key={line.id}
             x1={line.x1}
@@ -185,12 +194,12 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
             x2={line.x2}
             y2={line.y2}
             stroke={payload.mode_colors[line.mode] ?? 'var(--muted)'}
-            strokeWidth={2.5}
+            strokeWidth={3}
             strokeLinecap="round"
-            opacity={0.55}
+            opacity={0.85}
           />
         ))}
-        {points.map((point) => {
+        {model.points.map((point) => {
           const active = focus.has(point.key) || hover === point.key;
           const label = labels.get(point.key);
           return (
@@ -205,17 +214,25 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
               <circle
                 cx={point.x}
                 cy={point.y}
-                r={active ? 7 : 4.5}
+                r={active ? 8 : 5}
                 fill="var(--accent)"
-                stroke="var(--card)"
-                strokeWidth={active ? 2.5 : 1.5}
+                stroke="#fff"
+                strokeWidth={active ? 3 : 2}
               />
               {label || active ? (
                 <text
-                  x={active ? point.x + (point.x > VIEW_W - 160 ? -10 : 10) : (label?.x ?? point.x + 8)}
+                  x={
+                    active
+                      ? point.x + (point.x > model.box.w - 160 ? -10 : 10)
+                      : (label?.x ?? point.x + 8)
+                  }
                   y={label?.y ?? point.y + 4}
                   textAnchor={
-                    active ? (point.x > VIEW_W - 160 ? 'end' : 'start') : (label?.anchor ?? 'start')
+                    active
+                      ? point.x > model.box.w - 160
+                        ? 'end'
+                        : 'start'
+                      : (label?.anchor ?? 'start')
                   }
                   className={active ? 'ta-sketch__label ta-sketch__label--on' : 'ta-sketch__label'}
                 >

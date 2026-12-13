@@ -115,7 +115,7 @@ export function PlanDetailPage(): JSX.Element {
               {version ? ` · ${version.data.meta.days} 天 ${version.data.meta.nights} 晚` : ''}
               {plan.date_from ? ` · ${plan.date_from}—${plan.date_to ?? ''}` : ' · 出发日期待定'}
               {' · 底图：'}
-              {getMapAdapter().displayName}
+              {getMapAdapter().isConfigured() ? getMapAdapter().displayName : '示意图（高德公开瓦片，免 key）'}
             </div>
           </div>
           <div style={{ flex: 1 }} />

@@ -42,6 +42,8 @@ export { renderSkeleton, renderSkeletonCss, renderTokensCss };
 export { buildRuntimeScript };
 export * from './content.js';
 export * from './format.js';
+// 导出地图的几何/瓦片工具：App 端降级图复用同一套投影，避免两份实现漂移
+export { amapTileUrl, planTiles, worldXY, type TileLayout } from './mapSketch.js';
 
 /** 渲染选项。 */
 export interface RenderOptions {

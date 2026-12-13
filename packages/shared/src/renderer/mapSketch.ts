@@ -69,8 +69,16 @@ function esc(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** 经纬度 → Web 墨卡托世界像素（GCJ-02 直接用，高德瓦片就是这套投影）。 */
-function worldXY(lng: number, lat: number, zoom: number): { x: number; y: number } {
+/**
+ * 经纬度 → Web 墨卡托世界像素（GCJ-02 直接用，高德瓦片就是这套投影）。
+ *
+ * 导出给 App 端降级图复用：投影只有一份，避免「导出算一套、App 算另一套」。
+ *
+ * @param lng 经度（GCJ-02）
+ * @param lat 纬度（GCJ-02）
+ * @param zoom 缩放级别
+ */
+export function worldXY(lng: number, lat: number, zoom: number): { x: number; y: number } {
   const size = TILE * 2 ** zoom;
   const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
   const rad = (clamped * Math.PI) / 180;
@@ -80,10 +88,30 @@ function worldXY(lng: number, lat: number, zoom: number): { x: number; y: number
   };
 }
 
-/** 瓦片地址（高德公开栅格瓦片，无 key）。 */
-function tileUrl(x: number, y: number, z: number): string {
+/**
+ * 瓦片地址（高德公开栅格瓦片，**无 key**）。
+ *
+ * @param x 瓦片列号
+ * @param y 瓦片行号
+ * @param z 缩放级别
+ */
+export function amapTileUrl(x: number, y: number, z: number): string {
   const host = `webrd0${((x + y) % 4) + 1}.is.autonavi.com`;
   return `https://${host}/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=${x}&y=${y}&z=${z}`;
+}
+
+export interface TileLayout {
+  /** 缩放级别。 */
+  z: number;
+  /** 瓦片网格原点（世界像素，已对齐到 256 的整数倍）。 */
+  ox: number;
+  oy: number;
+  /** 网格列数 / 行数。 */
+  cols: number;
+  rows: number;
+  /** 画布尺寸（像素，= cols*256 × rows*256）。 */
+  w: number;
+  h: number;
 }
 
 /**
@@ -91,12 +119,8 @@ function tileUrl(x: number, y: number, z: number): string {
  *
  * @param lngs 经度集合
  * @param lats 纬度集合
- * @returns 布局（zoom / 原点 / 行列数 / 画布尺寸）
  */
-function layout(
-  lngs: readonly number[],
-  lats: readonly number[],
-): { z: number; ox: number; oy: number; cols: number; rows: number; w: number; h: number } {
+export function planTiles(lngs: readonly number[], lats: readonly number[]): TileLayout {
   const minLng = Math.min(...lngs);
   const maxLng = Math.max(...lngs);
   const minLat = Math.min(...lats);
@@ -138,7 +162,7 @@ export function renderMapSvg(data: TripData): string {
     return `<div class="maphint">本次行程没有带坐标的地点，画不出地图。</div>`;
   }
 
-  const box = layout(
+  const box = planTiles(
     located.map((place) => place.lng as number),
     located.map((place) => place.lat as number),
   );
@@ -160,7 +184,7 @@ export function renderMapSvg(data: TripData): string {
       const ty = box.oy / TILE + row;
       tiles.push(
         `<image x="${col * TILE}" y="${row * TILE}" width="${TILE}" height="${TILE}" ` +
-          `href="${tileUrl(tx, ty, box.z)}" referrerpolicy="no-referrer" ` +
+          `href="${amapTileUrl(tx, ty, box.z)}" referrerpolicy="no-referrer" ` +
           `preserveAspectRatio="none"/>`,
       );
     }

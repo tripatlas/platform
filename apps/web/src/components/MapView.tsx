@@ -117,7 +117,7 @@ export function MapView({
     }
     if (!adapter.isConfigured()) {
       setDegraded(true);
-      setReason(`当前底图（${adapter.displayName}）未配置凭证，下面是自带示意图`);
+      setReason('未配置在线地图凭证：下面是示意图 + 高德公开瓦片（不需要 key）');
       return undefined;
     }
     let cancelled = false;
@@ -130,7 +130,7 @@ export function MapView({
         }
         if (!instance) {
           setDegraded(true);
-          setReason('在线底图加载失败（离线或网络受限），下面是自带示意图');
+          setReason('在线底图加载失败（离线或网络受限）：下面是示意图 + 公开瓦片');
           return;
         }
         instanceRef.current = instance;
