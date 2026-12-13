@@ -274,15 +274,17 @@ jobs:
             || fail "服务进程未降权到 uid 99"
 
           # ② 密钥真的落在宿主机目录且属主是 99:100，权限仍是 0600
-          [ -f "$host_data/secrets/jwt_secret" ] || fail "密钥未写入 bind mount"
-          [ "$(stat -c %u:%g "$host_data/secrets/jwt_secret")" = "99:100" ] \
+          # 【为什么用 sudo 读】mktemp -d 是 0700，chown 99:100 后 runner 用户自己也进不去；
+          #   不加 sudo 会让「文件在、但检查者没权限看」被误判成「没写入」。
+          sudo test -f "$host_data/secrets/jwt_secret" || fail "密钥未写入 bind mount"
+          [ "$(sudo stat -c %u:%g "$host_data/secrets/jwt_secret")" = "99:100" ] \
             || fail "密钥文件属主不是 99:100"
-          [ "$(stat -c %a "$host_data/secrets/jwt_secret")" = "600" ] \
+          [ "$(sudo stat -c %a "$host_data/secrets/jwt_secret")" = "600" ] \
             || fail "密钥文件权限不是 600"
 
           # ③ 数据库与备份目录同样可写
-          [ -f "$host_data/trip.db" ] || fail "SQLite 数据库未写入 bind mount"
-          [ -d "$host_backups" ] || fail "备份目录不可用"
+          sudo test -f "$host_data/trip.db" || fail "SQLite 数据库未写入 bind mount"
+          sudo test -d "$host_backups" || fail "备份目录不可用"
 
           echo "✓ bind mount + PUID/PGID：chown → 降权 → 密钥/数据库写入均正常"
           docker logs --tail=30 tripatlas-puid
