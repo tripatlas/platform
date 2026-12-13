@@ -19,7 +19,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 import { PLACE_TYPE_LABELS } from '@tripatlas/shared/constants';
 import type { PlaceType } from '@tripatlas/shared/types';
-import { getMapAdapter, type MapInstance } from '../lib/mapAdapter';
+import type { PlaceCard } from '@tripatlas/shared/renderer';
+import { getMapAdapter, type MapFilter, type MapInstance } from '../lib/mapAdapter';
 import { SketchMap } from './SketchMap';
 
 /** 地图视图属性。 */
@@ -28,8 +29,16 @@ export interface MapViewProps {
   payload: MapPayload | null;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
-  /** 渲染器当前的日期 / 方式筛选（降级示意图据此只画相关线段）。 */
-  filter?: { day_no?: number; mode?: string };
+  /** 渲染器当前的日期 / 方式 / 费用类型筛选（降级示意图据此只画相关线段）。 */
+  filter?: MapFilter;
+  /** 单点聚焦（点击「看点」时传入地点 key）。 */
+  spotKey?: string;
+  /** 点击当日交通段时的两个端点（地图聚焦这一段）。 */
+  segmentKeys?: string[];
+  /** 地图点击看板内容（由共享渲染器构建，宿主只摆放纯文本）。 */
+  placeCard?: PlaceCard;
+  /** 清除单点聚焦，回到筛选视野。 */
+  onClearSpot?: () => void;
   /** 是否允许加载真实地图（false 时直接使用公开瓦片示意图）。 */
   enableMap?: boolean;
   /** 地点被点击时的回调。 */
@@ -98,11 +107,35 @@ export function MapView({
   payload,
   focusKeys = [],
   filter,
+  spotKey = '',
+  segmentKeys = [],
+  placeCard,
+  onClearSpot,
   enableMap = true,
   onSelectPlace,
 }: MapViewProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<MapInstance | null>(null);
+  /** 最新聚焦参数：建图完成时 effect 不会重跑，需要从这里取当前值。 */
+  const focusRef = useRef<{
+    focusKeys: string[];
+    spotKey: string;
+    segmentKeys: string[];
+  }>({ focusKeys, spotKey, segmentKeys });
+  const filterRef = useRef<MapFilter | undefined>(filter);
+  filterRef.current = filter;
+
+  /** 点落点 → 单点聚焦 + 看板（点击回调由宿主保存筛选状态）。 */
+  const selectPlace = (key: string): void => {
+    onSelectPlace?.(key);
+  };
+
+  /** 聚焦优先级：单点看点 > 交通段两端 > 日期/方式筛选。 */
+  const focusTarget = (): string[] => {
+    if (spotKey) return [spotKey];
+    if (segmentKeys.length > 0) return segmentKeys;
+    return focusKeys;
+  };
   const [degraded, setDegraded] = useState(false);
   const [reason, setReason] = useState('');
   /** 降级后的第二视图：示意图 or 列表。 */
@@ -125,7 +158,7 @@ export function MapView({
     }
     let cancelled = false;
     void adapter
-      .createMap(container, payload)
+      .createMap(container, payload, selectPlace)
       .then((instance) => {
         if (cancelled) {
           instance?.destroy();
@@ -137,6 +170,16 @@ export function MapView({
           return;
         }
         instanceRef.current = instance;
+        // 首次建图时把当前筛选/看点视野补上：focus effect 不依赖 ref 变化。
+        instance.applyFilter?.(filterRef.current ?? null);
+        const current = focusRef.current;
+        instance.focus(
+          current.spotKey
+            ? [current.spotKey]
+            : current.segmentKeys.length > 0
+              ? current.segmentKeys
+              : current.focusKeys,
+        );
         setDegraded(false);
       })
       .catch(() => {
@@ -153,11 +196,42 @@ export function MapView({
     };
   }, [payload, enableMap]);
 
-  /** 聚焦请求。 */
+  /** 聚焦请求（空数组 = 回到全程视野；单点看点优先于筛选）。 */
   useEffect(() => {
-    if (focusKeys.length === 0) return;
-    instanceRef.current?.focus(focusKeys);
-  }, [focusKeys]);
+    focusRef.current = { focusKeys, spotKey, segmentKeys };
+    instanceRef.current?.focus(focusTarget());
+  }, [focusKeys, spotKey, segmentKeys]);
+
+  /** 筛选变化：真实底图与降级示意图一样，都收敛可见路段。 */
+  useEffect(() => {
+    instanceRef.current?.applyFilter?.(filter ?? null);
+  }, [filter, degraded]);
+
+  /** 地图点击看板：文案由共享渲染器 buildPlaceCard 产出，这里只摆纯文本节点。 */
+  const infoCard = spotKey && placeCard?.title ? (
+    <div className="ta-map-popup" data-testid="map-info-card" role="dialog" aria-label={`${placeCard.title} 看板`}>
+      <div className="ta-map-popup__head">
+        <b>{placeCard.title}</b>
+        {onClearSpot ? (
+          <button type="button" onClick={onClearSpot} aria-label="关闭看板">
+            ✕
+          </button>
+        ) : null}
+      </div>
+      {placeCard.lines.map((line, index) => (
+        <div className="ta-map-popup__row" key={`${spotKey}-line-${index}`}>
+          {line}
+        </div>
+      ))}
+      {placeCard.link ? (
+        <div className="ta-map-popup__row">
+          <a href={placeCard.link.href} target="_blank" rel="noreferrer">
+            {placeCard.link.label}
+          </a>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
 
   if (!payload) {
     return (
@@ -170,6 +244,7 @@ export function MapView({
   if (degraded) {
     return (
       <div className="ta-map-degraded">
+        {infoCard}
         <div className="ta-map-degraded__bar">
           <span className="ta-map-degraded__reason">{reason}</span>
           <button
@@ -184,22 +259,28 @@ export function MapView({
           <SketchMap
             payload={payload}
             focusKeys={focusKeys}
+            segmentKeys={segmentKeys}
             {...(filter ? { filter } : {})}
-            onSelectPlace={onSelectPlace}
+            {...(spotKey ? { spotKey } : {})}
+            {...(onClearSpot ? { onClearSpot } : {})}
+            onSelectPlace={selectPlace}
           />
         ) : (
-          <PlaceListView payload={payload} reason="地点列表" onSelectPlace={onSelectPlace} />
+          <PlaceListView payload={payload} reason="地点列表" onSelectPlace={selectPlace} />
         )}
       </div>
     );
   }
 
   return (
-    <div
-      ref={containerRef}
-      data-testid="map-canvas"
-      style={{ width: '100%', height: '100%', minHeight: 240, background: 'var(--bg)' }}
-    />
+    <>
+      <div
+        ref={containerRef}
+        data-testid="map-canvas"
+        style={{ width: '100%', height: '100%', minHeight: 240, background: 'var(--bg)' }}
+      />
+      {infoCard}
+    </>
   );
 }
 

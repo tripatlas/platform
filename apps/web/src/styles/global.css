@@ -513,6 +513,29 @@ p {
   margin-bottom: 10px;
 }
 
+.ta-board__slots {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.ta-board__nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.ta-board__row--current {
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+}
+
 .ta-board__total {
   flex: none;
   font-size: 12px;
@@ -590,6 +613,13 @@ p {
 .ta-board__leadtext {
   flex: 1;
   min-width: 0;
+}
+
+.ta-board__lead--current {
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+  background: var(--soft);
+  border-radius: 8px;
 }
 
 .ta-board__cat {
@@ -759,7 +789,32 @@ p {
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  position: relative;
 }
+
+/* 地图点击看板（落点 / 看点）：与参考设计 InfoWindow 同口径，内容来自行程数据 */
+.ta-map-popup {
+  position: absolute;
+  left: 12px;
+  bottom: 52px;
+  z-index: 6;
+  max-width: min(300px, calc(100% - 24px));
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--body-ink, var(--ink));
+}
+.ta-map-popup__head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.ta-map-popup__head b { flex: 1; min-width: 0; }
+.ta-map-popup__head button {
+  flex: none; border: 0; background: transparent; color: var(--sub); cursor: pointer; font-size: 13px;
+}
+.ta-map-popup__row { margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
+.ta-map-popup__row a { color: var(--accent); }
 
 .ta-map-degraded__bar {
   display: flex;
@@ -824,6 +879,19 @@ p {
   align-items: center;
   gap: 10px;
   margin-left: auto;
+}
+
+.ta-sketch__clear {
+  flex: none;
+  border: 1px solid var(--accent-line);
+  background: var(--card);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .ta-sketch__legenditem {

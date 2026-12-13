@@ -2,9 +2,8 @@
  * 分享页（匿名只读）。
  * ---------------------------------------------------------------
  * 【红线】
- * - **只读**：没有「记账」Tab、没有分享按钮（禁止二次分享）；
- * - **只行程**：分享内容**只含行程域**，不含账单、结算、票据、成员联系方式
- *   （物理隔离）；
+ * - **只读**：只有浏览，不提供任何写入或二次分发入口；
+ * - **只行程**：内容只含行程域，账务相关实体不进入本页（物理隔离）；
  * - 行程内容**完全由同源渲染器产出**，与 App 内所见一致；
  * - 地图：开启真实在线地图（配置 `VITE_AMAP_KEY` 时）；未配置仍降级为
  *   自带示意图 + 高德公开瓦片，不会白屏。
@@ -13,14 +12,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import Button from '@mui/material/Button';
-import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
-import { summarizeBudget } from '@tripatlas/shared/budget';
 import { ApiError, setSharePassword } from '../api/client';
 import { TripSurface } from '../components/TripSurface';
 import { getPublicPlan } from '../data/repository';
 import { publicDtoToTrip } from '../data/publicDto';
-import { yuan } from '../lib/format';
 import type { PublicPlanDTO } from '../data/types';
 
 /** 分享页。 */
@@ -103,14 +99,20 @@ export function SharePage(): JSX.Element {
   if (!data) return <div style={{ padding: 24 }}>暂无内容</div>;
 
   const trip = publicDtoToTrip(data);
-  const budget = data.public_meta.includes_budget
-    ? summarizeBudget(data.budget_items ?? [], trip.meta.travelers)
-    : null;
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+    /* 顶栏与标题是定高块，行程容器吃掉剩余高度；提示条换行或多一行同行人也不会裁掉地图。 */
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        background: 'var(--bg)',
+      }}
+    >
       <div
         style={{
+          flex: 'none',
           padding: '10px 18px',
           background: 'var(--card)',
           borderBottom: '1px solid var(--line)',
@@ -129,7 +131,7 @@ export function SharePage(): JSX.Element {
         ) : null}
       </div>
 
-      <div style={{ padding: '14px 18px' }}>
+      <div style={{ flex: 'none', padding: '14px 18px' }}>
         <h1 style={{ margin: 0, fontSize: 19 }}>{data.plan_public.title}</h1>
         <div className="ta-muted ta-small" style={{ marginTop: 2 }}>
           {data.plan_public.meta.origin} 出发 · {data.plan_public.meta.days} 天{' '}
@@ -145,23 +147,11 @@ export function SharePage(): JSX.Element {
         ) : null}
       </div>
 
-      <div style={{ height: 'calc(100vh - 190px)', minHeight: 420 }}>
-        {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致；分享页也加载真实在线地图 */}
+      <div style={{ flex: 1, minHeight: 420, display: 'flex', flexDirection: 'column' }}>
+        {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致；分享页也加载真实在线地图。
+            预算估算看板已移除：分享页只展示行程，费用口径由行程 Tab 内的费用面板负责。 */}
         <TripSurface data={trip} enableMap={true} height="100%" />
       </div>
-
-      {budget ? (
-        <div style={{ padding: '0 18px 24px' }}>
-          <Paper variant="outlined" sx={{ p: 2, maxWidth: 720 }}>
-            <b style={{ fontSize: 13 }}>⚠ 以下为行程预算估算（非实际支出）</b>
-            <div className="ta-small" style={{ marginTop: 8, lineHeight: 2 }}>
-              节俭合计 {yuan(budget.low)}　舒适合计 {yuan(budget.high)}　
-              人均 {yuan(Math.round(budget.low / (budget.travelers || 1)))}–
-              {yuan(Math.round(budget.high / (budget.travelers || 1)))}
-            </div>
-          </Paper>
-        </div>
-      ) : null}
     </div>
   );
 }

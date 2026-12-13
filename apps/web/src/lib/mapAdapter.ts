@@ -20,10 +20,24 @@
 
 import type { MapPayload } from '@tripatlas/shared/renderer';
 
+/** 渲染器筛选条件（地图只消费它，不自己存状态）。 */
+export interface MapFilter {
+  day_no?: number;
+  mode?: string;
+  /** 费用类型涉及的日期（费用类型本身没有坐标）。 */
+  days?: number[];
+  category?: string;
+}
+
 /** 地图实例。 */
 export interface MapInstance {
   /** 聚焦若干地点（沿用参考模板的 `fitZoom` 语义：两端必须都在视野内）。 */
   focus: (keys: string[]) => void;
+  /**
+   * 按筛选收敛可见路段（还原参考设计的 `lines.setGeometries(show)`）。
+   * 老适配器没有实现时，MapView 退化为只挪镜头，不会崩。
+   */
+  applyFilter?: (filter: MapFilter | null) => void;
   /** 销毁实例。 */
   destroy: () => void;
 }
@@ -41,9 +55,33 @@ export interface MapAdapter {
    *
    * @param container 容器元素
    * @param payload 渲染器输出的地图序列化数据
+   * @param onSelectPlace 点击落点时回调（宿主据此弹出看板）
    * @returns 地图实例；任何失败都返回 `null`（降级到地点列表）
    */
-  createMap: (container: HTMLElement, payload: MapPayload) => Promise<MapInstance | null>;
+  createMap: (
+    container: HTMLElement,
+    payload: MapPayload,
+    onSelectPlace?: (key: string) => void,
+  ) => Promise<MapInstance | null>;
+}
+
+/** 筛选是否保留某一段（两端适配器共用同一套口径）。 */
+export function segmentMatchesFilter(
+  segment: MapPayload['segments'][number],
+  filter: MapFilter | null,
+): boolean {
+  if (!filter) return true;
+  const byDay = typeof filter.day_no === 'number' && filter.day_no > 0;
+  const byMode = typeof filter.mode === 'string' && filter.mode !== '';
+  // `days` 字段存在即表示费用筛选在生效：空数组 = 类型与日期交集为空，一条段都不留。
+  const hasDays = Array.isArray(filter.days);
+  const days = new Set(hasDays ? filter.days : []);
+  if (!byDay && !byMode && !hasDays) return true;
+  return (
+    (!byDay || segment.day_no === filter.day_no) &&
+    (!byMode || segment.mode === filter.mode) &&
+    (!hasDays || days.has(segment.day_no))
+  );
 }
 
 /** 高德 JS API 2.0 的最小类型声明（只用到本项目需要的部分）。 */
@@ -59,6 +97,7 @@ interface AMapLike {
 
 interface AMapOverlay {
   setMap?: (map: unknown) => void;
+  on?: (event: string, handler: () => void) => void;
 }
 
 interface AMapMapInstance {
@@ -154,7 +193,11 @@ export const amapAdapter: MapAdapter = {
   id: 'amap',
   displayName: '高德地图',
   isConfigured: () => getAmapKey().length > 0,
-  createMap: async (container: HTMLElement, payload: MapPayload): Promise<MapInstance | null> => {
+  createMap: async (
+    container: HTMLElement,
+    payload: MapPayload,
+    onSelectPlace?: (key: string) => void,
+  ): Promise<MapInstance | null> => {
     const sdk = await loadAmap();
     if (!sdk) return null;
     try {
@@ -185,9 +228,15 @@ export const amapAdapter: MapAdapter = {
             '<div style="width:10px;height:10px;border-radius:50%;background:#0f766e;' +
             'border:2px solid #fff;box-shadow:0 1px 3px rgba(16,24,40,.35)"></div>',
         });
+        // 点击落点 → 宿主弹看板（参考设计的 InfoWindow）。
+        marker.on?.('click', () => onSelectPlace?.(place.key));
         map.add(marker);
         markerByKey.set(place.key, marker);
       }
+      const segmentOverlays: Array<{
+        segment: MapPayload['segments'][number];
+        overlay: AMapOverlay;
+      }> = [];
       for (const segment of payload.segments) {
         if (segment.from.lat === undefined || segment.from.lng === undefined) continue;
         if (segment.to.lat === undefined || segment.to.lng === undefined) continue;
@@ -201,9 +250,16 @@ export const amapAdapter: MapAdapter = {
           strokeOpacity: 0.85,
         });
         map.add(polyline);
+        segmentOverlays.push({ segment, overlay: polyline });
       }
       if (markerByKey.size > 0) map.setFitView([...markerByKey.values()]);
       return {
+        applyFilter: (filter: MapFilter | null): void => {
+          // 筛选时隐藏无关路段（不销毁落点，镜头仍由 focus 负责）。
+          for (const item of segmentOverlays) {
+            item.overlay.setMap?.(segmentMatchesFilter(item.segment, filter) ? map : null);
+          }
+        },
         focus: (keys: string[]): void => {
           // 复用已有落点：每次「聚焦」都 new 一批 Marker 加进地图，
           // 会叠出多层重叠标记（既漏内存又看不清）。
@@ -237,8 +293,13 @@ interface TMapLike {
   Map: new (container: HTMLElement | string, options: Record<string, unknown>) => TMapInstance;
   LatLng: new (lat: number, lng: number) => unknown;
   LatLngBounds: new (sw: unknown, ne: unknown) => unknown;
-  MultiMarker: new (options: Record<string, unknown>) => { setGeometries: (items: unknown[]) => void };
-  MultiPolyline: new (options: Record<string, unknown>) => unknown;
+  MultiMarker: new (options: Record<string, unknown>) => {
+    setGeometries: (items: unknown[]) => void;
+    on?: (event: string, handler: (event: { geometry: { id: string } }) => void) => void;
+  };
+  MultiPolyline: new (options: Record<string, unknown>) => {
+    setGeometries: (items: unknown[]) => void;
+  };
   MarkerStyle: new (options: Record<string, unknown>) => unknown;
   PolylineStyle: new (options: Record<string, unknown>) => unknown;
 }
@@ -337,7 +398,11 @@ export const tencentAdapter: MapAdapter = {
   isConfigured: () =>
     typeof window !== 'undefined' &&
     Boolean((window as unknown as { _TMapSecurityConfig?: unknown })._TMapSecurityConfig),
-  createMap: async (container: HTMLElement, payload: MapPayload): Promise<MapInstance | null> => {
+  createMap: async (
+    container: HTMLElement,
+    payload: MapPayload,
+    onSelectPlace?: (key: string) => void,
+  ): Promise<MapInstance | null> => {
     const sdk = await loadTMap();
     if (!sdk) return null;
     try {
@@ -366,14 +431,15 @@ export const tencentAdapter: MapAdapter = {
             position: new sdk.LatLng(place.lat as number, place.lng as number),
           })),
       });
-      void markerLayer;
+      // 点落点 → 看板（参考设计 markers.on('click', ...)）。
+      markerLayer.on?.('click', (event) => onSelectPlace?.(event.geometry.id));
 
       /* 线段：按交通方式上色（颜色来自渲染器） */
       const lineStyles: Record<string, unknown> = {};
       for (const [mode, color] of Object.entries(payload.mode_colors)) {
         lineStyles[mode] = new sdk.PolylineStyle({ color, width: 4, showArrow: true });
       }
-      const geometries: unknown[] = [];
+      const geometries: Array<{ id: string; styleId: string; paths: unknown[] }> = [];
       for (const segment of payload.segments) {
         if (segment.from.lat === undefined || segment.from.lng === undefined) continue;
         if (segment.to.lat === undefined || segment.to.lng === undefined) continue;
@@ -386,16 +452,25 @@ export const tencentAdapter: MapAdapter = {
           ],
         });
       }
-      if (geometries.length > 0) {
-        const lineLayer = new sdk.MultiPolyline({ map, styles: lineStyles, geometries });
-        void lineLayer;
-      }
+      const lineLayer =
+        geometries.length > 0
+          ? new sdk.MultiPolyline({ map, styles: lineStyles, geometries })
+          : null;
 
       /* 初始视野：所有落点都要在画面里 */
       const bounds = boundsOf(payload, [], sdk);
       if (bounds) map.fitBounds(bounds, { padding: 40 });
 
       return {
+        applyFilter: (filter: MapFilter | null): void => {
+          // 与参考设计一致：筛选直接改线图层，而不是只挪镜头。
+          lineLayer?.setGeometries(
+            geometries.filter((geometry) => {
+              const segment = payload.segments.find((item) => item.id === geometry.id);
+              return segment ? segmentMatchesFilter(segment, filter) : true;
+            }),
+          );
+        },
         focus: (keys: string[]): void => {
           // 空数组 = 回到全览（「全部日期」要能缩回去）
           const target = boundsOf(payload, keys, sdk);

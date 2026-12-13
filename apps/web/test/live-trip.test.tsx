@@ -1,9 +1,3 @@
-/**
- * 「在路上」必须逐节点推进，而不是把一天平铺成长页。
- * ---------------------------------------------------------------
- * 轻量 mock 掉仓储与权限：本用例只验证节点定位与上一/下一个交互，
- * 记账口径由服务端与共享包测试覆盖。
- */
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 
@@ -11,60 +5,44 @@ import { LiveTripPage } from '../src/pages/LiveTripPage';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
 import type { Permissions } from '../src/hooks/usePermissions';
 
-vi.mock('../src/data/repository', () => ({
-  computeShares: vi.fn(() => []),
-  createExpense: vi.fn(async () => undefined),
-  listExpenses: vi.fn(async () => []),
-  listMembers: vi.fn(async () => [
-    {
-      id: 'member-1',
-      plan_id: 'plan-1',
-      user_id: 'user-1',
-      role: 'owner',
-      display_name: '我',
-      status: 'active',
-      seq: 0,
-      joined_at: '2031-01-01T00:00:00.000Z',
-    },
-  ]),
-  sharesToRecord: vi.fn(() => []),
+vi.mock('../src/api/client', () => ({
+  api: {
+    listExpenses: vi.fn().mockResolvedValue([]),
+    createExpense: vi.fn(),
+    updatePlan: vi.fn(),
+  },
 }));
 
 vi.mock('../src/hooks/usePermissions', () => ({
   usePermissions: (): Partial<Permissions> => ({ myMemberId: 'member-1', can: () => true }),
 }));
 
-describe('「在路上」节点切换', () => {
-  it('只展示当前节点，并支持上一个 / 下一个推进', () => {
+describe('「在路上」当天展开', () => {
+  it('Web 端完整展开当天的所有时段节点，不提供切换控件', () => {
     localStorage.clear();
     const trip = buildReferenceTrip();
     render(<LiveTripPage planId="plan-1" trip={trip} />);
 
-    const progress = (): string => document.querySelector('[data-testid="live-progress"]')?.textContent ?? '';
-    const indexOf = (): number => Number(/第 (\d+) \//.exec(progress())?.[1] ?? '0');
-    const firstIndex = indexOf();
-    expect(firstIndex).toBeGreaterThan(0);
-    const firstLabel = document.querySelector('[data-testid="live-current-label"]')?.textContent ?? '';
-    expect(firstLabel.length).toBeGreaterThan(0);
+    // 当天节点全部在页面上（Web 端不需要逐节点/逐时段切换）。
+    expect(document.querySelectorAll('[data-live-node]').length).toBeGreaterThan(1);
 
-    fireEvent.click(document.querySelector('[data-testid="live-next"]')!);
-    expect(indexOf()).toBe(firstIndex + 1);
-    const secondLabel = document.querySelector('[data-testid="live-current-label"]')?.textContent ?? '';
-    expect(secondLabel).not.toBe(firstLabel);
-
-    fireEvent.click(document.querySelector('[data-testid="live-prev"]')!);
-    expect(indexOf()).toBe(firstIndex);
-    expect(document.querySelector('[data-testid="live-current-label"]')?.textContent).toBe(firstLabel);
+    // 不再渲染任何时段切换 / 上一个 / 下一个控件。
+    for (const id of ['live-progress', 'live-current-label', 'live-prev', 'live-next']) {
+      expect(document.querySelector(`[data-testid="${id}"]`)).toBeNull();
+    }
+    expect(document.querySelector('.ta-board__slots')).toBeNull();
   });
 
-  it('「接下来」只列后续节点，不把当天全部节点平铺', () => {
+  it('当天节点按时段分组展示，当前节点有定位标记', () => {
     localStorage.clear();
     const trip = buildReferenceTrip();
     render(<LiveTripPage planId="plan-1" trip={trip} />);
 
-    const leads = document.querySelectorAll('[data-testid="live-current-text"]');
-    expect(leads.length).toBe(1);
-    const upcoming = document.querySelectorAll('[data-testid="live-upcoming-item"]');
-    expect(upcoming.length).toBeLessThanOrEqual(5);
+    // 逐条定位（点某一条会把它设为当前）。
+    const rows = document.querySelectorAll<HTMLElement>('[data-live-node]');
+    fireEvent.click(rows[0]!);
+    expect(
+      document.querySelectorAll('.ta-board__row--current, .ta-board__lead--current').length,
+    ).toBeGreaterThan(0);
   });
 });
