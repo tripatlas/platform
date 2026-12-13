@@ -513,11 +513,15 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
     ).toEqual([]);
   });
 
-  it('唯一被刻意替换的节点是地图容器 #map（渲染器只出占位，地图由 MapView 接管）', () => {
+  it('唯一被刻意替换的节点是地图容器 #map（渲染器出离线示意图，App 内由 MapView 接管）', () => {
     const referenceRoot = parseDetached(renderTripHtml(trip));
     const referenceMap = referenceRoot.querySelector('#map') as HTMLElement;
-    // 参考产物：地图容器内是渲染器的占位提示
-    expect(referenceMap.querySelector('.maphint')).not.toBeNull();
+    // 参考产物（= 导出的单文件 HTML）：地图容器里是**内联 SVG 示意图**。
+    // 导出文件不能带真实底图 —— 高德 key 是浏览器端公开凭证，写进去等于分发给每个拿到文件的人。
+    expect(referenceMap.querySelector('svg.mpsvg__canvas')).not.toBeNull();
+    // 底图用高德公开瓦片（无 key），覆盖层是同源数据画出来的点与线
+    expect(referenceMap.querySelectorAll('svg.mpsvg__canvas image').length).toBeGreaterThan(0);
+    expect(referenceMap.textContent).toContain('不含任何密钥');
 
     const { container } = render(<TripSurface data={trip} />);
     const host = container.querySelector('[data-testid="trip-render-host"]') as HTMLElement;

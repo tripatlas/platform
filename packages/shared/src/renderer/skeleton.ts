@@ -19,6 +19,7 @@ import type { TripData } from '../types/index.js';
 import type { StyleTokenMap } from '../styles/tokens.js';
 import { tokensToDeclarations } from '../styles/tokens.js';
 import type { RenderContext } from './context.js';
+import { renderMapSvg } from './mapSketch.js';
 import {
   renderCostDetail,
   renderCostScope,
@@ -213,6 +214,17 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
 /* ══════════ 地图容器（仅占位 + 序列化数据，SDK 由宿主注入） ══════════ */
 #map{flex:1;height:100vh;min-width:0;background:var(--bg);position:relative;overflow:hidden}
 .maphint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:12.5px;color:var(--muted);text-align:center;line-height:1.9;padding:0 24px}
+/* 导出行程示意图（内联 SVG，零 key、零外网） */
+.mpsvg{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
+.mpsvg__stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.mpsvg__canvas{max-width:100%;max-height:100%;width:auto;height:auto}
+.mpsvg__head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px 4px;font-size:11.5px;color:var(--sub)}
+.mpsvg__lgs{margin-left:auto;display:flex;align-items:center;gap:10px}
+.mpsvg__lg{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.mpsvg__lg i{width:14px;height:4px;border-radius:2px;display:inline-block}
+.mpsvg__canvas{flex:1;width:100%;min-height:0}
+.mpsvg__lb{font-size:11px;fill:var(--sub);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.mpsvg__foot{padding:0 14px 8px;font-size:11px;color:var(--muted)}
 
 /* ══════════ 嵌入模式：填满宿主容器，导航归属宿主 ══════════ */
 #app[data-layout="embedded"]{height:100%;min-height:0}
@@ -412,7 +424,7 @@ export function renderSkeleton(
     `</div>` +
     panels.join('') +
     `</aside>` +
-    `<div id="map" data-sk="map"><div class="maphint">地图区域由前端 MapView 注入高德地图 SDK 后渲染<br>坐标系统：GCJ-02</div></div>` +
+    `<div id="map" data-sk="map">${renderMapSvg(data)}</div>` +
     `</div>`
   );
 }
