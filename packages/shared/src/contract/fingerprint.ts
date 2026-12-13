@@ -167,6 +167,10 @@ const DYNAMIC_CONTAINER_IDS: readonly string[] = [
   'routebar',
   'staylist',
   'reminderlist',
+  // 地图：导出时按坐标画出瓦片 + 落点 + 连线，内容随行程变化。
+  // 不跳过它的话，「改一个地点的坐标」会改变骨架指纹 —— 而指纹的契约是
+  // 「同一 renderer_version 必须与行程数据无关」，否则 App 无法持有官方指纹。
+  'map',
 ];
 
 /** HTML 空元素（不参与深度计数）。 */
