@@ -469,6 +469,274 @@ p {
   scrollbar-gutter: stable;
 }
 
+/* ══════════ 行程看板（「在路上」） ══════════
+ * 结构照抄行程页的时段划分：早餐/上午/午餐/下午/晚餐/晚上，
+ * 每个时段下面按「交通 / 景点」分类逐条列，每条可展开记账并显示已花金额。
+ */
+
+.ta-board {
+  height: 100%;
+  overflow: auto;
+  padding: 14px 16px 40px;
+}
+
+.ta-board__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+
+.ta-board__title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.ta-board__total {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+/* 日期 / 方式 chip —— 与渲染器同一套观感，字重固定，选中只换底色（不跳宽） */
+.ta-board__chip {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--body-ink);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.ta-board__chip:hover {
+  border-color: var(--accent-line);
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.ta-board__chip--on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ta-board__group {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.ta-board__grouphead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ta-board__slot {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 2px 9px;
+}
+
+/* 时段正文（餐食 / 安排） */
+.ta-board__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--body-ink);
+  padding: 4px 0;
+}
+
+.ta-board__leadtext {
+  flex: 1;
+  min-width: 0;
+}
+
+.ta-board__cat {
+  margin: 10px 0 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.ta-board__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ta-board__row {
+  border-top: 1px dashed var(--line);
+  padding: 6px 0;
+}
+
+.ta-board__row--open {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 8px;
+  margin: 2px -8px;
+}
+
+.ta-board__rowhead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.ta-board__kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-top: 2px;
+  background: var(--soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.ta-board__kind--segment {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.ta-board__kind--spot {
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.ta-board__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.ta-board__skipped {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 6px;
+}
+
+.ta-board__spend {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--warn-ink);
+  white-space: nowrap;
+}
+
+.ta-board__act {
+  flex: none;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  border-radius: 999px;
+  padding: 2px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ta-board__act:hover {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+
+.ta-board__detail {
+  margin: 4px 0 0 26px;
+  padding-left: 14px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+
+.ta-board__panel {
+  margin: 8px 0 2px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.ta-board__pay {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ta-board__input {
+  flex: 1;
+  min-width: 90px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.ta-board__input--qty {
+  flex: none;
+  width: 64px;
+  min-width: 0;
+}
+
+.ta-board__select {
+  flex: none;
+  width: 88px;
+  min-width: 0;
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* 记账面板里的「标签 + 控件」小列，标签在上，控件在下 */
+.ta-board__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ta-board__fieldlabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
 /* ══════════ 地图降级（地点列表视图） ══════════ */
 
 .ta-map-degraded {

@@ -1,44 +1,48 @@
 /**
  * 行程看板（「在路上」）—— Web 端。
  * ---------------------------------------------------------------
- * 【它是什么】不是「今天」的流水账，而是**动态行程看板**：
- * 把整份行程摊成一条可推进的节点流，随时回答三件事 ——
- * 现在走到哪、这一步能做什么、接下来是什么。
+ * 【它是什么】按**行程本身的时段结构**逐条展开的一天：早餐 / 上午 / 午餐 / 下午 /
+ * 晚餐 / 晚上，每个时段下面把「交通」「景点」分类逐条列出，每条都能就地记账，
+ * 并显示**这一条已经记了几笔、多少钱**，时段与当天各有小计。
  *
- * 与「行程 Tab」的分工：
+ * 【与「行程 Tab」的分工】
  * - 行程 Tab = **浏览**（渲染器产出的静态 HTML，可筛选、可导出）；
- * - 看板 = **推进**（当前节点 + 当场记账 + 当天时间线）。
+ * - 看板 = **执行 + 记账**（同一天的结构，但每条可点开记账、可看花费）。
  *
- * 【节点顺序】由共享包 `buildLiveNodes()` 投影，**按当天时间顺序**排列
- * （早餐 → 上午 → 午餐 → 下午 → 晚餐 → 晚上，交通段与景点落在被提到的时段之后）。
- * 页面不再自己排序，也不再直接读行程正文字段 —— 那是渲染器的呈现权。
+ * 【节点与时段】全部来自共享包 `buildLiveNodes()` 投影（两端唯一实现）：
+ * 它已经把节点按 `slot` 归位（交通段/景点按「在哪个时段的正文里被提到」插入），
+ * 页面只做分组渲染，不自己排序、不直接读行程正文字段。
  *
- * 【快捷记账的三个入口，其实是同一个】
- * 1. 直接填金额；
- * 2. 先选「这一步怎么走」（地铁 / 打车 / 包车…）再填金额 —— 选项进备注；
- * 3. 选「其他」写一句这是什么，再填金额 —— 分类记为「其他」。
- * 三者最终都走 `createExpense()`：付款人默认自己、支付方式默认「未指定」、
- * 参与者默认全体，分摊方式平均。
+ * 【记账与节点的对应关系】`createExpense()` 的备注写成 `[节点key] 人话描述`，
+ * 这里按方括号前缀归到具体节点。手写账单（没有前缀）只计入**当天总额**，
+ * 不硬塞给某个节点 —— 猜错比不显示更糟。
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import Button from '@mui/material/Button';
-import { computeShares, createExpense, listMembers, sharesToRecord } from '../data/repository';
-import { newId } from '../lib/format';
+import {
+  computeShares,
+  createExpense,
+  listExpenses,
+  listMembers,
+  sharesToRecord,
+} from '../data/repository';
+import { money, newId } from '../lib/format';
 import { parseYuanToCents, todayIso } from '@tripatlas/shared/format';
 import {
   buildLiveNodes,
   inferCurrentNodeKey,
+  LIVE_SLOT_ORDER,
   type LiveNode,
   type LiveSlot,
 } from '@tripatlas/shared/live';
 import { useAsyncData } from '../hooks/useAsyncData';
 import { usePermissions } from '../hooks/usePermissions';
-import type { Expense, TripData } from '@tripatlas/shared/types';
+import type { Expense, ExpenseCategory, TripData } from '@tripatlas/shared/types';
 
 /** 本机状态（按计划隔离）。 */
 interface BoardState {
-  /** 手动定位到的节点 key；null = 按时间自动定位。 */
+  /** 手动选中的节点 key；null = 按时间自动定位。 */
   current: string | null;
   /** 节点 key → 选中的出行方式。 */
   modes: Record<string, string>;
@@ -69,7 +73,10 @@ function readState(planId: string): BoardState {
   }
 }
 
-/** 时段中文（时间线左侧的标签）。 */
+/** 记账分类（下拉选项；值类型直接复用共享包的 `ExpenseCategory`，避免另写一套枚举）。 */
+const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = ['餐饮', '交通', '门票', '住宿', '其他'];
+
+/** 时段中文。 */
 const SLOT_TEXT: Readonly<Record<LiveSlot, string>> = {
   breakfast: '早餐',
   morning: '上午',
@@ -87,6 +94,18 @@ const KIND_TEXT: Readonly<Record<LiveNode['kind'], string>> = {
   spot: '景点',
 };
 
+/** 一笔账的小计。 */
+interface Spend {
+  count: number;
+  cents: number;
+}
+
+/** 空小计。 */
+const ZERO: Spend = { count: 0, cents: 0 };
+
+/** 备注里的节点前缀（`[d2-morning] …`）。 */
+const NODE_PREFIX = /^\[([^\]]+)\]/;
+
 /** 看板属性。 */
 export interface LiveTripPageProps {
   /** 计划 id。 */
@@ -98,15 +117,21 @@ export interface LiveTripPageProps {
 /** 行程看板。 */
 export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
   const [state, setState] = useState<BoardState>(() => readState(planId));
+  /** 展开记账面板的节点 key。 */
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
-  // 价格修正：票数 / 份数 × 单价（只影响这笔账，不写回行程版本）
   const [qty, setQty] = useState('1');
   const [unitPrice, setUnitPrice] = useState('');
+  /** 记账分类（下拉，默认按节点预填，可改）。 */
+  const [category, setCategory] = useState<ExpenseCategory>('其他');
+  /** 备注（「其他情况」写这里，不是分类）。 */
+  const [note, setNote] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const permissions = usePermissions(planId);
   const { data: members } = useAsyncData(() => listMembers(planId), [planId]);
+  const { data: expenses, reload } = useAsyncData<Expense[]>(() => listExpenses(planId), [planId]);
   const teamMembers = useMemo(() => members ?? [], [members]);
   const myMemberId = permissions.myMemberId ?? teamMembers[0]?.id;
 
@@ -123,6 +148,7 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
 
   const autoNodeKey = useMemo(() => inferCurrentNodeKey(trip, nodes), [trip, nodes]);
 
+  /** 当前定位（默认按时间自动定位；手动选过就以手动为准）。 */
   const currentKey = state.current ?? autoNodeKey;
   const currentIndex = Math.max(
     0,
@@ -130,39 +156,75 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
   );
   const current = nodes[currentIndex];
 
-  /** 当前节点所在的那一天。 */
+  /** 当前看的是哪一天。 */
   const dayNo = current?.day_no ?? nodes[0]?.day_no ?? 1;
   const day = trip.days.find((item) => item.day_no === dayNo);
   const dayNodes = useMemo(() => nodes.filter((node) => node.day_no === dayNo), [nodes, dayNo]);
 
-  const go = (delta: number): void => {
-    const next = nodes[currentIndex + delta];
-    if (!next) return;
-    setState((prev) => ({ ...prev, current: next.key }));
-    setMessage(null);
-  };
+  /** 按金额归集：节点 → 小计，以及当天总计。 */
+  const { byNode, dayTotal } = useMemo(() => {
+    const nodeMap = new Map<string, Spend>();
+    let total: Spend = ZERO;
+    for (const expense of expenses ?? []) {
+      // 当天总额按发生日期算（手写账单没有节点前缀，也要计入当天）
+      const onThisDay = day?.date ? expense.occurred_on === day.date : false;
+      const hit = NODE_PREFIX.exec(expense.note ?? '');
+      const nodeKey = hit?.[1];
+      const inThisDayByNode = nodeKey ? dayNodes.some((node) => node.key === nodeKey) : false;
+      if (!onThisDay && !inThisDayByNode) continue;
+      total = { count: total.count + 1, cents: total.cents + expense.amount };
+      if (!nodeKey || !inThisDayByNode) continue;
+      const prev = nodeMap.get(nodeKey) ?? ZERO;
+      nodeMap.set(nodeKey, { count: prev.count + 1, cents: prev.cents + expense.amount });
+    }
+    return { byNode: nodeMap, dayTotal: total };
+  }, [expenses, day?.date, dayNodes]);
 
-  /** 跳到某一天的第一个节点（日期切换只改「定位」，不改任何行程数据）。 */
+  /** 时段分组（含「未归到时段」的兜底组）。 */
+  const groups = useMemo(() => {
+    const list = LIVE_SLOT_ORDER.map((slot) => ({
+      slot,
+      label: SLOT_TEXT[slot],
+      nodes: dayNodes.filter((node) => node.slot === slot),
+    }));
+    const loose = dayNodes.filter((node) => node.slot === undefined);
+    if (loose.length > 0) {
+      list.push({ slot: 'evening' as LiveSlot, label: '当天其他', nodes: loose });
+    }
+    return list;
+  }, [dayNodes]);
+
+  /** 跳到某一天：把定位挪到那天第一个节点（只改定位，不改任何行程数据）。 */
   const jumpToDay = (target: number): void => {
     const first = nodes.find((node) => node.day_no === target);
     if (!first) return;
     setState((prev) => ({ ...prev, current: first.key }));
+    setOpenKey(null);
     setMessage(null);
   };
 
-  const mode = current ? state.modes[current.key] : undefined;
-  const skipped = current ? state.skipped[current.key] === true : false;
-  const otherText = current ? (state.others[current.key] ?? '') : '';
+  /** 打开/收起某一条的记账面板。 */
+  const togglePanel = (node: LiveNode): void => {
+    const next = openKey === node.key ? null : node.key;
+    setOpenKey(next);
+    setAmount('');
+    setQty('1');
+    setUnitPrice('');
+    setNote('');
+    // 分类按节点预填（交通→交通、景点→门票、餐食→餐饮），用户随时可改
+    setCategory(node.category ?? '其他');
+    setMessage(null);
+    setState((prev) => ({ ...prev, current: node.key }));
+  };
 
   /**
-   * 快捷记账。
+   * 记一笔。
    *
    * 分类优先级：选了「其他」→ 其他；否则用节点自带分类（餐饮/交通/门票）。
-   * 备注里写清「哪一天哪一步 + 选了哪种方式」，因为事后在账单里只看金额
-   * 根本想不起来这笔是什么。
+   * 备注写成 `[节点key] D2 上午 … · 地铁`：前缀让看板能把钱归到具体那一条，
+   * 后面是人能看懂的描述（事后只看金额根本想不起来这笔是什么）。
    */
-  const quickRecord = async (): Promise<void> => {
-    if (!current) return;
+  const quickRecord = async (node: LiveNode): Promise<void> => {
     const priceCents = parseYuanToCents(unitPrice);
     const count = Math.max(1, Number.parseInt(qty, 10) || 1);
     const cents = priceCents && priceCents > 0 ? priceCents * count : parseYuanToCents(amount);
@@ -175,11 +237,14 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
       setMessage('还没有成员，无法分摊');
       return;
     }
-    const category = mode === '其他' ? '其他' : (current.category ?? '其他');
-    const way = mode === '其他' ? (otherText.trim() || '其他') : mode;
-    const parts = [`D${current.day_no} ${current.label}`, current.text];
+    const mode = state.modes[node.key];
+    const other = state.others[node.key] ?? '';
+    // 「其他」是**出行方式的补充**，不是分类；分类由下拉决定
+    const way = mode === '其他' ? other.trim() || '其他' : mode;
+    const parts = [`[${node.key}]`, `D${node.day_no} ${node.label}`, node.text];
     if (way) parts.push(`· ${way}`);
     if (priceCents) parts.push(`· 单价 ¥${(priceCents / 100).toFixed(2)} × ${count}`);
+    if (note.trim()) parts.push(`· 备注：${note.trim()}`);
     setBusy(true);
     setMessage(null);
     try {
@@ -204,7 +269,9 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
       setAmount('');
       setUnitPrice('');
       setQty('1');
-      setMessage(`已记一笔：${category} ¥${(cents / 100).toFixed(2)}（付款人：我）`);
+      setNote('');
+      setMessage(`已记 ${category} ¥${(cents / 100).toFixed(2)}`);
+      reload();
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : '记账失败');
     } finally {
@@ -216,383 +283,274 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
     return (
       <div className="ta-page" style={{ padding: 20 }}>
         <div className="ta-notice ta-notice--info">
-          这个计划还没有可执行的行程。导入 AI 生成的 HTML 后，这里会按时间推进当前节点。
+          这个计划还没有可执行的行程。导入 AI 生成的 HTML 后，这里会按天展开，随时记账。
         </div>
       </div>
     );
   }
 
-  const progress = Math.round(((currentIndex + 1) / nodes.length) * 100);
-
-  return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) minmax(300px, 380px)',
-        gap: 16,
-        padding: 16,
-        alignItems: 'start',
-        overflow: 'auto',
-        height: '100%',
-      }}
-    >
-      {/* ══════════ 左：当前节点 + 当场操作 ══════════ */}
-      <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
-        <div className="ta-card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div
-            style={{
-              padding: '16px 18px 14px',
-              background: 'linear-gradient(135deg, #0f766e 0%, #0b5a54 100%)',
-              color: '#fff',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-              <span style={{ opacity: 0.86 }}>
-                第 {current?.day_no ?? 1} 天{day?.date ? ` · ${day.date}` : ''}
-              </span>
-              <span style={{ opacity: 0.6 }}>·</span>
-              <span style={{ opacity: 0.86 }}>{day?.title ?? ''}</span>
-            </div>
-            <div style={{ fontSize: 21, fontWeight: 750, marginTop: 4, letterSpacing: '-0.01em' }}>
-              {current?.label}
-              {current ? (
-                <span style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.8, marginLeft: 8 }}>
-                  {KIND_TEXT[current.kind]}
-                </span>
-              ) : null}
-            </div>
-            <div style={{ fontSize: 13.5, marginTop: 4, opacity: 0.94, lineHeight: 1.65 }}>
-              {current?.text}
-            </div>
-            <div
-              style={{
-                marginTop: 12,
-                height: 4,
-                borderRadius: 999,
-                background: 'rgba(255,255,255,.28)',
-                overflow: 'hidden',
-              }}
-            >
-              <div style={{ width: `${progress}%`, height: '100%', background: '#fff' }} />
-            </div>
-            <div style={{ fontSize: 11.5, marginTop: 6, opacity: 0.86 }}>
-              第 {currentIndex + 1} / {nodes.length} 个节点
-            </div>
-          </div>
-
-          <div style={{ display: 'flex' }}>
-            <Button
-              fullWidth
-              disabled={currentIndex === 0}
-              onClick={() => go(-1)}
-              sx={{ borderRadius: 0, minHeight: 46 }}
-            >
-              上一个
-            </Button>
-            <span style={{ width: 1, background: 'var(--line)' }} />
-            <Button
-              fullWidth
-              disabled={currentIndex >= nodes.length - 1}
-              onClick={() => go(1)}
-              sx={{ borderRadius: 0, minHeight: 46 }}
-            >
-              下一个
-            </Button>
-          </div>
+  /** 渲染一条（交通 / 景点 / 安排）。 */
+  const renderRow = (node: LiveNode): JSX.Element => {
+    const spend = byNode.get(node.key) ?? ZERO;
+    const open = openKey === node.key;
+    const mode = state.modes[node.key];
+    const skipped = state.skipped[node.key] === true;
+    return (
+      <li key={node.key} className={open ? 'ta-board__row ta-board__row--open' : 'ta-board__row'}>
+        <div className="ta-board__rowhead">
+          <span className={`ta-board__kind ta-board__kind--${node.kind}`}>
+            {node.kind === 'segment' ? (mode ?? node.label) : KIND_TEXT[node.kind]}
+          </span>
+          <span className="ta-board__text">
+            {node.text}
+            {skipped ? <em className="ta-board__skipped">已跳过</em> : null}
+          </span>
+          {spend.count > 0 ? (
+            <span className="ta-board__spend">
+              {spend.count} 笔 · {money(spend.cents)}
+            </span>
+          ) : null}
+          <button type="button" className="ta-board__act" onClick={() => togglePanel(node)}>
+            {open ? '收起' : '记一笔'}
+          </button>
         </div>
 
-        {current ? (
-          <div className="ta-card">
-            <div className="ta-row" style={{ marginBottom: 10 }}>
-              <b style={{ fontSize: 15 }}>这一步</b>
-              {skipped ? (
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: 'var(--warn)',
-                    color: 'var(--warn-ink)',
-                  }}
-                >
-                  已跳过
-                </span>
-              ) : null}
-              <span style={{ flex: 1 }} />
-              {current.kind === 'spot' ? (
-                <Button
-                  size="small"
-                  variant={skipped ? 'contained' : 'outlined'}
-                  onClick={() =>
-                    setState((prev) => ({
-                      ...prev,
-                      skipped: { ...prev.skipped, [current.key]: !skipped },
-                    }))
-                  }
-                >
-                  {skipped ? '取消跳过' : '这个跳过'}
-                </Button>
-              ) : null}
-            </div>
+        {node.detail && node.detail.length > 0 ? (
+          <ul className="ta-board__detail">
+            {node.detail.map((line, index) => (
+              <li key={`${node.key}-d${index}`}>{line}</li>
+            ))}
+          </ul>
+        ) : null}
 
-            {/* 怎么走：交通节点才有；选项来自共享包按交通方式收窄的候选 */}
-            {current.modes && current.modes.length > 0 ? (
-              <div style={{ marginBottom: 12 }}>
-                <div className="ta-eyebrow" style={{ marginBottom: 8 }}>
+        {open ? (
+          <div className="ta-board__panel">
+            {node.modes && node.modes.length > 0 ? (
+              <>
+                <div className="ta-eyebrow" style={{ marginBottom: 6 }}>
                   这一步怎么走
                 </div>
-                <div className="ta-row">
-                  {current.modes.map((item) => (
-                    <Button
+                <div className="ta-row" style={{ marginBottom: 8 }}>
+                  {node.modes.map((item) => (
+                    <button
                       key={item}
-                      size="small"
-                      variant={mode === item ? 'contained' : 'outlined'}
+                      type="button"
+                      className={mode === item ? 'ta-board__chip ta-board__chip--on' : 'ta-board__chip'}
                       onClick={() =>
                         setState((prev) => ({
                           ...prev,
-                          modes: { ...prev.modes, [current.key]: item },
+                          modes: { ...prev.modes, [node.key]: item },
                         }))
                       }
                     >
                       {item}
-                    </Button>
+                    </button>
                   ))}
                 </div>
                 {mode === '其他' ? (
                   <input
+                    className="ta-board__input"
                     placeholder="写一句这是什么（例：机场大巴 25 元 / 朋友来接）"
-                    value={otherText}
+                    value={state.others[node.key] ?? ''}
                     onChange={(event) => {
                       const value = event.target.value;
                       setState((prev) => ({
                         ...prev,
-                        others: { ...prev.others, [current.key]: value },
+                        others: { ...prev.others, [node.key]: value },
                       }));
                     }}
-                    style={{
-                      width: '100%',
-                      marginTop: 8,
-                      padding: '9px 12px',
-                      borderRadius: 10,
-                      border: '1px solid var(--line-strong)',
-                      fontSize: 13.5,
-                      fontFamily: 'inherit',
-                    }}
+                    style={{ marginBottom: 8 }}
                   />
                 ) : null}
-              </div>
+              </>
             ) : null}
 
-            {/* 明细：交通的怎么坐/耗时/费用/提醒，景点的评分/取舍/门票 */}
-            {current.detail && current.detail.length > 0 ? (
-              <ul
-                style={{
-                  margin: '0 0 12px',
-                  paddingLeft: 18,
-                  fontSize: 12.5,
-                  lineHeight: 1.85,
-                  color: 'var(--sub)',
-                }}
+            {node.kind === 'spot' ? (
+              <button
+                type="button"
+                className={skipped ? 'ta-board__chip ta-board__chip--on' : 'ta-board__chip'}
+                onClick={() =>
+                  setState((prev) => ({
+                    ...prev,
+                    skipped: { ...prev.skipped, [node.key]: !skipped },
+                  }))
+                }
+                style={{ marginBottom: 8 }}
               >
-                {current.detail.map((line, index) => (
-                  <li key={`${current.key}-detail-${index}`}>{line}</li>
-                ))}
-              </ul>
+                {skipped ? '取消跳过' : '这个景点跳过'}
+              </button>
             ) : null}
 
-            {/* 快捷记账：始终可用（「其他」也是一个分类，不是备注） */}
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 12,
-                background: 'var(--surface-2)',
-                border: '1px solid var(--line)',
-              }}
-            >
-              <div className="ta-eyebrow" style={{ marginBottom: 8 }}>
-                快捷记账 · 分类
-                {mode === '其他' ? '「其他」' : `「${current.category ?? '其他'}」`}
-                {mode && mode !== '其他' ? ` · 方式「${mode}」` : ''}
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+            <div className="ta-board__pay">
+              <label className="ta-board__field">
+                <span className="ta-board__fieldlabel">分类</span>
+                <select
+                  className="ta-board__input ta-board__select"
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value as ExpenseCategory)}
+                >
+                  {EXPENSE_CATEGORIES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="ta-board__field">
+                <span className="ta-board__fieldlabel">金额</span>
                 <input
+                  className="ta-board__input"
                   inputMode="decimal"
-                  placeholder="金额（元）"
+                  placeholder="元"
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') void quickRecord();
-                  }}
-                  style={{
-                    flex: 1,
-                    padding: '9px 12px',
-                    borderRadius: 10,
-                    border: '1px solid var(--line-strong)',
-                    fontSize: 14,
-                    fontFamily: 'inherit',
+                    if (event.key === 'Enter') void quickRecord(node);
                   }}
                 />
-                <Button variant="contained" disabled={busy} onClick={() => void quickRecord()}>
-                  {busy ? '记录中…' : '记一笔'}
-                </Button>
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
+              </label>
+              <label className="ta-board__field">
+                <span className="ta-board__fieldlabel">数量</span>
                 <input
+                  className="ta-board__input ta-board__input--qty"
                   inputMode="numeric"
-                  placeholder="数量"
                   value={qty}
                   onChange={(event) => setQty(event.target.value)}
-                  style={{
-                    width: 76,
-                    padding: '8px 10px',
-                    borderRadius: 10,
-                    border: '1px solid var(--line-strong)',
-                    fontSize: 13.5,
-                    fontFamily: 'inherit',
-                  }}
                 />
-                <span className="ta-muted ta-small">×</span>
+              </label>
+              <label className="ta-board__field">
+                <span className="ta-board__fieldlabel">单价（可选）</span>
                 <input
+                  className="ta-board__input"
                   inputMode="decimal"
-                  placeholder="单价（元）"
+                  placeholder="元"
                   value={unitPrice}
                   onChange={(event) => setUnitPrice(event.target.value)}
-                  style={{
-                    flex: 1,
-                    padding: '8px 10px',
-                    borderRadius: 10,
-                    border: '1px solid var(--line-strong)',
-                    fontSize: 13.5,
-                    fontFamily: 'inherit',
-                  }}
                 />
-              </div>
-              <p className="ta-muted" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>
-                填了单价就按「数量 × 单价」记（例：机票 ¥880 × 2）；不填则按上面的金额记。
-                付款人默认自己，支付方式默认「未指定」，参与者默认全体成员。
-              </p>
+              </label>
+              <Button size="small" variant="contained" disabled={busy} onClick={() => void quickRecord(node)}>
+                {busy ? '记录中…' : '记一笔'}
+              </Button>
             </div>
 
+            {/* 「其他情况」= 备注，不是分类；分类由上面的下拉决定 */}
+            <input
+              className="ta-board__input"
+              placeholder="备注（可选）：有额外情况就写在这里，例如「机场大巴 25 元」「临时改吃隔壁」"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              style={{ marginTop: 8, width: '100%' }}
+            />
+            <p className="ta-muted ta-small" style={{ marginTop: 6 }}>
+              付款人默认自己，支付方式默认「未指定」，参与者默认全体；填了单价就按「数量 × 单价」记。
+            </p>
             {message ? (
-              <p className="ta-muted ta-small" style={{ marginTop: 8 }}>
+              <p className="ta-small" style={{ marginTop: 4, color: 'var(--accent)' }}>
                 {message}
               </p>
             ) : null}
           </div>
         ) : null}
-      </div>
+      </li>
+    );
+  };
 
-      {/* ══════════ 右：当天时间线（整天的节点，不再只给 5 条「接下来」） ══════════ */}
-      <div className="ta-card" style={{ minWidth: 0 }}>
-        <div className="ta-row" style={{ marginBottom: 10 }}>
-          <b style={{ fontSize: 15 }}>当天时间线</b>
-          <span style={{ flex: 1 }} />
-          <span className="ta-muted ta-small">
-            第 {dayNo} 天 · {dayNodes.length} 项
-          </span>
-        </div>
-
-        {/* 日期切换：只移动定位，不筛选、不改任何数据 */}
-        <div className="ta-row" style={{ gap: 4, marginBottom: 10 }}>
+  return (
+    <div className="ta-board">
+      {/* 顶部：日期切换 + 当天小计 */}
+      <div className="ta-board__head">
+        <div className="ta-row" style={{ gap: 4, flexWrap: 'wrap' }}>
           {trip.days.map((item) => (
             <button
               key={item.day_no}
               type="button"
+              className={item.day_no === dayNo ? 'ta-board__chip ta-board__chip--on' : 'ta-board__chip'}
               onClick={() => jumpToDay(item.day_no)}
-              style={{
-                border: '1px solid var(--line)',
-                background: item.day_no === dayNo ? 'var(--accent)' : 'var(--card)',
-                color: item.day_no === dayNo ? '#fff' : 'var(--sub)',
-                borderRadius: 999,
-                padding: '3px 9px',
-                fontSize: 11.5,
-                fontWeight: 600,
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-              }}
             >
               D{item.day_no}
             </button>
           ))}
         </div>
+        <div style={{ flex: 1 }} />
+        <span className="ta-board__total">
+          当天共 {dayTotal.count} 笔 · {money(dayTotal.cents)}
+        </span>
+      </div>
 
-        {day?.note ? (
-          <div className="ta-notice ta-notice--info" style={{ marginBottom: 10, fontSize: 12.5 }}>
-            {day.note}
-          </div>
-        ) : null}
+      <div className="ta-board__title">
+        <b>
+          第 {dayNo} 天{day?.date ? ` · ${day.date}` : ''}
+        </b>
+        <span className="ta-muted ta-small">{day?.title ?? ''}</span>
+      </div>
 
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {dayNodes.map((node) => {
-            const active = node.key === current?.key;
-            const nodeMode = state.modes[node.key];
-            return (
-              <li key={node.key}>
+      {day?.note ? (
+        <div className="ta-notice ta-notice--info" style={{ margin: '0 0 10px' }}>
+          {day.note}
+        </div>
+      ) : null}
+
+      {groups.map((group) => {
+        const items = group.nodes;
+        if (items.length === 0) return null;
+        const mealNodes = items.filter((node) => node.kind === 'meal');
+        const slotNodes = items.filter((node) => node.kind === 'slot');
+        const segments = items.filter((node) => node.kind === 'segment');
+        const spots = items.filter((node) => node.kind === 'spot');
+        const groupSpend = items.reduce<Spend>(
+          (acc, node) => {
+            const spend = byNode.get(node.key) ?? ZERO;
+            return { count: acc.count + spend.count, cents: acc.cents + spend.cents };
+          },
+          { count: 0, cents: 0 },
+        );
+        return (
+          <section key={`${group.slot}-${group.label}`} className="ta-board__group">
+            <div className="ta-board__grouphead">
+              <span className="ta-board__slot">{group.label}</span>
+              {groupSpend.count > 0 ? (
+                <span className="ta-board__spend">
+                  {groupSpend.count} 笔 · {money(groupSpend.cents)}
+                </span>
+              ) : null}
+            </div>
+
+            {/* 时段正文（餐食或安排）*/}
+            {[...mealNodes, ...slotNodes].map((node) => (
+              <div key={node.key} className="ta-board__lead">
+                <span className="ta-board__leadtext">{node.text}</span>
+                {(byNode.get(node.key)?.count ?? 0) > 0 ? (
+                  <span className="ta-board__spend">
+                    {byNode.get(node.key)?.count} 笔 · {money(byNode.get(node.key)?.cents ?? 0)}
+                  </span>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => setState((prev) => ({ ...prev, current: node.key }))}
-                  style={{
-                    all: 'unset',
-                    display: 'flex',
-                    gap: 10,
-                    alignItems: 'flex-start',
-                    width: '100%',
-                    padding: '9px 8px',
-                    borderBottom: '1px solid var(--line)',
-                    borderRadius: 8,
-                    background: active ? 'var(--soft)' : 'transparent',
-                    cursor: 'pointer',
-                  }}
+                  className="ta-board__act"
+                  onClick={() => togglePanel(node)}
                 >
-                  <span
-                    style={{
-                      flex: 'none',
-                      width: 34,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      lineHeight: '20px',
-                      color: active ? 'var(--accent)' : 'var(--muted)',
-                    }}
-                  >
-                    {node.slot ? SLOT_TEXT[node.slot] : '补充'}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span
-                      style={{
-                        display: 'block',
-                        fontSize: 13,
-                        fontWeight: active ? 700 : 600,
-                        color: active ? 'var(--accent)' : 'var(--ink)',
-                      }}
-                    >
-                      {node.label}
-                      {node.kind === 'segment' && nodeMode ? ` · ${nodeMode}` : ''}
-                      {state.skipped[node.key] ? ' · 已跳过' : ''}
-                    </span>
-                    <span
-                      className="ta-muted"
-                      style={{
-                        display: '-webkit-box',
-                        fontSize: 11.5,
-                        lineHeight: 1.6,
-                        overflow: 'hidden',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                      }}
-                    >
-                      {node.text}
-                    </span>
-                  </span>
+                  {openKey === node.key ? '收起' : '记一笔'}
                 </button>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="ta-muted ta-small" style={{ marginTop: 8 }}>
-          点任意一条就跳到那一步；标「补充」的是当天没能归到具体时段的安排。
-        </p>
-      </div>
+              </div>
+            ))}
+            {[...mealNodes, ...slotNodes].map((node) => (openKey === node.key ? renderRow(node) : null))}
+
+            {/* 交通 / 景点：分类 + 逐条 */}
+            {segments.length > 0 ? (
+              <>
+                <div className="ta-board__cat">交通 · {segments.length} 段</div>
+                <ul className="ta-board__list">{segments.map((node) => renderRow(node))}</ul>
+              </>
+            ) : null}
+            {spots.length > 0 ? (
+              <>
+                <div className="ta-board__cat">景点 · {spots.length} 处</div>
+                <ul className="ta-board__list">{spots.map((node) => renderRow(node))}</ul>
+              </>
+            ) : null}
+          </section>
+        );
+      })}
     </div>
   );
 }

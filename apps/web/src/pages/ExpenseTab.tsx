@@ -204,8 +204,10 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <Tabs value={effectiveView} onChange={(_e, next) => setView(next)} sx={{ minHeight: 34 }}>
-            <Tab label="个人账单" value="personal" />
+            {/* 顺序：团队在前、个人在后 —— 默认落点也是团队（见 `useState('team')`），
+                标签顺序跟默认值反着来会让人以为点错了 */}
             <Tab label="团队账单" value="team" disabled={!canSeeTeam} />
+            <Tab label="个人账单" value="personal" />
           </Tabs>
           <div style={{ flex: 1 }} />
           {permissions.can('C05') ? (
