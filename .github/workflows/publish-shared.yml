@@ -92,7 +92,9 @@ jobs:
             echo "::error::缺少仓库 secret NPM_PUBLISH_TOKEN（需 write:packages 的 PAT/OAuth token）"
             exit 1
           fi
-          who="$(npm whoami)" || {
+          # publishConfig.registry 只作用于 npm publish；whoami 默认走 npmjs.org，
+          # 所以这里必须显式指定 GitHub Packages，否则 ENEEDAUTH（不是 token 的问题）。
+          who="$(npm whoami --registry=https://npm.pkg.github.com)" || {
             echo "::error::NPM_PUBLISH_TOKEN 无法登录 npm.pkg.github.com"
             exit 1
           }
@@ -106,10 +108,10 @@ jobs:
         run: |
           set -eu
           version="$(node -p "require('./package.json').version")"
-          if npm view "@tripatlas/shared@${version}" version >/dev/null 2>&1; then
+          if npm view "@tripatlas/shared@${version}" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
             echo "版本 $version 已在 registry，跳过发布（幂等）"
           else
-            npm publish --access restricted
+            npm publish --access restricted --registry=https://npm.pkg.github.com
             echo "已发布 @tripatlas/shared@$version"
           fi
 
