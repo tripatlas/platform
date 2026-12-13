@@ -6,18 +6,30 @@ name: publish-image
 #   于是 README / compose 里写的 `ghcr.io/tripatlas/platform:*` 长期是**死链** ——
 #   文档承诺了「一条命令拉起来」，而镜像根本不存在。构建绿 ≠ 可分发。
 #
+# 【为什么不再用 push main 直接触发】旧配置 push main 即发布，且本工作流不依赖
+#   ci.yml：ci 红（测试挂 / UI 白屏）时 latest/sha 照样入仓，与文档里
+#   「latest = main 最新一次成功构建」的承诺不符。现改为 workflow_run 监听 ci
+#   完成，只放行 conclusion == success 且 event == push 的那次运行。
+#
+#   · workflow_run 下 github.sha = 默认分支最后一次提交，≠ ci 验证过的 head_sha；
+#     所以 checkout 显式钉 github.event.workflow_run.head_sha，metadata 用
+#     context: git 从该 checkout 取 sha —— 保证 sha tag 与镜像内容一致。
+#
 # 【tag 策略】
-#   · push main        → `latest` + `sha-<短 sha>`
-#   · push vX.Y.Z tag  → `X.Y.Z` + `X.Y`（+ `latest` 不动，语义化版本才是发布依据）
-#   · 手动触发          → 同样出 `sha-*`，便于回滚到任意提交
-#   `latest` 只是「main 最新一次成功构建」的便捷别名，**不承诺不变**；
-#   生产请钉 `X.Y.Z` 或 `@sha256:...`（摘要不可变）。
+#   · ci 通过后的 main → `latest` + `sha-<短 sha>`（latest 仅此路径产出）
+#   · push vX.Y.Z tag  → `X.Y.Z` + `X.Y` + `sha-`（不覆盖 latest）
+#   · 手动触发          → 仅 `sha-<短 sha>`，用于回滚到任意提交
+#   `latest` 是**可变的开发别名**，只代表「最后一次通过 ci 的 main」，
+#   **不是生产部署标识**：每次 main 合入都会漂移，生产请钉 `X.Y.Z` 或 `@sha256:...`。
 #
 # 【为什么用 GITHUB_TOKEN 而不是 PAT】同一仓内推自己的包，`packages: write` 足够；
 #   额外 PAT 会把权限面扩大到使用者全部私有仓（这本身就是一条待还的债）。
 on:
-  push:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
+  push:
     tags: ['v*']
   workflow_dispatch:
 
@@ -36,9 +48,21 @@ env:
 jobs:
   publish:
     name: 构建并推送镜像
+    # ci 失败、被取消，或 PR 触发的 ci run，一律不发布。
+    # PR 必须挡住：checkout 的是 head_sha，PR 代码里的脚本会在 build 期执行，
+    # 而本 job 持有 packages: write —— 放行等于把写包权限交给任意 PR。
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
     steps:
+      # workflow_run 走 ci 验证过的 head_sha；push tag / 手动触发走 github.ref。
+      # 【为什么不能用 github.sha 兜底】push tag 下 github.sha 是被 tag 指向的
+      #   commit，checkout 到裸 sha 会 detached HEAD → context: git 读不到 tag ref
+      #   → semver 规则解析不出 X.Y.Z，tag 发布链断。必须保留 refs/tags/... 形态。
+      # fetch-depth: 0 让 git 上下文拿到 tag 历史，metadata 的 semver/sha 才准。
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -53,17 +77,21 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
+          # 从上面的 checkout 取 ref/sha，避免 workflow_run 下 github.sha
+          # 指向默认分支最新提交、与待发布内容不一致。
+          context: git
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            # latest 只在 ci 通过后的 main 产出；push tag / 手动触发不推。
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_run' }}
             type=sha,format=short,prefix=sha-
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},enable=${{ github.event_name == 'push' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'push' }}
           labels: |
             org.opencontainers.image.title=TripAtlas
             org.opencontainers.image.description=旅行计划 + 记账（server + web 同源托管，单容器自包含）
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha || github.sha }}
             org.opencontainers.image.licenses=MIT
 
       - name: 构建并推送
@@ -112,5 +140,7 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
             echo ""
-            echo "拉取：\`docker pull ${{ env.IMAGE }}:latest\`（私有包需先 \`docker login ghcr.io\`）"
+            echo "拉取：\`docker pull ${{ env.IMAGE }}:<上面任一 tag>\`（私有包需先 \`docker login ghcr.io\`）"
+            echo ""
+            echo "> \`latest\` 可随 main 漂移，仅供开发；生产请钉 \`X.Y.Z\` 或 \`@sha256:...\`。"
           } >> "$GITHUB_STEP_SUMMARY"
