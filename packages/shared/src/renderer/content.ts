@@ -171,9 +171,19 @@ export function renderReminderList(ctx: RenderContext, data: TripData): string {
  */
 export function renderDayCards(ctx: RenderContext, data: TripData, filter?: DayFilter): string {
   const placeMap = indexPlaces(data);
-  const days = data.days.filter(
-    (day) => filter === undefined || filter.day_no === undefined || day.day_no === filter.day_no,
-  );
+  const days = data.days.filter((day) => {
+    if (filter !== undefined && filter.day_no !== undefined && day.day_no !== filter.day_no) {
+      return false;
+    }
+    // 方式筛选同样要收敛「下面展示的具体行程」：没有该方式交通段的日子
+    // 与这个筛选无关，继续列出来只会让人以为筛选没生效。
+    if (filter !== undefined && filter.mode !== undefined) {
+      return data.segments.some(
+        (segment) => segment.day_no === day.day_no && segment.mode === filter.mode,
+      );
+    }
+    return true;
+  });
   if (days.length === 0) return '<p class="tiny">当前筛选下没有行程日</p>';
 
   const cards: string[] = [];

@@ -28,7 +28,9 @@ export interface MapViewProps {
   payload: MapPayload | null;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
-  /** 是否允许加载真实地图（分享页默认关闭 → 纯列表，省访客侧配额）。 */
+  /** 渲染器当前的日期 / 方式筛选（降级示意图据此只画相关线段）。 */
+  filter?: { day_no?: number; mode?: string };
+  /** 是否允许加载真实地图（false 时直接使用公开瓦片示意图）。 */
   enableMap?: boolean;
   /** 地点被点击时的回调。 */
   onSelectPlace?: (key: string) => void;
@@ -95,6 +97,7 @@ export function PlaceListView({
 export function MapView({
   payload,
   focusKeys = [],
+  filter,
   enableMap = true,
   onSelectPlace,
 }: MapViewProps): JSX.Element {
@@ -112,7 +115,7 @@ export function MapView({
     const adapter = getMapAdapter();
     if (!enableMap) {
       setDegraded(true);
-      setReason('本页关闭了在线地图（分享页省配额）');
+      setReason('本页关闭了在线地图，使用公开瓦片示意图');
       return undefined;
     }
     if (!adapter.isConfigured()) {
@@ -178,7 +181,12 @@ export function MapView({
           </button>
         </div>
         {fallbackView === 'sketch' ? (
-          <SketchMap payload={payload} focusKeys={focusKeys} onSelectPlace={onSelectPlace} />
+          <SketchMap
+            payload={payload}
+            focusKeys={focusKeys}
+            {...(filter ? { filter } : {})}
+            onSelectPlace={onSelectPlace}
+          />
         ) : (
           <PlaceListView payload={payload} reason="地点列表" onSelectPlace={onSelectPlace} />
         )}

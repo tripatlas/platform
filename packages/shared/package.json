@@ -1,6 +1,6 @@
 {
   "name": "@tripatlas/shared",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "type": "module",
   "description": "tripatlas 统一数据契约、核心算法引擎与同源渲染器（唯一真源）",
   "publishConfig": {

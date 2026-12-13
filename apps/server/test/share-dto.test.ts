@@ -265,15 +265,39 @@ describe('分享 DTO 白名单（分享接口的物理隔离 / 分享接口零�
     expect((after.body as { error: { code: string } }).error.code).toBe('LINK_REVOKED');
   });
 
-  it('分享链接列表不返回 token 明文', async () => {
+  it('分享链接列表向创建者返回可复制的 token，但绝不返回 token_hash', async () => {
+    const created = await harness
+      .request()
+      .post(`/api/plans/${planId}/share-links`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({});
+
     const response = await harness
       .request()
       .get(`/api/plans/${planId}/share-links`)
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(response.status).toBe(200);
+    const items = response.body as { id: string; token: string | null }[];
+    const link = items.find((item) => item.id === created.body['id']);
+    expect(link?.token).toBe(String(created.body['token']));
+
+    const serialized = JSON.stringify(response.body);
+    expect(serialized).not.toContain('token_hash');
+    expect(serialized).not.toContain('token_ciphertext');
+  });
+
+  it('匿名分享接口不返回 token 或 token 哈希', async () => {
+    const created = await harness
+      .request()
+      .post(`/api/plans/${planId}/share-links`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({});
+    const token = String(created.body['token']);
+    const response = await harness.request().get(`/api/public/plans/${token}`);
     const serialized = JSON.stringify(response.body);
     expect(serialized).not.toContain('"token"');
     expect(serialized).not.toContain('token_hash');
+    expect(serialized).not.toContain('token_ciphertext');
   });
 
   it('participant 无权管理分享链接（share:manage）', async () => {

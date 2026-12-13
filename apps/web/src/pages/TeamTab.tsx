@@ -78,7 +78,8 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   const [notice, setNotice] = useState<string | null>(null);
 
   const rows = members ?? [];
-  const shareLinks = links ?? [];
+  // 撤销的链接记录仍在服务端（审计可追溯），但不再出现在「可用分享链接」列表里。
+  const shareLinks = (links ?? []).filter((link) => !link.revoked);
 
   /** 邀请成员。 */
   const handleInvite = async (): Promise<void> => {
@@ -260,7 +261,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
           ) : null}
           {newLinkUrl ? (
             <div className="ta-notice ta-notice--info" data-testid="new-share-link">
-              新链接已生成（令牌仅此一次可见）：
+              新链接已生成（下方随时可以再次复制）：
               <code style={{ marginLeft: 6 }}>{newLinkUrl}</code>
               <Button
                 size="small"
@@ -272,7 +273,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
             </div>
           ) : null}
           {shareLinks.map((link) => {
-            const url = `${window.location.origin}/s/${link.token ?? ''}`;
+            const url = link.token ? `${window.location.origin}/s/${link.token}` : '';
             return (
               <div
                 key={link.id}
@@ -280,20 +281,28 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                 data-testid={`share-link-${link.id}`}
               >
                 <span>
-                  {link.revoked ? '已撤销' : '生效中'} ·{' '}
+                  生效中 ·{' '}
                   {link.expires_at
                     ? `剩余 ${formatRelative(link.expires_at)}`
                     : '永久'}
                   {link.include_budget ? ' · 含预算估算' : ''}
                   {link.show_members ? ' · 含成员名单' : ''}
                 </span>
-                <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {url}
-                </code>
-                <Button size="small" onClick={() => void handleCopy(url)}>
-                  复制
-                </Button>
-                {permissions.can('C13') && !link.revoked ? (
+                {url ? (
+                  <>
+                    <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {url}
+                    </code>
+                    <Button size="small" onClick={() => void handleCopy(url)}>
+                      复制
+                    </Button>
+                  </>
+                ) : (
+                  <span className="ta-small ta-muted" style={{ flex: 1, minWidth: 0 }}>
+                    令牌创建于旧版本，无法恢复；撤销后重新创建即可获得可复制链接。
+                  </span>
+                )}
+                {permissions.can('C13') ? (
                   <Button
                     size="small"
                     color="error"
@@ -302,13 +311,13 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                     撤销
                   </Button>
                 ) : null}
-                {copied === url ? <span className="ta-small">已复制 ✓</span> : null}
+                {url && copied === url ? <span className="ta-small">已复制 ✓</span> : null}
               </div>
             );
           })}
         </div>
         <div className="ta-notice ta-notice--info" style={{ marginTop: 12 }}>
-          ⓘ 分享内容仅含行程，不含任何账单与成员账目信息。
+          ⓘ 分享内容仅含行程，不含任何账单与成员账目信息。链接令牌对创建者一直可见、可随时复制；撤销后立即失效并从列表移除。
         </div>
       </Paper>
 

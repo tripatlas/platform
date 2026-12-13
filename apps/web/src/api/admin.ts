@@ -44,23 +44,135 @@ export interface AdminQuery {
   [key: string]: string | number | undefined;
 }
 
+/* ── 传输层归一化 ─────────────────────────────────────────────────
+ * 服务端 `parsePagination` 只读 `page` / `pageSize`，而本地调用方统一传
+ * `page_size`（见 `data/repository.ts`）。这里只在传输层改名，
+ * `AdminQuery.page_size` 字段保持不变（其它地方仍在使用）。
+ * 服务端列表项的字段名也与前端 DTO 不同，逐字段挑选映射，避免 undefined。
+ * 全部用 `unknown` + 类型守卫解析，不使用 `any`。
+ * --------------------------------------------------------------- */
+
+/** 是否为普通对象（非数组、非 null）。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 安全取普通对象。 */
+function asRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+/** 安全取字符串。 */
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+/** 安全取有限数字（兼容字符串形式的数字）。 */
+function toNumber(value: unknown, fallback = 0): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+}
+
+/** 查询参数归一化：`page_size` → `pageSize`，其余原样透传。 */
+function toWireQuery(query: AdminQuery): Record<string, string | number | undefined> {
+  const wire: Record<string, string | number | undefined> = {};
+  for (const [key, value] of Object.entries(query)) {
+    wire[key === 'page_size' ? 'pageSize' : key] = value;
+  }
+  return wire;
+}
+
+/** 计划列表项：server DTO → web DTO。 */
+function mapPlan(raw: unknown): AdminPlanListItem {
+  const r = asRecord(raw);
+  const owner = asRecord(r['owner']);
+  return {
+    id: str(r['id']),
+    title: str(r['name']),
+    owner_user_id: str(owner['id']),
+    owner_display_name: str(owner['display_name']),
+    created_at: str(r['created_at']),
+    member_count: toNumber(r['member_count']),
+    itinerary_version_count: toNumber(r['itinerary_version_count']),
+    status: str(r['status'], 'active') as AdminPlanListItem['status'],
+  };
+}
+
+/** 用户列表项：server DTO → web DTO。 */
+function mapUser(raw: unknown): AdminUserListItem {
+  const r = asRecord(raw);
+  const item: AdminUserListItem = {
+    id: str(r['id']),
+    display_name: str(r['display_name']),
+    email_masked: str(r['email_masked']),
+    platform_role: str(r['platform_role'], 'user') as AdminUserListItem['platform_role'],
+    status: str(r['status'], 'active') as AdminUserListItem['status'],
+    registered_at: str(r['created_at']),
+    has_plans: toNumber(r['plan_count']) > 0,
+  };
+  const bannedUntil = r['banned_until'];
+  if (typeof bannedUntil === 'string') item.banned_until = bannedUntil;
+  const lastLoginAt = r['last_login_at'];
+  if (typeof lastLoginAt === 'string') item.last_login_at = lastLoginAt;
+  return item;
+}
+
+/** 审计日志项：server DTO → web DTO（缺 display name 时退化为 user id）。 */
+function mapAudit(raw: unknown): AuditLog {
+  const r = asRecord(raw);
+  const actorUserId = str(r['actor_user_id']);
+  const item: AuditLog = {
+    id: str(r['id']),
+    created_at: str(r['created_at']),
+    actor_user_id: actorUserId,
+    actor_display_name: str(r['actor_display_name']) || actorUserId,
+    action: str(r['action']),
+    target_type: str(r['target_type']),
+    target_id: str(r['target_id']),
+    result: str(r['result'], 'success') as AuditLog['result'],
+  };
+  const ip = r['ip'];
+  if (typeof ip === 'string') item.ip = ip;
+  const userAgent = r['user_agent'];
+  if (typeof userAgent === 'string') item.user_agent = userAgent;
+  const reason = r['reason'];
+  if (typeof reason === 'string') item.reason = reason;
+  return item;
+}
+
+/** 分页外壳：server 响应 → web `PagedResponse<T>`。 */
+function mapPaged<T>(raw: unknown, mapItem: (raw: unknown) => T): PagedResponse<T> {
+  const r = asRecord(raw);
+  const items = Array.isArray(r['items']) ? r['items'].map(mapItem) : [];
+  return {
+    items,
+    total: toNumber(r['total']),
+    page: toNumber(r['page'], 1),
+    page_size: toNumber(r['pageSize'] ?? r['page_size'], 20),
+  };
+}
+
 /** 平台管理接口。 */
 export const adminApi = {
   /** 全平台计划列表（只读）。 */
   listPlans: (query: AdminQuery) =>
-    request<PagedResponse<AdminPlanListItem>>('/api/admin/plans', {
-      query: query as Record<string, string | number | undefined>,
-    }),
+    request<unknown>('/api/admin/plans', {
+      query: toWireQuery(query),
+    }).then((raw) => mapPaged(raw, mapPlan)),
   /** 全平台用户列表（邮箱脱敏）。 */
   listUsers: (query: AdminQuery) =>
-    request<PagedResponse<AdminUserListItem>>('/api/admin/users', {
-      query: query as Record<string, string | number | undefined>,
-    }),
+    request<unknown>('/api/admin/users', {
+      query: toWireQuery(query),
+    }).then((raw) => mapPaged(raw, mapUser)),
   /** 审计日志列表（**只增不改、不可删除**）。 */
   listAuditLogs: (query: AdminQuery) =>
-    request<PagedResponse<AuditLog>>('/api/admin/audit-logs', {
-      query: query as Record<string, string | number | undefined>,
-    }),
+    request<unknown>('/api/admin/audit-logs', {
+      query: toWireQuery(query),
+    }).then((raw) => mapPaged(raw, mapAudit)),
   /** 封禁用户（**必须填写理由**；不能禁自己）。 */
   banUser: (userId: string, body: { reason: string; banned_until?: string }) =>
     request<{ id: string; status: string; banned_until?: string }>(

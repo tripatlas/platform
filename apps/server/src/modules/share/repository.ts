@@ -19,6 +19,7 @@ export interface ShareLinkRow extends Row {
   id: string;
   plan_id: string;
   token_hash: string;
+  token_ciphertext: string | null;
   created_by: string;
   include_budget: number;
   show_members: number;
@@ -82,7 +83,7 @@ export class ShareRepository {
     return rows[0];
   }
 
-  /** 列出计划的全部分享链接（**不含 token 明文**）。 */
+  /** 列出计划的全部分享链接（令牌密文由服务层按需解密）。 */
   async listByPlan(planId: string): Promise<ShareLinkRow[]> {
     const { rows } = await this.db.query<ShareLinkRow>(
       'SELECT * FROM share_links WHERE plan_id = ? ORDER BY created_at DESC, id ASC',
@@ -119,6 +120,7 @@ export class ShareRepository {
     id: string;
     planId: string;
     tokenHash: string;
+    tokenCiphertext: string;
     createdBy: string;
     includeBudget: boolean;
     showMembers: boolean;
@@ -129,14 +131,15 @@ export class ShareRepository {
     createdAt: string;
   }): Promise<void> {
     await this.db.exec(
-      `INSERT INTO share_links (id, plan_id, token_hash, created_by, include_budget, show_members,
-                                include_notes, expires_at, password_hash, max_views, view_count,
-                                revoked, created_at, failed_attempts)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0)`,
+      `INSERT INTO share_links (id, plan_id, token_hash, token_ciphertext, created_by, include_budget,
+                                show_members, include_notes, expires_at, password_hash, max_views,
+                                view_count, revoked, created_at, failed_attempts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0)`,
       [
         input.id,
         input.planId,
         input.tokenHash,
+        input.tokenCiphertext,
         input.createdBy,
         input.includeBudget ? 1 : 0,
         input.showMembers ? 1 : 0,

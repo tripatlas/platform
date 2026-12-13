@@ -480,6 +480,20 @@ p {
   padding: 14px 16px 40px;
 }
 
+/* 「在路上」：左侧当前节点 + 右侧接下来的节点；窄屏单列，不把一天摊平成一条长页 */
+.ta-live {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .ta-live {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .ta-board__head {
   display: flex;
   align-items: center;

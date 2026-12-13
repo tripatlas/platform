@@ -53,7 +53,7 @@ import { SyncRepository } from './modules/sync/repository.js';
  * 【必须跟着发布走】发布 tag 时一起改 —— 它是「线上到底跑的是哪版」的唯一凭据，
  * 落后于 package.json 会让排障时误判「线上到底跑的是哪版」。
  */
-export const SERVER_VERSION = '0.2.4';
+export const SERVER_VERSION = '0.3.0';
 
 /** 应用上下文 —— 全部依赖的聚合。 */
 export interface AppContext {
@@ -154,7 +154,13 @@ export function createApp(context: AppContext): Express {
   app.use(
     '/api/public',
     createPublicShareRouter(
-      { db, share: context.share, logger, cache: shareCache },
+      {
+        db,
+        share: context.share,
+        logger,
+        cache: shareCache,
+        tokenSecret: config.secretKey,
+      },
       { windowMs: config.shareRateWindowSec * 1000, max: config.shareRateMax },
     ),
   );
@@ -190,7 +196,14 @@ export function createApp(context: AppContext): Express {
   app.use(
     '/api/plans',
     createShareLinksRouter(
-      { db, share: context.share, logger, cache: shareCache, members: context.members },
+      {
+        db,
+        share: context.share,
+        logger,
+        cache: shareCache,
+        tokenSecret: config.secretKey,
+        members: context.members,
+      },
       rbacDeps,
     ),
   );

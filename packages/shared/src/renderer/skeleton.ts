@@ -216,8 +216,16 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
 .maphint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:12.5px;color:var(--muted);text-align:center;line-height:1.9;padding:0 24px}
 /* 导出行程示意图（内联 SVG，零 key、零外网） */
 .mpsvg{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
-.mpsvg__stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.mpsvg__stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
 .mpsvg__canvas{max-width:100%;max-height:100%;width:auto;height:auto}
+.mpsvg__view{position:absolute;inset:0;overflow:hidden;background:#eef2f5;cursor:grab;touch-action:none;user-select:none}
+.mpsvg__view.dragging{cursor:grabbing}
+.mpsvg__tiles{position:absolute;inset:0}
+.mpsvg__tiles img{position:absolute;width:256px;height:256px;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.mpsvg__overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.mpsvg__zoom{position:absolute;right:14px;bottom:14px;z-index:3;display:flex;flex-direction:column;gap:6px}
+.mpsvg__zoom button{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--accent);font-size:17px;font-weight:700;line-height:1;cursor:pointer;box-shadow:var(--shadow-sm);font-family:inherit}
+.mpsvg__zoom button:hover{background:var(--soft);border-color:var(--accent-line)}
 .mpsvg__head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px 4px;font-size:11.5px;color:var(--sub)}
 .mpsvg__lgs{margin-left:auto;display:flex;align-items:center;gap:10px}
 .mpsvg__lg{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}

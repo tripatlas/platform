@@ -210,8 +210,8 @@ export const amapAdapter: MapAdapter = {
           const targets = keys
             .map((key) => markerByKey.get(key))
             .filter((marker): marker is unknown => marker !== undefined);
-          if (targets.length === 0) return;
-          map.setFitView(targets);
+          // 空数组 = 清空筛选，回到全程总览（与腾讯适配器同一语义）。
+          map.setFitView(targets.length > 0 ? targets : [...markerByKey.values()]);
         },
         destroy: () => {
           try {

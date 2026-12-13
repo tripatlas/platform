@@ -6,7 +6,14 @@
  * - 分享链接口令同样用 scrypt（分享链接规格：4–6 位数字，慢哈希存储）；
  * - session / 分享 token 只落库 `sha256(token)`，明文仅在创建时返回一次。
  */
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto';
 
 /** scrypt 参数（N=16384, r=8, p=1）。 */
 const SCRYPT_N = 16384;
@@ -29,6 +36,42 @@ export function newShareToken(): string {
 /** 计算内容的 sha256 十六进制摘要（用于 token_hash 落库）。 */
 export function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+/** 可恢复凭证的对称加密算法（分享令牌需要「创建者随时可复制」）。 */
+const SECRET_CIPHER = 'aes-256-gcm';
+const SECRET_IV_BYTES = 12;
+
+/**
+ * 用应用密钥加密一段明文，返回可落库的 `v1.iv.tag.ciphertext`。
+ *
+ * 【为什么不用明文】数据库备份 / 误导出时不应直接泄露仍可访问的分享令牌；
+ * 加密后即便拿到库，没有 `SECRET_KEY` 也解不开。
+ */
+export function encryptSecret(plain: string, secret: string): string {
+  const key = createHash('sha256').update(secret, 'utf8').digest();
+  const iv = randomBytes(SECRET_IV_BYTES);
+  const cipher = createCipheriv(SECRET_CIPHER, key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return ['v1', iv.toString('base64url'), tag.toString('base64url'), encrypted.toString('base64url')].join('.');
+}
+
+/** 解密 `encryptSecret` 的产物；密钥不对 / 格式损坏返回 `null`（不抛给调用方）。 */
+export function decryptSecret(payload: string, secret: string): string | null {
+  const parts = payload.split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') return null;
+  try {
+    const key = createHash('sha256').update(secret, 'utf8').digest();
+    const iv = Buffer.from(parts[1] ?? '', 'base64url');
+    const tag = Buffer.from(parts[2] ?? '', 'base64url');
+    const data = Buffer.from(parts[3] ?? '', 'base64url');
+    const decipher = createDecipheriv(SECRET_CIPHER, key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 }
 
 /**

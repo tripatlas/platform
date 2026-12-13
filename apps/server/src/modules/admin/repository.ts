@@ -52,6 +52,7 @@ export interface AdminUserListItem {
 export interface AdminAuditListItem {
   id: string;
   actor_user_id: string;
+  actor_display_name: string;
   actor_role: string;
   action: string;
   target_type: string;
@@ -154,6 +155,7 @@ interface UserListRow extends Row {
 interface AuditRow extends Row {
   id: string;
   actor_user_id: string;
+  actor_display_name: string;
   actor_role: string;
   action: string;
   target_type: string;
@@ -331,41 +333,42 @@ export class AdminRepository {
 
   /** 审计日志列表（API-A）。 */
   async listAuditLogs(query: AdminAuditQuery): Promise<{ items: AdminAuditListItem[]; total: number }> {
+    // 全部列名带 `a.` 前缀：JOIN users 后 `created_at` 等列会重名，不限定会报 ambiguous。
     const where: string[] = ['1 = 1'];
     const params: (string | number | null)[] = [];
 
     if (query.actorUserId) {
-      where.push('actor_user_id = ?');
+      where.push('a.actor_user_id = ?');
       params.push(query.actorUserId);
     }
     if (query.targetType) {
-      where.push('target_type = ?');
+      where.push('a.target_type = ?');
       params.push(query.targetType);
     }
     if (query.targetId) {
-      where.push('target_id = ?');
+      where.push('a.target_id = ?');
       params.push(query.targetId);
     }
     if (query.action) {
-      where.push('action LIKE ?');
+      where.push('a.action LIKE ?');
       params.push(`${query.action}%`);
     }
     if (query.result) {
-      where.push('result = ?');
+      where.push('a.result = ?');
       params.push(query.result);
     }
     if (query.from) {
-      where.push('created_at >= ?');
+      where.push('a.created_at >= ?');
       params.push(query.from);
     }
     if (query.to) {
-      where.push('created_at <= ?');
+      where.push('a.created_at <= ?');
       params.push(query.to);
     }
 
     const whereSql = where.join(' AND ');
     const { rows: countRows } = await this.db.query<{ total: number }>(
-      `SELECT COUNT(*) AS total FROM audit_log WHERE ${whereSql}`,
+      `SELECT COUNT(*) AS total FROM audit_log a WHERE ${whereSql}`,
       params,
     );
     const total = Number(countRows[0]?.total ?? 0);
@@ -376,11 +379,13 @@ export class AdminRepository {
     const direction = query.order === 'asc' ? 'ASC' : 'DESC';
 
     const { rows } = await this.db.query<AuditRow>(
-      `SELECT id, actor_user_id, actor_role, action, target_type, target_id, result,
-              before_snapshot, after_snapshot, reason, ip, user_agent, created_at
-         FROM audit_log
+      `SELECT a.id, a.actor_user_id, COALESCE(u.display_name, a.actor_user_id) AS actor_display_name,
+              a.actor_role, a.action, a.target_type, a.target_id, a.result,
+              a.before_snapshot, a.after_snapshot, a.reason, a.ip, a.user_agent, a.created_at
+         FROM audit_log a
+         LEFT JOIN users u ON u.id = a.actor_user_id
         WHERE ${whereSql}
-        ORDER BY ${sortColumn} ${direction}, id DESC
+        ORDER BY a.${sortColumn} ${direction}, a.id DESC
         LIMIT ? OFFSET ?`,
       [...params, query.pageSize, (query.page - 1) * query.pageSize],
     );
@@ -487,6 +492,7 @@ function toAuditItem(row: AuditRow): AdminAuditListItem {
   return {
     id: row.id,
     actor_user_id: row.actor_user_id,
+    actor_display_name: row.actor_display_name,
     actor_role: row.actor_role,
     action: row.action,
     target_type: row.target_type,

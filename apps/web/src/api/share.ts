@@ -29,13 +29,13 @@ export interface CreateShareLinkInput {
 
 /** 分享接口。 */
 export const shareApi = {
-  /** 创建分享链接（令牌明文**仅在此处返回一次**）。 */
+  /** 创建分享链接。 */
   create: (planId: string, body: CreateShareLinkInput) =>
     request<ShareLinkCreated>(`/api/plans/${encodeURIComponent(planId)}/share-links`, {
       method: 'POST',
       body,
     }),
-  /** 列出分享链接（**无 token 明文**）。 */
+  /** 列出分享链接（仅 `share:manage` 成员可读；令牌可再次复制）。 */
   list: (planId: string) =>
     request<ShareLinkMeta[]>(`/api/plans/${encodeURIComponent(planId)}/share-links`),
   /** 撤销分享链接（立即 410）。 */

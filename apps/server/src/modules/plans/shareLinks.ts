@@ -68,7 +68,7 @@ export function createShareLinksRouter(deps: ShareLinksDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // S02 列出分享链接（**不含 token 明文**）
+  // S02 列出分享链接（仅 share:manage；令牌密文在此解密，创建者可随时复制）
   router.get(
     '/:planId/share-links',
     requireAuth(rbac),

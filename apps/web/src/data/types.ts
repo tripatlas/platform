@@ -118,11 +118,11 @@ export interface ShareLinkMeta {
   id: string;
   plan_id: string;
   /**
-   * 令牌明文 —— **仅本地模式**用于把 `/s/:token` 解析回计划。
-   * 远端模式下服务端只存 `token_hash`，明文仅在创建时返回一次；
-   * 本字段**永远不会**被发往服务端，也不进入任何列表接口的响应。
+   * 令牌明文 —— 本地模式用于把 `/s/:token` 解析回计划；
+   * 远端模式仅对有 `share:manage` 的成员返回（服务端存加密密文，可随时复制同一 URL）。
+   * 匿名公开接口只按 token 哈希查找，**不会**反查或返回令牌。
    */
-  token?: string;
+  token?: string | null;
   include_budget: boolean;
   show_members: boolean;
   include_notes: boolean;

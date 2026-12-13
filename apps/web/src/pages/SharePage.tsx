@@ -6,7 +6,8 @@
  * - **只行程**：分享内容**只含行程域**，不含账单、结算、票据、成员联系方式
  *   （物理隔离）；
  * - 行程内容**完全由同源渲染器产出**，与 App 内所见一致；
- * - 地图默认**不加载**（纯列表），降低访客侧配额消耗。
+ * - 地图：开启真实在线地图（配置 `VITE_AMAP_KEY` 时）；未配置仍降级为
+ *   自带示意图 + 高德公开瓦片，不会白屏。
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -145,8 +146,8 @@ export function SharePage(): JSX.Element {
       </div>
 
       <div style={{ height: 'calc(100vh - 190px)', minHeight: 420 }}>
-        {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致 */}
-        <TripSurface data={trip} enableMap={false} height="100%" />
+        {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致；分享页也加载真实在线地图 */}
+        <TripSurface data={trip} enableMap={true} height="100%" />
       </div>
 
       {budget ? (

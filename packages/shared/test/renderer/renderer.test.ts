@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTECTED_TOKENS } from '../../src/styles/index.js';
 import {
   buildMapPayload,
+  renderDayCards,
   renderTripFragment,
   renderTripHtml,
   buildRuntimeScript,
@@ -118,6 +119,37 @@ describe('G · 三个 Tab 与骨架结构', () => {
     expect(onlyTrip).toContain('data-panel="trip"');
     // 三个 Tab 的标题也只出现被保留的那个
     expect(onlyTrip).not.toContain('>总览与提醒<');
+  });
+});
+
+describe('G · 行程筛选联动（日期 / 方式都作用于日卡片）', () => {
+  const ctx = buildRenderContext();
+
+  it('日期筛选只保留当天', () => {
+    const html = renderDayCards(ctx, trip, { day_no: 2 });
+    const days = [...html.matchAll(/data-d="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(days).toEqual([2]);
+  });
+
+  it('方式筛选只保留含该方式交通段的日子', () => {
+    const mode = trip.segments[0]?.mode;
+    expect(mode).toBeDefined();
+    const expected = trip.days
+      .filter((day) => trip.segments.some((segment) => segment.day_no === day.day_no && segment.mode === mode))
+      .map((day) => day.day_no);
+    const html = renderDayCards(ctx, trip, { mode });
+    const days = [...html.matchAll(/data-d="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(days).toEqual(expected);
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.length).toBeLessThan(trip.days.length);
+  });
+
+  it('日期 + 方式取交集，其他日子不出现', () => {
+    const segment = trip.segments.find((item) => item.day_no === 2) ?? trip.segments[0];
+    expect(segment).toBeDefined();
+    const html = renderDayCards(ctx, trip, { day_no: segment!.day_no, mode: segment!.mode });
+    const days = [...html.matchAll(/data-d="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(days).toEqual([segment!.day_no]);
   });
 });
 

@@ -124,7 +124,14 @@ export function AdminPage(): JSX.Element {
         />
       </div>
 
-      <Tabs value={tab} onChange={(_e, next: AdminTab) => setTab(next)} sx={{ mb: 2 }}>
+      <Tabs
+        value={tab}
+        onChange={(_e, next: AdminTab) => {
+          setTab(next);
+          setPage(1);
+        }}
+        sx={{ mb: 2 }}
+      >
         <Tab label="全平台计划" value="plans" />
         <Tab label="用户管理" value="users" />
         <Tab label="审计日志" value="audit" />
@@ -139,6 +146,15 @@ export function AdminPage(): JSX.Element {
       {tab === 'plans' ? (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>全平台旅行计划（只读）</div>
+          {plans.error ? (
+            <div
+              className="ta-notice ta-notice--danger"
+              style={{ marginBottom: 8 }}
+              data-testid="admin-plans-error"
+            >
+              加载失败：{plans.error.message}
+            </div>
+          ) : null}
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: 'var(--bg)' }}>
@@ -185,6 +201,15 @@ export function AdminPage(): JSX.Element {
       {tab === 'users' ? (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>用户管理</div>
+          {users.error ? (
+            <div
+              className="ta-notice ta-notice--danger"
+              style={{ marginBottom: 8 }}
+              data-testid="admin-users-error"
+            >
+              加载失败：{users.error.message}
+            </div>
+          ) : null}
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: 'var(--bg)' }}>
@@ -271,6 +296,15 @@ export function AdminPage(): JSX.Element {
       {tab === 'audit' ? (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>审计日志</div>
+          {audits.error ? (
+            <div
+              className="ta-notice ta-notice--danger"
+              style={{ marginBottom: 8 }}
+              data-testid="admin-audit-error"
+            >
+              加载失败：{audits.error.message}
+            </div>
+          ) : null}
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: 'var(--bg)' }}>

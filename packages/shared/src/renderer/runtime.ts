@@ -43,12 +43,15 @@ import {
   renderStayList,
   transitOf,
 } from './content.js';
+import { worldXY } from './mapSketch.js';
 
 /**
  * 需要内联到浏览器运行时的**常量**（值来自 `../constants` 单一真源）。
  */
 const INLINE_CONSTANTS: ReadonlyArray<{ name: string; value: unknown }> = [
   { name: 'BUDGET_CATEGORIES', value: BUDGET_CATEGORIES },
+  // 地图瓦片边长：`worldXY` 的自由变量，导出地图控制器与静态示意图共用同一口径。
+  { name: 'TILE', value: 256 },
 ];
 
 /** 需要内联到浏览器运行时的渲染函数（顺序固定，保证产物确定性）。 */
@@ -85,6 +88,8 @@ const INLINE_ENGINE = [
   summarizeBudget,
   summarizeBudgetByCategory,
   filterBudgetItems,
+  // 导出 HTML 的交互地图：瓦片选级 / 落点投影必须与静态示意图同一份实现。
+  worldXY,
 ] as const;
 
 
@@ -256,6 +261,298 @@ if (collapseBox) {
 applyTripFilter();
 applyCostFilter();
 
+/* ── 导出 HTML 地图：公开瓦片 + 拖拽 / 缩放 ─────────────────────
+ * 静态 SVG 是不执行 JS 时的降级底图；脚本跑起来后换成真实瓦片平面，
+ * 滚轮 / 双击 / 按钮缩放，拖拽平移，始终不需要任何地图 key。 */
+function tileUrl(x, y, z) {
+  var host = 'webrd0' + (((x + y) % 4) + 1) + '.is.autonavi.com';
+  return 'https://' + host + '/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=' + x + '&y=' + y + '&z=' + z;
+}
+
+function initInteractiveMap(mapData) {
+  var mapEl = document.getElementById('map');
+  var appEl = document.getElementById('app');
+  if (!mapEl || !appEl) return;
+  // App / Web / 分享页的 #map 由宿主 MapView 接管；只有独立打开的导出文件升级。
+  if (appEl.getAttribute('data-layout') === 'embedded') return;
+  var stages = mapEl.querySelectorAll ? mapEl.querySelectorAll('.mpsvg__stage') : [];
+  var stage = stages && stages[0];
+  if (!stage || typeof stage.querySelector !== 'function') return;
+
+  if (!mapData.places || mapData.places.length === 0) return;
+  var places = [];
+  var i;
+  for (i = 0; i < mapData.places.length; i += 1) {
+    var place = mapData.places[i];
+    if (typeof place.lat === 'number' && typeof place.lng === 'number') places.push(place);
+  }
+  if (places.length === 0) return;
+
+  var view = document.createElement('div');
+  view.className = 'mpsvg__view';
+  var tileBox = document.createElement('div');
+  tileBox.className = 'mpsvg__tiles';
+  var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'mpsvg__overlay');
+  view.appendChild(tileBox);
+  view.appendChild(svg);
+  stage.innerHTML = '';
+  stage.appendChild(view);
+
+  var tools = document.createElement('div');
+  tools.className = 'mpsvg__zoom';
+  var zin = document.createElement('button');
+  zin.type = 'button';
+  zin.textContent = '＋';
+  zin.title = '放大';
+  var zout = document.createElement('button');
+  zout.type = 'button';
+  zout.textContent = '－';
+  zout.title = '缩小';
+  var zreset = document.createElement('button');
+  zreset.type = 'button';
+  zreset.textContent = '⟲';
+  zreset.title = '回到全程视野';
+  tools.appendChild(zin);
+  tools.appendChild(zout);
+  tools.appendChild(zreset);
+  stage.appendChild(tools);
+
+  var MINZ = 3;
+  var MAXZ = 17;
+  var state = { z: 4, cx: 0, cy: 0 };
+  var w = stage.clientWidth || 800;
+  var h = stage.clientHeight || 600;
+  var visiblePlaces = places;
+  var visibleSegments = mapData.segments || [];
+
+  function boundsAt(z) {
+    var minX = Infinity;
+    var minY = Infinity;
+    var maxX = -Infinity;
+    var maxY = -Infinity;
+    var source = visiblePlaces.length > 0 ? visiblePlaces : places;
+    for (var k = 0; k < source.length; k += 1) {
+      var pt = worldXY(source[k].lng, source[k].lat, z);
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
+  }
+
+  function fit() {
+    w = stage.clientWidth || w;
+    h = stage.clientHeight || h;
+    var z = MAXZ;
+    var box = boundsAt(z);
+    while (z > MINZ && (box.maxX - box.minX > w * 0.88 || box.maxY - box.minY > h * 0.88)) {
+      z -= 1;
+      box = boundsAt(z);
+    }
+    if (box.maxX - box.minX < 1e-6 && box.maxY - box.minY < 1e-6) {
+      z = 12;
+      box = boundsAt(z);
+    }
+    state.z = z;
+    state.cx = (box.minX + box.maxX) / 2;
+    state.cy = (box.minY + box.maxY) / 2;
+    render();
+  }
+
+  function addSvg(name, attrs) {
+    var node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    var key;
+    for (key in attrs) {
+      if (Object.prototype.hasOwnProperty.call(attrs, key)) node.setAttribute(key, attrs[key]);
+    }
+    return node;
+  }
+
+  function render() {
+    var z = state.z;
+    var n = Math.pow(2, z);
+    var left = state.cx - w / 2;
+    var top = state.cy - h / 2;
+    var tx0 = Math.floor(left / TILE);
+    var tx1 = Math.floor((left + w) / TILE);
+    var ty0 = Math.max(0, Math.floor(top / TILE));
+    var ty1 = Math.min(n - 1, Math.floor((top + h) / TILE));
+    var html = '';
+    var count = 0;
+    var ty;
+    var tx;
+    for (ty = ty0; ty <= ty1 && count < 80; ty += 1) {
+      for (tx = tx0; tx <= tx1 && count < 80; tx += 1) {
+        var wrapped = ((tx % n) + n) % n;
+        html += '<img alt="" src="' + tileUrl(wrapped, ty, z) + '" style="left:' +
+          (tx * TILE - left) + 'px;top:' + (ty * TILE - top) +
+          'px" referrerpolicy="no-referrer">';
+        count += 1;
+      }
+    }
+    tileBox.innerHTML = html;
+
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+
+    var segs = visibleSegments;
+    for (var s = 0; s < segs.length; s += 1) {
+      var seg = segs[s];
+      if (!seg.from || !seg.to) continue;
+      if (typeof seg.from.lat !== 'number' || typeof seg.from.lng !== 'number') continue;
+      if (typeof seg.to.lat !== 'number' || typeof seg.to.lng !== 'number') continue;
+      var a = worldXY(seg.from.lng, seg.from.lat, z);
+      var b = worldXY(seg.to.lng, seg.to.lat, z);
+      svg.appendChild(
+        addSvg('line', {
+          x1: a.x - left,
+          y1: a.y - top,
+          x2: b.x - left,
+          y2: b.y - top,
+          stroke: mapData.mode_colors[seg.mode] || '#64748b',
+          'stroke-width': '3',
+          'stroke-linecap': 'round',
+          opacity: '0.85'
+        })
+      );
+    }
+
+    var placed = [];
+    for (var p = 0; p < visiblePlaces.length; p += 1) {
+      var point = visiblePlaces[p];
+      var pos = worldXY(point.lng, point.lat, z);
+      var x = pos.x - left;
+      var y = pos.y - top;
+      if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue;
+      var dot = addSvg('circle', {
+        cx: x, cy: y, r: 5, fill: '#0f766e', stroke: '#fff', 'stroke-width': 2
+      });
+      var title = addSvg('title', {});
+      title.textContent = point.name;
+      dot.appendChild(title);
+      svg.appendChild(dot);
+
+      var tw = Math.min(180, String(point.name).length * 11 + 8);
+      var flip = x > w - tw - 20;
+      var lx = flip ? x - 8 : x + 8;
+      var box = { x1: flip ? lx - tw : lx, y1: y - 11, x2: flip ? lx : lx + tw, y2: y + 5 };
+      var clash = false;
+      for (var c = 0; c < placed.length; c += 1) {
+        var other = placed[c];
+        if (!(box.x2 < other.x1 || box.x1 > other.x2 || box.y2 < other.y1 || box.y1 > other.y2)) {
+          clash = true;
+          break;
+        }
+      }
+      if (clash) continue;
+      placed.push(box);
+      var text = addSvg('text', {
+        x: lx, y: y + 4, 'text-anchor': flip ? 'end' : 'start', 'class': 'mpsvg__lb'
+      });
+      text.textContent = point.name;
+      svg.appendChild(text);
+    }
+  }
+
+  function zoomAt(delta, px, py) {
+    var oldZ = state.z;
+    var nextZ = Math.max(MINZ, Math.min(MAXZ, oldZ + delta));
+    if (nextZ === oldZ) return;
+    var scale = Math.pow(2, nextZ - oldZ);
+    var worldX = (state.cx - w / 2 + px) * scale;
+    var worldY = (state.cy - h / 2 + py) * scale;
+    state.z = nextZ;
+    state.cx = worldX - px + w / 2;
+    state.cy = worldY - py + h / 2;
+    render();
+  }
+
+  zin.addEventListener('click', function () { zoomAt(1, w / 2, h / 2); });
+  zout.addEventListener('click', function () { zoomAt(-1, w / 2, h / 2); });
+  zreset.addEventListener('click', fit);
+
+  view.addEventListener('wheel', function (ev) {
+    ev.preventDefault();
+    var rect = view.getBoundingClientRect();
+    zoomAt(ev.deltaY < 0 ? 1 : -1, ev.clientX - rect.left, ev.clientY - rect.top);
+  }, { passive: false });
+
+  var drag = null;
+  view.addEventListener('pointerdown', function (ev) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    try { view.setPointerCapture(ev.pointerId); } catch (e) {}
+    view.classList.add('dragging');
+  });
+  view.addEventListener('pointermove', function (ev) {
+    if (!drag || (drag.id !== undefined && ev.pointerId !== drag.id)) return;
+    var dx = ev.clientX - drag.x;
+    var dy = ev.clientY - drag.y;
+    drag.x = ev.clientX;
+    drag.y = ev.clientY;
+    state.cx -= dx;
+    state.cy -= dy;
+    render();
+  });
+  function endDrag() {
+    drag = null;
+    view.classList.remove('dragging');
+  }
+  view.addEventListener('pointerup', endDrag);
+  view.addEventListener('pointercancel', endDrag);
+  view.addEventListener('pointerleave', function () { if (drag) endDrag(); });
+  view.addEventListener('dblclick', function (ev) {
+    var rect = view.getBoundingClientRect();
+    zoomAt(1, ev.clientX - rect.left, ev.clientY - rect.top);
+  });
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      w = stage.clientWidth || w;
+      h = stage.clientHeight || h;
+      render();
+    }, 120);
+  });
+
+  // 行程筛选与地图联动：日期 / 方式只保留相关段，落点随段端点收敛。
+  function applyMapFilter(detail) {
+    var dayNo = typeof detail.day_no === 'number' ? detail.day_no : 0;
+    var mode = typeof detail.mode === 'string' ? detail.mode : '';
+    if (!dayNo && !mode) {
+      visiblePlaces = places;
+      visibleSegments = mapData.segments || [];
+      fit();
+      return;
+    }
+    var segs = mapData.segments || [];
+    visibleSegments = [];
+    var keys = {};
+    for (var s = 0; s < segs.length; s += 1) {
+      var seg = segs[s];
+      if (dayNo && seg.day_no !== dayNo) continue;
+      if (mode && seg.mode !== mode) continue;
+      visibleSegments.push(seg);
+      keys[seg.from_key] = true;
+      keys[seg.to_key] = true;
+    }
+    visiblePlaces = [];
+    for (var p = 0; p < places.length; p += 1) {
+      if (keys[places[p].key]) visiblePlaces.push(places[p]);
+    }
+    if (visiblePlaces.length === 0) visiblePlaces = places;
+    fit();
+  }
+  document.addEventListener('trip:filter', function (ev) {
+    applyMapFilter((ev && ev.detail) || {});
+  });
+
+  fit();
+}
+
 var mapData = null;
 try {
   var mapEl = document.getElementById('trip-map-data');
@@ -266,6 +563,7 @@ try {
 if (mapData) {
   try { window.__TRIP_MAP_DATA__ = mapData; } catch (e) {}
   emit('trip:map-data', mapData);
+  initInteractiveMap(mapData);
 }
 })();`;
 }

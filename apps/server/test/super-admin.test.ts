@@ -164,6 +164,57 @@ describe('超级管理员禁止项与强制审计（超管的默认禁止项 / �
     expect(rows.every((row) => row.result === 'success')).toBe(true);
   });
 
+  it('平台计划 / 用户列表：分页用 pageSize，当前超管与计划都在列表里', async () => {
+    const plans = await harness
+      .request()
+      .get('/api/admin/plans?page=1&pageSize=10')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(plans.status).toBe(200);
+    const planItems = plans.body['items'] as Array<{
+      id: string;
+      name: string;
+      owner: { id: string; display_name: string };
+    }>;
+    const plan = planItems.find((item) => item.id === planId);
+    expect(plan).toBeDefined();
+    expect(plan?.owner.id).toBeTruthy();
+    expect(plan?.owner.display_name).toBe('普通用户甲');
+
+    const users = await harness
+      .request()
+      .get('/api/admin/users?page=1&pageSize=10')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(users.status).toBe(200);
+    const userItems = users.body['items'] as Array<{ id: string; display_name: string }>;
+    expect(userItems.some((item) => item.id === adminUserId)).toBe(true);
+    expect(userItems.some((item) => item.id === adminUserId && item.display_name === '平台管理员')).toBe(true);
+  });
+
+  it('审计日志返回操作者昵称（不是一串 user id）', async () => {
+    const response = await harness
+      .request()
+      .get('/api/admin/audit-logs?page=1&pageSize=10')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(response.status).toBe(200);
+    const items = response.body['items'] as Array<{
+      actor_user_id: string;
+      actor_display_name: string;
+      action: string;
+    }>;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.some((item) => item.actor_display_name === '平台管理员')).toBe(true);
+    expect(items.every((item) => item.actor_display_name !== '')).toBe(true);
+  });
+
+  it('平台列表缺少 pageSize → 400 PAGINATION_REQUIRED（前端已统一传 pageSize）', async () => {
+    const response = await harness
+      .request()
+      .get('/api/admin/plans?page=1&page_size=20')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(response.status).toBe(400);
+    expect((response.body as { error: { code: string } }).error.code).toBe('PAGINATION_REQUIRED');
+  });
+
   it('最后一个超管不可被回收 → 403 LAST_SUPER_ADMIN_PROTECTED，且写审计', async () => {
     const other = await registerUser(harness, 'admin2@example.com', 'password-123', '平台管理员二号');
     await promoteToSuperAdmin(harness, other.userId);

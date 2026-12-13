@@ -10,7 +10,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import type { Member, TripData } from '@tripatlas/shared/types';
+import { TripSurface } from '../src/components/TripSurface';
 import { buildPublicPlanDto, publicDtoToTrip } from '../src/data/publicDto';
 
 /** 禁键正则（分享响应里绝不允许出现的账目字段名）。 */
@@ -195,6 +197,12 @@ describe('分享隔离', () => {
     expect(trip.title).toBe(TRIP.title);
     expect(trip.budget_items).toHaveLength(1);
     expect(trip.places).toHaveLength(1);
+  });
+
+  it('分享页同源渲染：行程可读，且没有 key 时地图降级为可见示意图', async () => {
+    render(<TripSurface data={publicDtoToTrip(dto)} height="100%" />);
+    expect(screen.getByTestId('trip-render-host')).toBeTruthy();
+    expect(await screen.findByTestId('map-sketch')).toBeTruthy();
   });
 
   it('分享关闭预算时还原出的 TripData 不含预算项', () => {

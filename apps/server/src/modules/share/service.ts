@@ -4,7 +4,16 @@
  * 【物理隔离】本模块**只**依赖 `modules/share/repository`（分享域专属只读仓储），
  * 对其它模块**零 import** —— 于是 `modules/share/**` 在模块图上与记账域 / 成员域完全不相连。
  */
-import { hashPassword, ipPrefix, newShareToken, newToken, sha256, verifyPassword } from '../../lib/crypto.js';
+import {
+  decryptSecret,
+  encryptSecret,
+  hashPassword,
+  ipPrefix,
+  newShareToken,
+  newToken,
+  sha256,
+  verifyPassword,
+} from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { newId, nowIso } from '../../lib/ids.js';
 import { TtlCache, SHARE_CACHE_PREFIX } from '../../lib/cache.js';
@@ -24,6 +33,8 @@ export interface ShareServiceDeps {
   logger: Logger;
   /** 分享页缓存。 */
   cache: TtlCache;
+  /** 应用密钥（解密分享令牌密文；与 JWT_SECRET 独立）。 */
+  tokenSecret: string;
   /** 允许的密码错误次数（默认 3）。 */
   maxPasswordErrors?: number;
   /** 密码锁定时长（毫秒，默认 30 分钟）。 */
@@ -32,10 +43,12 @@ export interface ShareServiceDeps {
   defaultDays?: number;
 }
 
-/** 分享链接元信息（**不含 token 明文**）。 */
+/** 分享链接元信息（令牌仅返回给有 `share:manage` 能力的成员）。 */
 export interface ShareLinkMeta {
   id: string;
   plan_id: string;
+  /** 明文令牌；旧版本创建、未存密文的链接为 null（需重新创建）。 */
+  token: string | null;
   include_budget: boolean;
   show_members: boolean;
   include_notes: boolean;
@@ -70,10 +83,11 @@ export interface CreatedShareLink {
 }
 
 /** 行 → 元信息。 */
-function toMeta(row: ShareLinkRow): ShareLinkMeta {
+function toMeta(row: ShareLinkRow, tokenSecret: string): ShareLinkMeta {
   return {
     id: row.id,
     plan_id: row.plan_id,
+    token: row.token_ciphertext ? decryptSecret(row.token_ciphertext, tokenSecret) : null,
     include_budget: row.include_budget === 1,
     show_members: row.show_members === 1,
     include_notes: row.include_notes === 1,
@@ -121,6 +135,7 @@ export async function createShareLink(
     id,
     planId,
     tokenHash: sha256(token),
+    tokenCiphertext: encryptSecret(token, deps.tokenSecret),
     createdBy,
     includeBudget: input.include_budget ?? true,
     showMembers: input.show_members ?? false,
@@ -135,14 +150,14 @@ export async function createShareLink(
 }
 
 /**
- * 列出分享链接（S02，**不含 token 明文**）。
+ * 列出分享链接（S02）—— 路由层已要求 `share:manage`，创建者可随时复制同一 URL。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
  */
 export async function listShareLinks(deps: ShareServiceDeps, planId: string): Promise<ShareLinkMeta[]> {
   const rows = await deps.share.listByPlan(planId);
-  return rows.map(toMeta);
+  return rows.map((row) => toMeta(row, deps.tokenSecret));
 }
 
 /**

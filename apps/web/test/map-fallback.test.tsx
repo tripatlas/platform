@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * - 未配置 `VITE_AMAP_KEY` → 降级为「自带示意图」（纯 SVG、零外部请求），
  *   **不报错、不阻断浏览**；列表是可切换的第二视图；
- * - 分享页 `enableMap=false` → 同样不加载真实地图；
+ * - 宿主显式关闭地图（`enableMap=false`）→ 同样不加载真实地图；
  * - 地图供应商可替换（适配器注册表）。
  */
 
@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 import { MapView, PlaceListView } from '../src/components/MapView';
+import { filterSketchPayload } from '../src/components/SketchMap';
 import {
 
 
@@ -68,6 +69,27 @@ function useFailingAdapter(): void {
 /** 每个用例后把「当前适配器」还原成默认值，避免用例之间互相污染。 */
 afterEach(() => {
   setMapAdapter('tencent');
+});
+
+describe('降级示意图的筛选联动', () => {
+  it('日期筛选只画相关线段与当天落点', () => {
+    const visible = filterSketchPayload(PAYLOAD, { day_no: 1 }, ['csx', 'gz']);
+    expect(visible.segments.map((segment) => segment.id)).toEqual(['s1']);
+    expect(visible.places.map((place) => place.key)).toEqual(['csx', 'gz']);
+  });
+
+  it('方式筛选只保留该方式线段，落点随之收敛', () => {
+    const visible = filterSketchPayload(
+      { ...PAYLOAD, segments: [...PAYLOAD.segments, { ...PAYLOAD.segments[0]!, id: 's2', mode: 'within' }] },
+      { mode: 'within' },
+      ['csx', 'gz'],
+    );
+    expect(visible.segments.map((segment) => segment.id)).toEqual(['s2']);
+  });
+
+  it('无筛选时原样返回', () => {
+    expect(filterSketchPayload(PAYLOAD, {}, ['csx'])).toBe(PAYLOAD);
+  });
 });
 
 describe('地图降级', () => {

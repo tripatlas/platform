@@ -32,23 +32,68 @@ const MODE_TEXT: Readonly<Record<SegmentMode, string>> = {
   within: '市内',
 };
 
+/** 渲染器筛选条件。 */
+export interface SketchMapFilter {
+  day_no?: number;
+  mode?: string;
+}
+
 /** 示意图属性。 */
 export interface SketchMapProps {
   /** 渲染器输出的地图数据。 */
   payload: MapPayload;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
+  /** 日期 / 方式筛选（只画相关线段与落点）。 */
+  filter?: SketchMapFilter;
   /** 地点被点击。 */
   onSelectPlace?: (key: string) => void;
 }
 
+/**
+ * 按筛选条件收敛地图载荷。
+ *
+ * 落点范围由 `focusKeys` 决定（宿主已把「当天地点」并进来），
+ * 线段由筛选条件决定 —— 日期与方式可以同时生效。
+ */
+export function filterSketchPayload(
+  payload: MapPayload,
+  filter: SketchMapFilter | undefined,
+  focusKeys: readonly string[],
+): MapPayload {
+  const byDay = typeof filter?.day_no === 'number' && filter.day_no > 0;
+  const byMode = typeof filter?.mode === 'string' && filter.mode !== '';
+  if (!byDay && !byMode) return payload;
+
+  const segments = payload.segments.filter(
+    (segment) =>
+      (!byDay || segment.day_no === filter.day_no) && (!byMode || segment.mode === filter.mode),
+  );
+  if (focusKeys.length === 0) return { ...payload, segments };
+  const wanted = new Set(focusKeys);
+  return {
+    ...payload,
+    segments,
+    places: payload.places.filter((place) => wanted.has(place.key)),
+  };
+}
+
 /** 自带示意图。 */
-export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapProps): JSX.Element {
+export function SketchMap({
+  payload,
+  focusKeys = [],
+  filter,
+  onSelectPlace,
+}: SketchMapProps): JSX.Element {
   const [hover, setHover] = useState<string | null>(null);
   const focus = new Set(focusKeys);
+  const visible = useMemo(
+    () => filterSketchPayload(payload, filter, focusKeys),
+    [payload, filter, focusKeys],
+  );
 
   const model = useMemo(() => {
-    const located = payload.places.filter(
+    const located = visible.places.filter(
       (place) => place.lat !== undefined && place.lng !== undefined,
     );
     if (located.length === 0) {
@@ -79,7 +124,7 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
       x2: number;
       y2: number;
     }> = [];
-    for (const segment of payload.segments) {
+    for (const segment of visible.segments) {
       const from = byKey.get(segment.from_key);
       const to = byKey.get(segment.to_key);
       if (!from || !to) continue;
@@ -103,7 +148,7 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
     }
 
     return { located, box, points, lines, tiles };
-  }, [payload]);
+  }, [visible]);
 
   /** 标签避让：按类型重要度贪心放置，相交就跳过（仍可悬停看名字）。 */
   const labels = useMemo(() => {
@@ -144,7 +189,7 @@ export function SketchMap({ payload, focusKeys = [], onSelectPlace }: SketchMapP
   if (model.points.length === 0 || !model.box) {
     return (
       <div className="ta-map-fallback" data-testid="map-fallback">
-        <div className="ta-map-fallback__head">这些地点没有坐标，画不出示意图。</div>
+        <div className="ta-map-fallback__head">当前筛选下没有可画的地点（或地点缺坐标）。</div>
       </div>
     );
   }

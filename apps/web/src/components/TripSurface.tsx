@@ -30,7 +30,7 @@ export interface TripSurfaceProps {
   styleTokens?: StyleTokenMap;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
-  /** 是否允许加载真实地图（分享页默认关闭）。 */
+  /** 是否允许加载真实地图（分享页也开启；无 key 时自动降级为公开瓦片示意图）。 */
   enableMap?: boolean;
   /** 外部可用的宿主元素引用（用于驱动渲染器筛选）。 */
   hostRef?: RefObject<HTMLDivElement>;
@@ -63,6 +63,40 @@ export function parseMapPayload(text: string | null | undefined): MapPayload | n
   }
 }
 
+/** 渲染器 `trip:filter` 事件的 detail（day_no / mode 都可能缺省）。 */
+export interface TripFilterDetail {
+  day_no?: number;
+  mode?: string;
+}
+
+/** 是否带有效筛选条件：day_no 为正数，或 mode 非空。 */
+export function hasTripFilter(filter: TripFilterDetail | undefined | null): boolean {
+  return (
+    (typeof filter?.day_no === 'number' && filter.day_no > 0) ||
+    (typeof filter?.mode === 'string' && filter.mode !== '')
+  );
+}
+
+/**
+ * 按日期 / 方式筛选交通段 —— 与客户端 `TripHtmlView` 保持同一套规则。
+ *
+ * - `day_no` 有效：只保留该天的段；
+ * - `mode` 有效：只保留该方式的段；
+ * - 两者都无效：返回全部段。
+ */
+export function segmentsForFilter(
+  payload: MapPayload,
+  filter: TripFilterDetail | undefined | null,
+): MapPayload['segments'] {
+  const byDay = typeof filter?.day_no === 'number' && filter.day_no > 0;
+  const byMode = typeof filter?.mode === 'string' && filter.mode !== '';
+  if (!byDay && !byMode) return payload.segments;
+  return payload.segments.filter(
+    (segment) =>
+      (!byDay || segment.day_no === filter.day_no) && (!byMode || segment.mode === filter.mode),
+  );
+}
+
 /** 同源渲染宿主。 */
 export function TripSurface({
   data,
@@ -78,14 +112,16 @@ export function TripSurface({
   const [mapElement, setMapElement] = useState<HTMLElement | null>(null);
   const [payload, setPayload] = useState<MapPayload | null>(null);
   /**
-   * 渲染器筛选（日期 chip）触发的聚焦点。
+   * 渲染器筛选（日期 / 方式 chip）触发的聚焦点。
    *
-   * 【为什么由宿主接这个事件】日期筛选的状态机在渲染器运行时里（唯一真源），
-   * 它筛完会 `emit('trip:filter', {day_no})`。地图是宿主接管的部分，
-   * 所以「筛到 D2 就把地图收到 D2 的范围」这件事只能在宿主做 ——
+   * 【为什么由宿主接这个事件】筛选状态机在渲染器运行时里（唯一真源），
+   * 它筛完会 `emit('trip:filter', {day_no, mode})`。地图是宿主接管的部分，
+   * 所以「筛到 D2 / 飞机就把地图收到对应范围」这件事只能在宿主做 ——
    * 不能让渲染器知道地图，也不能让地图自己再存一份筛选状态。
    */
   const [filterKeys, setFilterKeys] = useState<string[]>([]);
+  /** 当前筛选条件（日期 / 方式），降级示意图用它只画相关线段与落点。 */
+  const [filterDetail, setFilterDetail] = useState<TripFilterDetail>({});
 
   // 渲染产物：fragment 是**共享包产出的原始 HTML**，一字不改。
   const artifacts = buildTripArtifacts(data, {
@@ -124,27 +160,33 @@ export function TripSurface({
     };
   }, [artifacts.fragment, targetRef]);
 
-  /** 监听渲染器的筛选事件 → 算出当天涉及的地点，交给地图聚焦。 */
+  /** 监听渲染器的筛选事件 → 算出日期/方式涉及的地点，交给地图聚焦。 */
   useEffect(() => {
     if (!payload) return undefined;
     const onFilter = (event: Event): void => {
-      const detail = (event as CustomEvent<{ day_no?: number }>).detail;
-      const dayNo = detail?.day_no;
-      if (!dayNo) {
+      const detail = (event as CustomEvent<TripFilterDetail>).detail ?? {};
+      // 日期与方式可各自单独选中（另一种为空），两者都为空才清空聚焦。
+      if (!hasTripFilter(detail)) {
+        setFilterDetail({});
         setFilterKeys([]);
         return;
       }
       const keys = new Set<string>();
-      for (const segment of payload.segments) {
-        if (segment.day_no !== dayNo) continue;
+      for (const segment of segmentsForFilter(payload, detail)) {
         keys.add(segment.from_key);
         keys.add(segment.to_key);
       }
+      // 日期筛选要看「当天去过哪些点」：只靠交通段端点在无段的日子会得到空地图。
+      if (typeof detail.day_no === 'number') {
+        const day = data.days.find((item) => item.day_no === detail.day_no);
+        for (const key of day?.place_keys ?? []) keys.add(key);
+      }
+      setFilterDetail(detail);
       setFilterKeys([...keys]);
     };
     document.addEventListener('trip:filter', onFilter);
     return () => document.removeEventListener('trip:filter', onFilter);
-  }, [payload]);
+  }, [payload, data]);
 
   return (
     <>
@@ -164,6 +206,7 @@ export function TripSurface({
             <MapView
               payload={payload}
               focusKeys={filterKeys.length > 0 ? filterKeys : focusKeys}
+              filter={filterDetail}
               enableMap={enableMap}
             />,
             mapElement,
