@@ -8,7 +8,9 @@
 #   那会引入第二个端口与一套跨域白名单，与「一条命令起」的定位冲突。
 #
 # 【多阶段】builder 装依赖 + 编译（shared / server / web）；runtime 只带运行期依赖与产物。
-# 【非 root】runtime 以 `node` 用户运行（容器安全基线）。
+# 【非 root 服务】entrypoint 以 root 启动，仅用于把挂载目录 chown 到 PUID/PGID，
+#   随后立刻降权；服务进程（含首次生成密钥）始终以非 root 的 PUID/PGID 运行。
+#   默认 PUID/PGID=1000:1000，即镜像里的 node 用户，与旧版行为一致。
 # 【镜像内无明文密钥】所有密钥经运行时环境变量 / secrets 注入；
 #   本文件**不得**出现 `ENV JWT_SECRET=...` 之类（镜像不得内置密钥）。
 # 【共享包镜像内源码构建】`@tripatlas/shared` 在镜像内以**源码**方式安装并编译
@@ -121,15 +123,21 @@ COPY --from=builder /build/apps/web/dist           /app/apps/web/dist
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/backup.sh    /usr/local/bin/backup.sh
 COPY docker/backup-sqlite.mjs /usr/local/bin/backup-sqlite.mjs
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/backup.sh \
- && mkdir -p /app/data /app/data/uploads /app/backups \
- && chown -R node:node /app
+RUN set -e; \
+    chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/backup.sh; \
+    mkdir -p /app/data /app/data/uploads /app/backups; \
+    chown -R node:node /app; \
+    command -v setpriv >/dev/null 2>&1 || { echo "setpriv not found: need util-linux in runtime image" >&2; exit 1; }
 
-# ★ 非 root 运行（容器安全基线）
+# ★ 以 root 启动 entrypoint，由它 chown 挂载目录后降权到 PUID:PGID（默认 1000:1000）
+# 【为什么不是 USER node】bind mount 的宿主机目录属主未必是 uid 1000（Unraid 上是 nobody:users）。
+#   镜像内非 root 进程无法 chown 这类目录，只能由 entrypoint 短暂以 root 完成属主修正；
+#   降权发生在等待数据库 / 迁移 / 生成密钥之前，服务进程始终是非 root。
+# 【为什么不装 gosu】基础镜像 node:22-bookworm-slim 已自带 util-linux 的 setpriv，
+#   用它降权即可，不必多装一个包、多一层镜像。
 # 【注意】注释必须**单独占一行** —— Dockerfile 的行尾注释**不会**被剥离，
-# 写成 `USER node   # 注释` 会让 Docker 把整串当成用户名，
-# 容器启动时报 "unable to find user node   # 注释: no matching entries in passwd file"。
-USER node
+# 写成 `USER root   # 注释` 会让 Docker 把整串当成用户名。
+USER root
 
 EXPOSE 8080
 

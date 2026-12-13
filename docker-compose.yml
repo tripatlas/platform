@@ -50,6 +50,11 @@ services:
       NODE_ENV: production
       PORT: "8080"
       HOST: 0.0.0.0
+      # ★ bind mount 场景（Unraid / 群晖）设 99:100（nobody:users），
+      #   entrypoint 会以 root 把挂载目录 chown 到该 UID/GID 后降权运行服务。
+      #   具名卷用户留默认 1000:1000 即可；两个值必须同时是**非负整数**。
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
       # ★ 默认即内嵌 SQLite（数据卷路径）—— 用户无需任何配置
       DATABASE_URL: file:/app/data/trip.db
       # 留空 = 首次启动自动生成并持久化到数据卷（data/secrets/）；显式提供则优先
@@ -103,6 +108,9 @@ services:
       NODE_ENV: production
       PORT: "8080"
       HOST: 0.0.0.0
+      # 与单容器形态一致：bind mount 场景设为宿主机目录的属主 UID/GID
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
       DATABASE_URL: postgres://${POSTGRES_USER:-trip}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-trip}
       # 留空 = 首次启动自动生成并持久化到数据卷（data/secrets/）；显式提供则优先
       JWT_SECRET: ${JWT_SECRET:-}

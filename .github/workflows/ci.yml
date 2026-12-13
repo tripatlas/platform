@@ -238,3 +238,52 @@ jobs:
 
           docker compose logs --tail=50 server
           docker compose down -v
+
+      - name: bind mount + PUID/PGID 门禁（模拟 Unraid 的 nobody:users 目录）
+        # 【为什么必须测】Unraid / 群晖的 appdata 不归 uid 1000；旧镜像以 node 运行，
+        #   首次生成密钥时 EACCES 直接起不来。这里把宿主机目录 chown 成 99:100 后挂进去，
+        #   证明 entrypoint 能先 chown 再降权，且密钥/数据库都写在目标用户下。
+        run: |
+          set -eu
+          fail() { echo "::error::$1"; docker logs --tail=80 tripatlas-puid 2>/dev/null || true; exit 1; }
+
+          host_data=$(mktemp -d)
+          host_backups=$(mktemp -d)
+          sudo chown -R 99:100 "$host_data" "$host_backups"
+
+          docker run -d --name tripatlas-puid \
+            -p 18080:8080 \
+            -e PUID=99 -e PGID=100 \
+            -v "$host_data:/app/data" \
+            -v "$host_backups:/app/backups" \
+            tripatlas/platform:ci >/dev/null
+
+          ready=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/readyz >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          [ "$ready" = "1" ] || fail "PUID/PGID 场景下 60 秒内未就绪（bind mount 写入失败？）"
+
+          # ① 服务进程已降权到 uid 99（不是残留的 root）
+          pid=$(docker inspect -f '{{.State.Pid}}' tripatlas-puid)
+          [ "$(awk '/^Uid:/{print $2}' /proc/$pid/status)" = "99" ] \
+            || fail "服务进程未降权到 uid 99"
+
+          # ② 密钥真的落在宿主机目录且属主是 99:100，权限仍是 0600
+          [ -f "$host_data/secrets/jwt_secret" ] || fail "密钥未写入 bind mount"
+          [ "$(stat -c %u:%g "$host_data/secrets/jwt_secret")" = "99:100" ] \
+            || fail "密钥文件属主不是 99:100"
+          [ "$(stat -c %a "$host_data/secrets/jwt_secret")" = "600" ] \
+            || fail "密钥文件权限不是 600"
+
+          # ③ 数据库与备份目录同样可写
+          [ -f "$host_data/trip.db" ] || fail "SQLite 数据库未写入 bind mount"
+          [ -d "$host_backups" ] || fail "备份目录不可用"
+
+          echo "✓ bind mount + PUID/PGID：chown → 降权 → 密钥/数据库写入均正常"
+          docker logs --tail=30 tripatlas-puid
+          docker rm -f tripatlas-puid >/dev/null

@@ -158,6 +158,7 @@ npm run build        # 类型检查 + vite build
 | `JWT_SECRET` / `SECRET_KEY` | 空 | 留空 = 首次启动自动生成并持久化到数据卷（`data/secrets/`，0600）。显式值短于 32 字节会**启动失败** |
 | `REQUIRE_EXPLICIT_SECRETS` | `false` | `true` = 只接受环境变量注入，缺失即启动失败 |
 | `DATA_DIR` / `BACKUP_DIR` | `/app/data` / `/app/backups` | 数据与备份目录 |
+| `PUID` / `PGID` | `1000` / `1000` | 运行服务的 UID/GID。bind mount 到不归 uid 1000 的宿主机目录时设为该目录属主（Unraid / 群晖常用 `99:100`）：entrypoint 会先 chown 挂载目录再降权，无需宿主机手动 chown |
 | `WEB_DIST_DIR` | 自动推导 | 前端产物目录；缺省会按自身位置推导到 `apps/web/dist`，目录不存在则以纯 API 形态运行 |
 | `AMAP_KEY` / `AMAP_SECURITY_CODE` / `AMAP_PROXY_ENABLED` | 空 / 空 / `false` | **预留，尚未实现**：计划做高德「代理服务器」模式（前端只设 `_AMapSecurityConfig.serviceHost`，服务端转发并追加 jscode，安全密钥不进前端产物）。⚠️ 该模式**仍需前端 script 带 key**，代理只能藏 jscode。未实现前填了不生效。 |
 | `SUPERADMIN_EMAILS` / `SEED_SUPERADMIN_EMAIL` | 空 | 超管白名单（逗号分隔），启动时幂等授予；为空则**不产生任何超管** |
@@ -262,12 +263,32 @@ docker run -d --name tripatlas \
 > **`docker run` 的三个坑**
 > 1. **必须挂 `/app/data`**：不挂卷 → 容器一删库和密钥一起没；且容器重建后会**重新生成密钥**，
 >    所有人被强制重新登录。
-> 2. **用具名卷，别直接 bind mount**：镜像以非 root 的 `node`（uid 1000）运行，
->    宿主机目录若属 root，写入会 `EACCES`。确实要 bind 就先 `chown -R 1000:1000 ./data`。
+> 2. **bind mount 到 NAS 共享目录时设 `PUID` / `PGID`**：镜像服务进程以非 root 运行，
+>    Unraid 的 `appdata` 通常归 `nobody:users`（99:100），不设就会在首次生成密钥时 `EACCES`。
+>    设成宿主机目录的属主即可（见下方示例），**不需要**在宿主机手动 `chown`。
+>    具名卷（`tripdata` / `tripbackups`）无需设置，默认 `1000:1000` 就是正确值。
 > 3. **不要 `-e JWT_SECRET=` 传空值以外的半截值**：显式值短于 32 字节会直接启动失败
 >    （这是有意的 —— 显式给错值不该被静默替换成随机值）。
 >
 > 换卷 = 换密钥 = 所有人重新登录；备份时把 `data/secrets/` 和库一起备份。
+
+**NAS / Unraid bind mount 示例**（把宿主机目录直接挂进来，不用具名卷）：
+
+```bash
+docker run -d --name tripatlas \
+  -p 8080:8080 \
+  -e PUID=99 -e PGID=100 \
+  -e DEFAULT_ADMIN=admin@example.com \
+  -e DEFAULT_PASSWORD='换成你自己的口令' \
+  -v /mnt/user/appdata/tripatlas/data:/app/data \
+  -v /mnt/user/appdata/tripatlas/backups:/app/backups \
+  --restart unless-stopped \
+  ghcr.io/tripatlas/platform:0.2.5
+```
+
+> entrypoint 以 root 启动，仅把 `/app/data` 与 `/app/backups` 两个挂载目录 `chown` 到
+> `PUID:PGID`，随后**立即降权**；等库、迁移、生成密钥、服务进程全部在目标非 root 用户下运行。
+> 显式 `PUID=0 PGID=0` 会让服务以 root 运行（启动日志会告警），一般不要这么做。
 
 #### 镜像从哪来、用哪个 tag
 
