@@ -397,8 +397,9 @@ export const tencentAdapter: MapAdapter = {
 
       return {
         focus: (keys: string[]): void => {
+          // 空数组 = 回到全览（「全部日期」要能缩回去）
           const target = boundsOf(payload, keys, sdk);
-          if (target) map.fitBounds(target, { padding: 60 });
+          if (target) map.fitBounds(target, { padding: keys.length === 0 ? 40 : 60 });
         },
         destroy: () => {
           try {

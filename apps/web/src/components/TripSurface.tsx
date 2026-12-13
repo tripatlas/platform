@@ -77,6 +77,15 @@ export function TripSurface({
   const targetRef = hostRef ?? internalRef;
   const [mapElement, setMapElement] = useState<HTMLElement | null>(null);
   const [payload, setPayload] = useState<MapPayload | null>(null);
+  /**
+   * 渲染器筛选（日期 chip）触发的聚焦点。
+   *
+   * 【为什么由宿主接这个事件】日期筛选的状态机在渲染器运行时里（唯一真源），
+   * 它筛完会 `emit('trip:filter', {day_no})`。地图是宿主接管的部分，
+   * 所以「筛到 D2 就把地图收到 D2 的范围」这件事只能在宿主做 ——
+   * 不能让渲染器知道地图，也不能让地图自己再存一份筛选状态。
+   */
+  const [filterKeys, setFilterKeys] = useState<string[]>([]);
 
   // 渲染产物：fragment 是**共享包产出的原始 HTML**，一字不改。
   const artifacts = buildTripArtifacts(data, {
@@ -115,6 +124,28 @@ export function TripSurface({
     };
   }, [artifacts.fragment, targetRef]);
 
+  /** 监听渲染器的筛选事件 → 算出当天涉及的地点，交给地图聚焦。 */
+  useEffect(() => {
+    if (!payload) return undefined;
+    const onFilter = (event: Event): void => {
+      const detail = (event as CustomEvent<{ day_no?: number }>).detail;
+      const dayNo = detail?.day_no;
+      if (!dayNo) {
+        setFilterKeys([]);
+        return;
+      }
+      const keys = new Set<string>();
+      for (const segment of payload.segments) {
+        if (segment.day_no !== dayNo) continue;
+        keys.add(segment.from_key);
+        keys.add(segment.to_key);
+      }
+      setFilterKeys([...keys]);
+    };
+    document.addEventListener('trip:filter', onFilter);
+    return () => document.removeEventListener('trip:filter', onFilter);
+  }, [payload]);
+
   return (
     <>
       {/*
@@ -130,7 +161,11 @@ export function TripSurface({
       />
       {mapElement
         ? createPortal(
-            <MapView payload={payload} focusKeys={focusKeys} enableMap={enableMap} />,
+            <MapView
+              payload={payload}
+              focusKeys={filterKeys.length > 0 ? filterKeys : focusKeys}
+              enableMap={enableMap}
+            />,
             mapElement,
           )
         : null}
