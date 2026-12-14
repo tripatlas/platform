@@ -35,6 +35,7 @@ import {
 } from '@tripatlas/shared/edit';
 import { TripSurface } from '../components/TripSurface';
 import { PlaceDetailPanel } from '../components/PlaceDetailPanel';
+import { AiDrawer } from '../components/AiDrawer';
 import { useTripShell, type TripShell } from '../hooks/useTripShell';
 import { useItineraryEditing } from '../hooks/useItineraryEditing';
 import { attachInlineEdit } from '../lib/inlineEdit';
@@ -91,6 +92,9 @@ export function ItineraryTab({
   });
 
   const [selected, setSelected] = useState<SelectedPlace | null>(null);
+
+  /** 「和 AI 改」抽屉开合（取材需 C01，不跳页）。 */
+  const [aiOpen, setAiOpen] = useState(false);
 
   /**
    * 事件委托层需要读到**当帧最新**的编辑缓冲（数据 + 各方法），
@@ -210,6 +214,24 @@ export function ItineraryTab({
   /** 保存成功后的版本号（用于「已保存 vN」）。 */
   const savedNo = editing.lastSaved?.version_no;
 
+  /**
+   * 「和 AI 改」入口按钮（取材需 C01，编辑需 C03）。
+   *
+   * 同一个按钮只渲染一处：有 C03 时放进 M3 的编辑工具条；只有 C01 时
+   * 单独给一条轻量工具条 —— 这样所有成员都能取材，且不会出现两个同 testid 的按钮。
+   */
+  const canMakeMaterial = permissions.can('C01');
+  const aiButton = canMakeMaterial ? (
+    <Button
+      size="small"
+      variant="outlined"
+      data-testid="ai-drawer-open"
+      onClick={() => setAiOpen(true)}
+    >
+      和 AI 改
+    </Button>
+  ) : null;
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {enabled ? (
@@ -271,6 +293,23 @@ export function ItineraryTab({
               正在保存…
             </span>
           ) : null}
+          {aiButton ? <span style={{ marginLeft: 'auto' }}>{aiButton}</span> : null}
+        </div>
+      ) : null}
+
+      {/* 只有 C01、没有 C03 的成员：单独一条轻量工具条，保证取材入口可见。 */}
+      {!enabled && aiButton ? (
+        <div
+          data-testid="itinerary-ai-bar"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            padding: '6px 10px',
+            borderBottom: '1px solid rgba(0,0,0,0.08)',
+          }}
+        >
+          {aiButton}
         </div>
       ) : null}
 
@@ -294,6 +333,16 @@ export function ItineraryTab({
           onAttrsChange={handleAttrsChange}
           onRatingChange={handleRatingChange}
           onRemoveFromDay={handleRemoveFromDay}
+        />
+      ) : null}
+
+      {canMakeMaterial ? (
+        <AiDrawer
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          trip={editing.data ?? version.data}
+          planId={planId}
+          permissions={permissions}
         />
       ) : null}
     </div>
