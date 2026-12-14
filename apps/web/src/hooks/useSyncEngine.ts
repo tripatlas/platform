@@ -39,6 +39,12 @@ export interface SyncEngineState {
 const SYNC_INTERVAL_MS = 30_000;
 
 /**
+ * 单条变更的最大自动重推次数。达到后不再自动推送（保留在队列里待用户手动处理），
+ * 避免 `failed` / `unsupported` 条目每 30 秒无限重试。
+ */
+const MAX_SYNC_ATTEMPTS = 5;
+
+/**
  * 离线队列同步 hook。
  *
  * 当前只做 push（把本地队列推给服务端）；pull 由会话/计划加载路径各自拉取。
@@ -66,7 +72,9 @@ export function useSyncEngine(planId: string | null): SyncEngineState {
       await countPending();
       return;
     }
-    const queued = await db.syncQueue.orderBy('created_at').toArray();
+    const all = await db.syncQueue.orderBy('created_at').toArray();
+    // 失败条目达到重推上限后不再自动重推（留待用户手动处理 / 放弃），避免无限重试。
+    const queued = all.filter((record) => record.attempts < MAX_SYNC_ATTEMPTS);
     if (queued.length === 0) {
       await countPending();
       return;
@@ -82,21 +90,29 @@ export function useSyncEngine(planId: string | null): SyncEngineState {
         ...(record.base_rev !== undefined ? { base_rev: record.base_rev } : {}),
       }));
       const result = await syncApi.push({ mutations });
-      const rejected = new Set<string>();
-      const conflicted = new Set<string>();
-      for (const item of result.results) {
-        if (item.status === 'rejected' || item.status === 'conflict') {
-          rejected.add(item.client_mutation_id);
-        }
-        if (item.status === 'conflict') conflicted.add(item.client_mutation_id);
-      }
-      // 已应用 / 已存在（幂等）的条目出队；被拒绝与冲突的条目**保留**在队列里。
+      const byId = new Map(result.results.map((r) => [r.client_mutation_id, r]));
+      const appliedIds: string[] = [];
+      let conflicted = false;
       for (const record of queued) {
-        if (!rejected.has(record.client_mutation_id)) {
-          await db.syncQueue.delete(record.client_mutation_id);
+        const item = byId.get(record.client_mutation_id);
+        if (!item) {
+          // 服务端没返回该条结果：保守保留并计一次失败，绝不静默丢弃。
+          await db.syncQueue.update(record.client_mutation_id, { attempts: record.attempts + 1 });
+        } else if (item.status === 'applied' || item.status === 'already_applied') {
+          // 【出队白名单】只有服务端确认落地的两种状态才出队。
+          appliedIds.push(record.client_mutation_id);
+        } else if (item.status === 'conflict') {
+          // 冲突保留，交页面提示「行程已被他人更新」人工处理。
+          conflicted = true;
+        } else {
+          // failed / unsupported：保留并把 attempts+1（用户可见、达上限后停推），不丢弃。
+          await db.syncQueue.update(record.client_mutation_id, { attempts: record.attempts + 1 });
         }
       }
-      setHasConflicts(conflicted.size > 0);
+      if (appliedIds.length > 0) await db.syncQueue.bulkDelete(appliedIds);
+      // 旧实现把 failed 当作 rejected 一并删除 —— 那是丢数据的 bug。与客户端
+      // `outbox.markAttemptFailed` 的差异：web 无指数退避（加退避需改 Dexie schema），属已知未收敛项。
+      setHasConflicts(conflicted);
       setLastSyncedAt(new Date().toISOString());
     } catch {
       // 网络仍不可用：保持队列原样，等待下一轮。

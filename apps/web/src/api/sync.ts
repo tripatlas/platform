@@ -27,9 +27,12 @@ export interface PushResult {
   /** 逐条结果。 */
   results: Array<{
     client_mutation_id: string;
-    status: 'applied' | 'duplicate' | 'rejected' | 'conflict';
-    server_id?: string;
-    error?: string;
+    // 与 `apps/server/src/modules/sync/service.ts` 的 SyncMutationResult 对齐：
+    // 服务端只会返回这 5 种状态（无 duplicate / rejected），字段名是 message 不是 error。
+    status: 'applied' | 'already_applied' | 'conflict' | 'failed' | 'unsupported';
+    rev?: number;
+    message?: string;
+    server_value?: unknown;
   }>;
   /** 服务端游标（下次 pull 起点）。 */
   server_cursor: string;
