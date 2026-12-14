@@ -163,7 +163,7 @@ export async function listShareLinks(deps: ShareServiceDeps, planId: string): Pr
 /**
  * 撤销分享链接（S03）。
  *
- * 【撤销 ≠ 删除】记录保留，审计链不断；撤销即刻失效（缓存同步清除）。
+ * 【撤销 ≠ 删除】记录保留，审计链不断；撤销即刻失效（首次撤销即按前缀清空分享缓存）。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -174,8 +174,7 @@ export async function revokeShareLink(deps: ShareServiceDeps, planId: string, li
   if (!row) throw AppError.notFound('分享链接不存在');
   const changed = await deps.share.revoke(planId, linkId, nowIso());
   if (!changed) {
-    // 幂等：已撤销即视为成功
-    deps.cache.delete(`${SHARE_CACHE_PREFIX}${sha256('unknown')}`);
+    // 幂等：已撤销即视为成功。首次撤销时已 deleteByPrefix 清过整个前缀，重放无需再清。
     return;
   }
   deps.cache.deleteByPrefix(SHARE_CACHE_PREFIX);

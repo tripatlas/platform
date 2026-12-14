@@ -141,8 +141,7 @@ export async function pull(
   //
   // 【已知局限】`WHERE updated_at > ?` 是严格大于，同一毫秒内多条变更时，
   // 与游标同毫秒的其余行会被跳过。当前写入时间戳精度为毫秒且写事务串行化，
-  // 同毫秒多行的概率极低；彻底解决需要复合游标（updated_at + id），
-  // 已记入交付台账作为后续项。
+  // 同毫秒多行的概率极低；彻底解决需要复合游标（updated_at + id），当前尚未实现。
   const cursor = changes.length > 0 ? (changes[changes.length - 1]?.updated_at ?? sinceIso) : sinceIso;
   return { changes, server_cursor: cursor };
 }

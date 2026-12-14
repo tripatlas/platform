@@ -10,6 +10,7 @@
  */
 
 import { request } from './client';
+import { yuanToCents as sharedYuanToCents } from '@tripatlas/shared/money';
 import type { Plan, PlanForm, PlanSummary } from '../data/types';
 
 /** 是否为普通对象（非数组、非 null）。 */
@@ -44,13 +45,16 @@ function strArray(value: unknown): string[] {
     : [];
 }
 
-/** 元 → 分（非法值直接忽略）。 */
+/** 元 → 分（undefined 原样返回；委托共享包 `yuanToCents`，内部含 assertIntegerAmount 护栏）。 */
 function yuanToCents(value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value)) return undefined;
-  return Math.round(value * 100);
+  return sharedYuanToCents(value);
 }
 
-/** 分 → 元。 */
+/**
+ * 分 → 元。共享包无对应反向函数，这里直接除以 100：
+ * 除以 100 不会产生浮点误差（仅用于展示与表单回填，不参与任何金额运算）。
+ */
 function centsToYuan(value: unknown): number | undefined {
   const cents = num(value);
   return cents === undefined ? undefined : cents / 100;

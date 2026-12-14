@@ -22,7 +22,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import { summarizeBudget } from '@tripatlas/shared/budget';
-import { avgOf } from '@tripatlas/shared/money';
+import { avgOf, yuanToCents } from '@tripatlas/shared/money';
 import { SPLIT_MODE_LABELS } from '@tripatlas/shared/constants';
 import { ExpenseForm } from '../components/ExpenseForm';
 import { SettlementPanel } from '../components/SettlementPanel';
@@ -353,7 +353,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             {budget.item_count > 0 ? (
               <div style={{ marginTop: 14 }}>
                 <div className="ta-small ta-muted">
-                  预算估算 {money(budget.avg * 100)}（非实际支出）
+                  预算估算 {money(yuanToCents(budget.avg))}（非实际支出）
                 </div>
                 <div
                   style={{
@@ -429,12 +429,12 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             ) : (
               <div style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
                 {phaseSummary.buckets.map((bucket) => {
-                  const diff = bucket.actual - bucket.estimated * 100;
+                  const diff = bucket.actual - yuanToCents(bucket.estimated);
                   return (
                     <div key={bucket.id} style={{ display: 'flex', gap: 8 }}>
                       <span style={{ flex: 1 }}>{bucket.name}</span>
                       <span className="ta-muted">
-                        估 {money(bucket.estimated * 100)}
+                        估 {money(yuanToCents(bucket.estimated))}
                       </span>
                       <span>实 {money(bucket.actual)}</span>
                       <span
