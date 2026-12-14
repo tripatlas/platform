@@ -33,6 +33,8 @@ export interface Harness {
   app: Express;
   /** 数据库句柄。 */
   db: ReturnType<typeof createDatabase>;
+  /** 生效配置（用例可临时改可选项，如 `mcpToken`，请求期读取）。 */
+  config: Config;
   /** 临时目录。 */
   dir: string;
   /** 关闭并清理。 */
@@ -85,6 +87,9 @@ export function testConfig(dataDir: string, webDistDir = join(dataDir, 'no-web-d
     shareRateMax: 30,
     sharePasswordLockMs: 30 * 60 * 1000,
     sharePasswordMaxErrors: 3,
+    mcpToken: null,
+    mcpPlanId: null,
+    mcpPublicBaseUrl: null,
   };
 }
 
@@ -129,6 +134,7 @@ export async function createHarness(
   return {
     app,
     db,
+    config,
     dir,
     request: () => supertest(app),
     cleanup: async () => {

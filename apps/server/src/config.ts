@@ -118,6 +118,22 @@ export interface Config {
   sharePasswordLockMs: number;
   /** 分享密码允许的最大连续错误次数。 */
   sharePasswordMaxErrors: number;
+  /**
+   * 取材通道令牌（`MCP_TOKEN`）。
+   *
+   * 【可选】未配置时该通道不可用：`/api/mcp` 一律 503，通道分级里最低档不给。
+   * 配置了也**不影响启动** —— 令牌只用于 `/api/mcp` 的 Bearer 鉴权。
+   */
+  mcpToken: string | null;
+  /**
+   * 取材范围绑定的计划 id（`MCP_PLAN_ID`）。
+   *
+   * 【可选但推荐】配置后该通道只能读 / 写这一份计划；未配置时工具调用会明确
+   * 提示「取材范围未绑定」，而不是退化成「可读全部计划」（避免越权读取）。
+   */
+  mcpPlanId: string | null;
+  /** 取材通道的公开基地址（`MCP_PUBLIC_BASE_URL`，可选；用于拼出对外可用的端点 URL）。 */
+  mcpPublicBaseUrl: string | null;
 }
 
 /** 配置加载失败。 */
@@ -154,6 +170,18 @@ function readList(env: NodeJS.ProcessEnv, key: string): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
+}
+
+/**
+ * 读取可选字符串环境变量。
+ *
+ * @returns 未设置或空白时返回 `null`（区分「没配」与「配了空串」）。
+ */
+function readOptional(env: NodeJS.ProcessEnv, key: string): string | null {
+  const raw = env[key];
+  if (raw === undefined) return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** 读取枚举型环境变量。 */
@@ -424,5 +452,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shareRateMax: readInt(env, 'SHARE_RATE_MAX', 30),
     sharePasswordLockMs: readInt(env, 'SHARE_PASSWORD_LOCK_MS', 30 * 60 * 1000),
     sharePasswordMaxErrors: readInt(env, 'SHARE_PASSWORD_MAX_ERRORS', 3),
+    mcpToken: readOptional(env, 'MCP_TOKEN'),
+    mcpPlanId: readOptional(env, 'MCP_PLAN_ID'),
+    mcpPublicBaseUrl: readOptional(env, 'MCP_PUBLIC_BASE_URL'),
   };
 }

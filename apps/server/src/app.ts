@@ -12,6 +12,9 @@
  * | `/api/sync/*` | 登录 | 同步（Y01–Y02） |
  * | `/api/receipts/*` | 登录 | 票据（R01–R02） |
  * | `/api/admin/*` | 登录 + 超级管理员 | 平台治理（A10–A19） |
+ * | `/plan/:planId/ai.txt` | 登录 C01 **或** `?share=` | 机器可读纯文本取材出口（R5，**不在 `/api` 下**） |
+ * | `/api/plans/:planId/ai-channels` | 登录 + 计划成员 | 通道分级（R7） |
+ * | `/api/mcp` | Bearer 令牌 | 最小取材端点（R7 · 第一档，JSON-RPC） |
  * | `/healthz`、`/readyz`、`/api/health` | 公开 | 健康检查（H01–H03） |
  */
 import express, { type Express } from 'express';
@@ -29,6 +32,8 @@ import { TtlCache } from './lib/cache.js';
 import type { Logger } from './logger.js';
 import { createAdminRouter } from './modules/admin/routes.js';
 import { AdminRepository } from './modules/admin/repository.js';
+import { createAiChannelsRouter, createAiTxtRouter } from './modules/ai/routes.js';
+import { createMcpRouter } from './modules/ai/mcp.js';
 import { createAuthRouter } from './modules/auth/routes.js';
 import { SessionRepository, UserRepository } from './modules/auth/repository.js';
 import { createDraftsRouter } from './modules/drafts/routes.js';
@@ -288,6 +293,26 @@ export function createApp(context: AppContext): Express {
       logger,
     }),
   );
+
+  // ── 取材出口 / 通道分级 / 最小取材端点（R5 · R7）──────────────────────
+  // 【位置是契约】`/plan/:planId/ai.txt` **不带 `/api` 前缀**（它是给 AI 的
+  // 只读入口，不是前端 API），必须和业务 API 一起、且在 `serveWeb` / `notFound`
+  // 之前注册；`/api/mcp` 也不进上面的 `/api/plans` 分区。
+  const aiDeps = {
+    db,
+    config,
+    logger,
+    users: context.users,
+    sessions: context.sessions,
+    members: context.members,
+    plans: context.plans,
+    share: context.share,
+    itinerary: context.itinerary,
+    drafts: context.drafts,
+  };
+  app.use('/api/plans', createAiChannelsRouter(aiDeps, rbacDeps));
+  app.use(createAiTxtRouter(aiDeps));
+  app.use('/api/mcp', createMcpRouter(aiDeps));
 
   // ── Web 静态产物（同源托管：单容器形态下 `/` 就是 UI）──────────────────
   // 【位置是契约】必须在**全部** `/api/*` 与探针之后、`notFound()` 之前：
