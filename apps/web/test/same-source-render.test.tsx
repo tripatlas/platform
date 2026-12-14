@@ -79,9 +79,14 @@ describe('同源渲染', () => {
     expect(host).not.toBeNull();
 
     // ★ 侧栏内容必须与共享包完全相同（不允许 React 重画）。
-    expect(host?.querySelector('#side')?.innerHTML).toBe(
-      sharedDoc.querySelector('#side')?.innerHTML,
+    //   M2：挂载后 `annotateEditableAnchors` 会给 DOM 追加稳定锚点 `data-eid`
+    //   （DOM 侧投影层，不属于渲染产物、也不改变任何内容/可见性）。
+    //   剥掉这一个属性后再比，其余仍逐字节一致 → 依然证明没有任何 React 重画。
+    const mountedSideHtml = (host?.querySelector('#side')?.innerHTML ?? '').replace(
+      / data-eid="[^"]*"/g,
+      '',
     );
+    expect(mountedSideHtml).toBe(sharedDoc.querySelector('#side')?.innerHTML);
 
     // 骨架声明（指纹 / 版本）必须一致。
     const mountedApp = host?.querySelector('#app');

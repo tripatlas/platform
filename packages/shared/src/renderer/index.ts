@@ -42,6 +42,10 @@ export { renderSkeleton, renderSkeletonCss, renderTokensCss };
 export { buildRuntimeScript };
 export * from './content.js';
 export * from './format.js';
+// 投影层：`data-eid` 锚点 ↔ TripData 字段（纯函数、零 DOM），M3 就地编辑的地基。
+export * from './projection.js';
+// DOM 侧锚点注解器：挂载后打 `data-eid`，并在渲染器重渲染后自动重打（筛完不丢锚点）。
+export * from './editableAnchors.js';
 // 导出地图的几何/瓦片工具：App 端降级图复用同一套投影，避免两份实现漂移
 export { amapTileUrl, planTiles, worldXY, type TileLayout } from './mapSketch.js';
 

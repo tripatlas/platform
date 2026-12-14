@@ -104,8 +104,14 @@ function diffStructure(a: Node | null, b: Node | null, path: string): string[] {
     diffs.push(`${path}: 标签不同（A=${ea.tagName} B=${eb.tagName}）`);
   }
 
-  const attrsA = new Map([...ea.attributes].map((attr) => [attr.name, attr.value]));
-  const attrsB = new Map([...eb.attributes].map((attr) => [attr.name, attr.value]));
+  // M2：挂载后会给 DOM 追加稳定锚点 `data-eid`（DOM 侧投影层，不是渲染内容、
+  // 也不改变任何文本/可见性）。比对结构时忽略这一个属性，其余属性/文本仍严格对齐。
+  const attrsA = new Map(
+    [...ea.attributes].filter((attr) => attr.name !== 'data-eid').map((attr) => [attr.name, attr.value]),
+  );
+  const attrsB = new Map(
+    [...eb.attributes].filter((attr) => attr.name !== 'data-eid').map((attr) => [attr.name, attr.value]),
+  );
   for (const [name, value] of attrsA) {
     if (!attrsB.has(name)) diffs.push(`${path}: 属性 ${name} 只在 A 存在`);
     else if (attrsB.get(name) !== value) {

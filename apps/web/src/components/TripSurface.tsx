@@ -16,7 +16,12 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { buildPlaceCard, type MapPayload, type RenderLayout } from '@tripatlas/shared/renderer';
+import {
+  annotateEditableAnchors,
+  buildPlaceCard,
+  type MapPayload,
+  type RenderLayout,
+} from '@tripatlas/shared/renderer';
 import type { StyleTokenMap } from '@tripatlas/shared/styles';
 import type { TripData } from '@tripatlas/shared/types';
 import { activateTripRuntime, buildTripArtifacts, mirrorBodyClass } from '../lib/tripRender';
@@ -159,6 +164,10 @@ export function TripSurface({
     // 2) 执行共享包生成的**同一段**运行时脚本（React 的 innerHTML 不会自动执行 script）。
     activateTripRuntime(host);
 
+    // 2.5) 挂载后给 DOM 打稳定锚点（data-eid），并在渲染器重渲染后自动重打。
+    //      M2 只做锚点（投影层）；就地编辑交互在 M3 才接。
+    const detachAnchors = annotateEditableAnchors(host, data);
+
     // 3) 折叠态镜像：渲染器把状态写在 `document.body.collapsed` 上。
     const cleanupMirror = mirrorBodyClass(host);
 
@@ -174,6 +183,7 @@ export function TripSurface({
     }
 
     return () => {
+      detachAnchors();
       cleanupMirror();
       host.innerHTML = '';
       setMapElement(null);
