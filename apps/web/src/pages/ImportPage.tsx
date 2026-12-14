@@ -207,6 +207,15 @@ export function ImportPage(): JSX.Element {
             ...(issue.fields ? { fields: issue.fields } : {}),
           })),
         });
+        /*
+         * 【两条路】
+         * - 能采纳：建草稿 + 立即采纳 → 直接进行程页（直通）；
+         * - 要确认：先建草稿但**不立刻采纳**，跳评审页逐项看清楚再决定（R6）。
+         */
+        if (inbox.tier === 'needs_confirm') {
+          navigate(`/plans/${planId}/drafts/${draft.id}`);
+          return;
+        }
         await draftsApi.adopt(draft.id);
       } else {
         // 本机模式：没有后端就没有草稿，直接落本机版本（不把功能做没）。
@@ -383,7 +392,20 @@ export function ImportPage(): JSX.Element {
           ) : null}
 
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-            {tier !== 'unknown' ? (
+            {tier === 'needs_confirm' ? (
+              /*
+               * 要确认：**不**直接采纳，先建草稿再进评审页逐项看清楚（R6）。
+               * 这样「建草稿 → 立即采纳」的直通只留给能采纳档。
+               */
+              <Button
+                variant="contained"
+                onClick={() => void handleAdopt()}
+                disabled={busy || !permissions.can('C03')}
+                data-testid="inbox-review"
+              >
+                逐项看看
+              </Button>
+            ) : tier !== 'unknown' ? (
               <Button
                 variant="contained"
                 onClick={() => void handleAdopt()}

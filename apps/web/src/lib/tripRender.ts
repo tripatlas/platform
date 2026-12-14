@@ -78,6 +78,21 @@ export function buildTripArtifacts(
 }
 
 /**
+ * 生成**完整独立 HTML 文档**（导出 / 给 AI 改 / 「看原始文件」预览的**唯一**取用处）。
+ *
+ * 【为什么放在这里】`renderTripHtml()` 只允许在同源渲染桥内被引用（QA 反证检查）；
+ * 其它模块需要完整文档字符串时一律经本函数取 —— 绝不在别处再 import 渲染器，
+ * 保证「行程内容只有一份渲染实现」这条红线不被绕过。
+ *
+ * @param data 行程数据（唯一真源）
+ * @param options 渲染器选项
+ * @returns 完整 HTML 文档
+ */
+export function renderTripDocumentHtml(data: TripData, options: RenderOptions = {}): string {
+  return renderTripHtml(data, options);
+}
+
+/**
  * 激活渲染器运行时脚本。
  *
  * 渲染器产物内联了一段运行时脚本，负责「日期 / 方式筛选」「Tab 激活态」

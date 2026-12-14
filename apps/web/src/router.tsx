@@ -43,6 +43,7 @@ import { PlanFormPage } from './pages/PlanFormPage';
 import { PlanProfilePage } from './pages/PlanProfilePage';
 import { PlanDetailPage } from './pages/PlanDetailPage';
 import { ImportPage } from './pages/ImportPage';
+import { DraftReviewPage } from './pages/DraftReviewPage';
 import { TemplatePage } from './pages/TemplatePage';
 import { SharePage } from './pages/SharePage';
 import { AdminPage } from './pages/AdminPage';
@@ -145,6 +146,7 @@ export const router = createBrowserRouter([
       { path: '/plans/:planId/expenses', element: <PlanDetailPage /> },
       { path: '/plans/:planId/team', element: <PlanDetailPage /> },
       { path: '/plans/:planId/versions/:versionId', element: <PlanDetailPage /> },
+      { path: '/plans/:planId/drafts/:draftId', element: <DraftReviewPage /> },
     ],
   },
   { path: '*', element: <NotFoundPage /> },
