@@ -85,8 +85,19 @@ export function MapView({
   };
   const [degraded, setDegraded] = useState(false);
   const [reason, setReason] = useState('');
+  /**
+   * 重试计数器（**唯一**的重建图触发口）。
+   *
+   * 适配器本身支持失败后重试（`createMap` 返回 `null` 时会清掉加载缓存，
+   * 下次调用重新加载 SDK），但渲染层过去没有入口能触发第二次调用。
+   * 这里只负责**递增**，真正的建图依旧由下方 effect 统一负责
+   * （这样 cleanup 的 `instance.destroy()` 一定会先跑，不会造出两个实例）。
+   */
+  const [retryNonce, setRetryNonce] = useState(0);
+  /** 本次重试的 `createMap` 是否还没 settle（settle 前按钮置灰、文案改口）。 */
+  const [retrying, setRetrying] = useState(false);
 
-  /** 初始化地图（只初始化一次；Tab 切换只改显隐，不销毁实例）。 */
+  /** 初始化地图（`payload` / `enableMap` / 重试计数变化时重建；Tab 切换只改显隐）。 */
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !payload) return undefined;
@@ -94,12 +105,14 @@ export function MapView({
     if (!enableMap) {
       setDegraded(true);
       setReason('本页关闭了在线地图，使用公开瓦片示意图');
+      setRetrying(false);
       return undefined;
     }
     // 统一口径：只看「当前适配器是否配置好」（不允许各处自己判断 key）。
     if (!isMapConfigured()) {
       setDegraded(true);
       setReason('未配置在线地图凭证：下面是示意图 + 高德公开瓦片（不需要 key）');
+      setRetrying(false);
       return undefined;
     }
     let cancelled = false;
@@ -113,6 +126,7 @@ export function MapView({
         if (!instance) {
           setDegraded(true);
           setReason('在线底图加载失败（离线或网络受限）：下面是示意图 + 公开瓦片');
+          setRetrying(false);
           return;
         }
         instanceRef.current = instance;
@@ -127,20 +141,44 @@ export function MapView({
               : current.focusKeys,
         );
         setDegraded(false);
+        setRetrying(false);
       })
       .catch(() => {
         // 适配器内部一般自己兜住了；万一漏了也不能让页面白屏
         if (!cancelled) {
           setDegraded(true);
           setReason('在线底图初始化异常，下面是自带示意图');
+          setRetrying(false);
         }
       });
     return () => {
+      // 重试 / 换载荷都会先走这里：旧实例一定在新建之前销毁。
       cancelled = true;
       instanceRef.current?.destroy();
       instanceRef.current = null;
     };
-  }, [payload, enableMap]);
+  }, [payload, enableMap, retryNonce]);
+
+  /**
+   * 重新加载在线地图。
+   *
+   * 【为什么只递增 nonce 而不直接 `createMap`】建图的生命周期（含 cleanup 的
+   * `destroy()`）统归上面的 effect；在 onClick 里直接调会绕过 cleanup，
+   * React 严格模式的双次挂载很容易留下两个地图实例。
+   */
+  const retryMap = (): void => {
+    setRetrying(true);
+    // 先回到「非降级」把建图容器显出来：把隐藏（零尺寸）容器交给 SDK 建图，
+    // 真底图会按 0 尺寸渲染，之后不会再自己 resize。容器可见后再让 effect 建图。
+    setDegraded(false);
+    setRetryNonce((nonce) => nonce + 1);
+  };
+
+  /**
+   * 是否给「重新加载地图」按钮：只有**已配置凭证但建不出来**才给。
+   * 没配 key / 宿主关掉在线地图时重试多少次都不可能成功，显示按钮只会误导。
+   */
+  const canRetry = enableMap && isMapConfigured();
 
   /** 聚焦请求（空数组 = 回到全程视野；单点看点优先于筛选）。 */
   useEffect(() => {
@@ -187,34 +225,66 @@ export function MapView({
     );
   }
 
-  if (degraded) {
-    return (
-      <div className="ta-map-degraded">
-        {infoCard}
-        <div className="ta-map-degraded__bar">
-          <span className="ta-map-degraded__reason">{reason}</span>
-        </div>
-        <SketchMap
-          payload={payload}
-          focusKeys={focusKeys}
-          segmentKeys={segmentKeys}
-          {...(filter ? { filter } : {})}
-          {...(spotKey ? { spotKey } : {})}
-          {...(onClearSpot ? { onClearSpot } : {})}
-          onSelectPlace={selectPlace}
-        />
-      </div>
-    );
-  }
+  /** 「重新加载地图」按钮（降级条内，小号；沿用降级条既有 class，不引新设计变量）。 */
+  const retryButton = canRetry ? (
+    <button
+      type="button"
+      className="ta-map-degraded__switch"
+      data-testid="map-retry"
+      onClick={retryMap}
+      disabled={retrying}
+      style={retrying ? { cursor: 'progress', opacity: 0.7 } : undefined}
+    >
+      {retrying ? '重新加载中…' : '重新加载地图'}
+    </button>
+  ) : null;
 
   return (
     <>
+      {/*
+        【建图容器**始终挂载**，降级时仅隐藏】重试要能复用同一个 DOM 节点：
+        若容器随降级分支一起卸载，重试成功后的实例会落在已被移除的节点上（底图空白）。
+      */}
       <div
         ref={containerRef}
-        data-testid="map-canvas"
-        style={{ width: '100%', height: '100%', minHeight: 240, background: 'var(--bg)' }}
+        data-testid={degraded ? undefined : 'map-canvas'}
+        aria-hidden={degraded ? true : undefined}
+        style={{
+          display: degraded ? 'none' : 'block',
+          width: '100%',
+          height: '100%',
+          minHeight: 240,
+          background: 'var(--bg)',
+        }}
       />
+      {/* 重试期间：降级条浮在底图上方（`#map` 是 position:relative），只换按钮文案与可点状态 */}
+      {retrying && !degraded ? (
+        <div
+          className="ta-map-degraded__bar"
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 7 }}
+        >
+          <span className="ta-map-degraded__reason">正在重新加载在线地图…</span>
+          {retryButton}
+        </div>
+      ) : null}
       {infoCard}
+      {degraded ? (
+        <div className="ta-map-degraded">
+          <div className="ta-map-degraded__bar">
+            <span className="ta-map-degraded__reason">{reason}</span>
+            {retryButton}
+          </div>
+          <SketchMap
+            payload={payload}
+            focusKeys={focusKeys}
+            segmentKeys={segmentKeys}
+            {...(filter ? { filter } : {})}
+            {...(spotKey ? { spotKey } : {})}
+            {...(onClearSpot ? { onClearSpot } : {})}
+            onSelectPlace={selectPlace}
+          />
+        </div>
+      ) : null}
     </>
   );
 }
