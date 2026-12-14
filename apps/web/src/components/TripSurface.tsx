@@ -133,6 +133,15 @@ export function TripSurface({
   const [mapElement, setMapElement] = useState<HTMLElement | null>(null);
   const [payload, setPayload] = useState<MapPayload | null>(null);
   /**
+   * `#side` 的滚动位置（跨 innerHTML 整体替换保留）。
+   *
+   * 【为什么需要】本组件的 effect 依赖 `artifacts.fragment`，`data` 一变就把
+   * `host.innerHTML` 整体换掉 —— 新的 `#side` 是**全新元素**，`scrollTop` 归零。
+   * 就地编辑每改一处都会换一次 data，于是「改到第 5 天会被弹回第 1 天」。
+   * 所以替换前记录、替换后恢复（渲染器自带的筛选重画同理受益）。
+   */
+  const sideScrollRef = useRef(0);
+  /**
    * 渲染器筛选（日期 / 方式 chip）触发的聚焦点。
    *
    * 【为什么由宿主接这个事件】筛选状态机在渲染器运行时里（唯一真源），
@@ -158,14 +167,21 @@ export function TripSurface({
     const host = targetRef.current;
     if (!host) return undefined;
 
+    // 0) 换 data 之前先把上一次的滚动位置接上（上一次的清理函数已经存好）。
+    //    挂载首帧 `sideScrollRef` 为 0，不做任何写入 → 行为与以前完全一致。
+
     // 1) 挂载共享包产出的 body 内容。
     host.innerHTML = artifacts.fragment;
 
     // 2) 执行共享包生成的**同一段**运行时脚本（React 的 innerHTML 不会自动执行 script）。
     activateTripRuntime(host);
 
+    // 2.1) 恢复 `#side` 滚动位置（新元素，必须在替换 + 运行时首屏重画之后设）。
+    const nextSide = host.querySelector<HTMLElement>('#side');
+    if (nextSide && sideScrollRef.current > 0) nextSide.scrollTop = sideScrollRef.current;
+
     // 2.5) 挂载后给 DOM 打稳定锚点（data-eid），并在渲染器重渲染后自动重打。
-    //      M2 只做锚点（投影层）；就地编辑交互在 M3 才接。
+    //      就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上（M3），本组件只负责"锚点可靠"。
     const detachAnchors = annotateEditableAnchors(host, data);
 
     // 3) 折叠态镜像：渲染器把状态写在 `document.body.collapsed` 上。
@@ -183,6 +199,10 @@ export function TripSurface({
     }
 
     return () => {
+      // 清空 innerHTML 之前先把 `#side` 的滚动位置存下来 —— 下一次 effect 拿到的
+      // 是一个**全新**元素，不复位就等于「每改一个字弹回第 1 天」（见 sideScrollRef）。
+      const side = host.querySelector<HTMLElement>('#side');
+      if (side) sideScrollRef.current = side.scrollTop;
       detachAnchors();
       cleanupMirror();
       host.innerHTML = '';

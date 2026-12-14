@@ -1,19 +1,43 @@
 /**
- * 计划详情页 · 行程 Tab。
+ * 计划详情页 · 行程 Tab（含就地编辑接线，M3）。
  * ---------------------------------------------------------------
- * 【红线 · 同源渲染】行程内容**完全**由 `@tripatlas/shared/renderer`
- * 产出并挂载（`TripSurface`），本文件**不重画任何行程内容**。
+ * 【红线 · 同源渲染】行程内容**完全**由 `@tripatlas/shared/renderer` 产出并挂载
+ * （`TripSurface`）。本文件**不重画任何行程内容**：渲染输入只有 `editing.data`
+ * 这一份 `TripData`，改完之后仍然是渲染器自己把新数据画出来。
  *
- * 【本文件只剩一件事】**给渲染器一个定高容器**。
- * 版本切换、导入、导出都在页头（`PlanDetailPage`）；
+ * 【本文件负责三件事】
+ * 1. 把权限（`C03`）翻译成 `enabled`，交给编辑缓冲 hook 与 DOM 交互层
+ *    —— 无权限时**一个监听器都不挂、一个按钮都不注入**；
+ * 2. 把 DOM 事件（文字提交 / 拖拽 / 「+」/ 方式标签 / 点 chip）
+ *    翻译成 `@tripatlas/shared/edit` 的纯函数变换；
+ * 3. 顶部一条轻量状态条（未保存 / 已保存 / 失败重试 / 撤销）。
+ *
+ * 【版本与筛选】版本切换、导入、导出都在页头（`PlanDetailPage`）；
  * 日期 / 方式筛选、Tab 切换都由渲染器自带的控件负责 ——
  * 宿主不再画第二套，否则同一个筛选会出现两个控件、两份状态。
  */
 
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Button from '@mui/material/Button';
+import {
+  addPlaceToDay,
+  applyTextEdit,
+  movePlace,
+  movePlaceToDay,
+  nextSegmentMode,
+  removePlaceFromDay,
+  setSegmentMode,
+  updatePlaceAttrs,
+  updateRating,
+  type PlaceAttrsPatch,
+  type RatingPatch,
+} from '@tripatlas/shared/edit';
 import { TripSurface } from '../components/TripSurface';
+import { PlaceDetailPanel } from '../components/PlaceDetailPanel';
 import { useTripShell, type TripShell } from '../hooks/useTripShell';
+import { useItineraryEditing } from '../hooks/useItineraryEditing';
+import { attachInlineEdit } from '../lib/inlineEdit';
 import type { Permissions } from '../hooks/usePermissions';
 import type { Plan } from '../data/types';
 
@@ -35,6 +59,12 @@ export interface ItineraryTabProps {
   versionId?: string | null;
 }
 
+/** 详情栏当前选中的地点。 */
+interface SelectedPlace {
+  dayNo: number;
+  placeKey: string;
+}
+
 /** 行程 Tab。 */
 export function ItineraryTab({
   planId,
@@ -46,6 +76,102 @@ export function ItineraryTab({
   const fallback = useTripShell(injected ? null : planId, versionId);
   const shell = injected ?? fallback;
   const version = shell.state.version;
+
+  /** 只有拿到 `C03` 才出现编辑能力（participant / 匿名访客完全无感）。 */
+  const enabled = permissions.can('C03');
+
+  /** 落库成功后刷新版本列表（切版本 / 顶部提示都依赖它）。 */
+  const reload = shell.reload;
+
+  const editing = useItineraryEditing({
+    planId,
+    version,
+    enabled,
+    onSaved: () => reload(),
+  });
+
+  const [selected, setSelected] = useState<SelectedPlace | null>(null);
+
+  /**
+   * 事件委托层需要读到**当帧最新**的编辑缓冲（数据 + 各方法），
+   * 但它只在 `enabled` 变化时重挂一次 —— 中间一律走 ref，避免反复增删监听器。
+   */
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+
+  // 挂载后把就地编辑交互叠到渲染器画出来的真实 DOM 上。
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const host = shell.hostRef.current;
+    if (!host) return undefined;
+    return attachInlineEdit(host, {
+      enabled,
+      getData: () => editingRef.current.data,
+      onTextCommit: (eid, text) =>
+        editingRef.current.apply((trip) => applyTextEdit(trip, eid, text)),
+      onReorder: (dayNo, fromIndex, toIndex) =>
+        editingRef.current.apply((trip) => movePlace(trip, dayNo, fromIndex, toIndex)),
+      onMoveToDay: (fromDayNo, placeKey, toDayNo) =>
+        editingRef.current.apply((trip) => movePlaceToDay(trip, fromDayNo, placeKey, toDayNo)),
+      onAddPlace: (dayNo, name) =>
+        editingRef.current.apply((trip) => addPlaceToDay(trip, dayNo, { name })),
+      onCycleSegmentMode: (segmentId) =>
+        editingRef.current.apply((trip) => {
+          const segment = trip.segments.find((item) => item.id === segmentId);
+          return setSegmentMode(trip, segmentId, nextSegmentMode(segment?.mode));
+        }),
+      onSelectPlace: (dayNo, placeKey) => setSelected({ dayNo, placeKey }),
+    });
+  }, [enabled, shell.hostRef]);
+
+  /**
+   * 切版本 / 切 Tab / 卸载前先把窗口里的改动落库。
+   *
+   * 【为什么清理函数就是 flush】React 在依赖变化与卸载时都会跑清理函数，
+   * 正好覆盖「用户切走了，但 30 秒窗口还没到期」这一档。
+   */
+  const currentVersionId = version?.id ?? null;
+  useEffect(() => {
+    return () => {
+      void editingRef.current.flush();
+    };
+  }, [currentVersionId]);
+
+  /** 详情栏用的当前数据与选中地点。 */
+  const data = editing.data;
+  const selectedPlace = useMemo(() => {
+    if (!selected || !data) return null;
+    return data.places.find((place) => place.key === selected.placeKey) ?? null;
+  }, [selected, data]);
+
+  const panelRating = selected && data ? data.ratings[selected.placeKey] : undefined;
+
+  const handleClosePanel = useCallback((): void => setSelected(null), []);
+
+  const handleAttrsChange = useCallback(
+    (patch: PlaceAttrsPatch): void => {
+      const target = selected;
+      if (!target) return;
+      editingRef.current.apply((trip) => updatePlaceAttrs(trip, target.placeKey, patch));
+    },
+    [selected],
+  );
+
+  const handleRatingChange = useCallback(
+    (patch: RatingPatch): void => {
+      const target = selected;
+      if (!target) return;
+      editingRef.current.apply((trip) => updateRating(trip, target.placeKey, patch));
+    },
+    [selected],
+  );
+
+  const handleRemoveFromDay = useCallback((): void => {
+    const target = selected;
+    if (!target) return;
+    editingRef.current.apply((trip) => removePlaceFromDay(trip, target.dayNo, target.placeKey));
+    setSelected(null);
+  }, [selected]);
 
   if (shell.state.loading && !version) {
     return (
@@ -81,15 +207,95 @@ export function ItineraryTab({
     );
   }
 
+  /** 保存成功后的版本号（用于「已保存 vN」）。 */
+  const savedNo = editing.lastSaved?.version_no;
+
   return (
-    <div style={{ flex: 1, minHeight: 0 }}>
-      <TripSurface
-        data={version.data}
-        hostRef={shell.hostRef}
-        focusKeys={shell.state.focusKeys}
-        height="100%"
-        layout="embedded"
-      />
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {enabled ? (
+        <div
+          data-testid="itinerary-edit-bar"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '6px 10px',
+            fontSize: 12,
+            borderBottom: '1px solid rgba(0,0,0,0.08)',
+          }}
+        >
+          {editing.dirty ? (
+            <span data-testid="itinerary-edit-dirty" style={{ opacity: 0.75 }}>
+              未保存的改动 · 30 秒后合并为一个版本
+            </span>
+          ) : null}
+          {editing.error !== '' ? (
+            <>
+              <span data-testid="itinerary-edit-error" style={{ color: '#c62828' }}>
+                {editing.error}
+              </span>
+              {editing.canRetry ? (
+                <Button
+                  size="small"
+                  variant="text"
+                  data-testid="itinerary-edit-retry"
+                  onClick={() => {
+                    void editingRef.current.retry();
+                  }}
+                >
+                  重试
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+          {!editing.dirty && editing.error === '' && savedNo !== undefined ? (
+            <span data-testid="itinerary-edit-saved" style={{ opacity: 0.75 }}>
+              已保存 v{savedNo}
+            </span>
+          ) : null}
+          {!editing.dirty && editing.canUndo ? (
+            <Button
+              size="small"
+              variant="text"
+              data-testid="itinerary-edit-undo"
+              onClick={() => {
+                void editingRef.current.undo();
+              }}
+            >
+              撤销
+            </Button>
+          ) : null}
+          {editing.saving ? (
+            <span data-testid="itinerary-edit-saving" style={{ opacity: 0.6 }}>
+              正在保存…
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <TripSurface
+          data={editing.data ?? version.data}
+          hostRef={shell.hostRef}
+          focusKeys={shell.state.focusKeys}
+          height="100%"
+          layout="embedded"
+        />
+      </div>
+
+      {enabled ? (
+        <PlaceDetailPanel
+          open={selected !== null}
+          dayNo={selected?.dayNo ?? 1}
+          place={selectedPlace}
+          {...(panelRating ? { rating: panelRating } : {})}
+          onClose={handleClosePanel}
+          onAttrsChange={handleAttrsChange}
+          onRatingChange={handleRatingChange}
+          onRemoveFromDay={handleRemoveFromDay}
+        />
+      ) : null}
     </div>
   );
 }
