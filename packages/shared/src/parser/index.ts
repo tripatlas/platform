@@ -261,3 +261,16 @@ export type { HeuristicResult } from './heuristics.js';
 export { buildSandboxPreview, buildSandboxFrame, SANDBOX_ATTRS, SANDBOX_CSP } from './sandbox.js';
 export { parseLiteral, extractTopLevelLiterals as extractLiterals } from './literal.js';
 export { LiteralParseError } from './literal.js';
+// 收件箱分层识别（R4）：只判断「是哪一类」，解析与校验仍走上面的 parseImport。
+// 注意：`inbox.ts` 反向引用本文件的 `parseImport`，是**运行期**调用（不是模块初始化期），
+// 因此这里的循环依赖是安全的。
+export {
+  classifyInbox,
+  extractFencedBlocks,
+  extractNaturalSchedule,
+  htmlToPlainText,
+  matchJsonBraces,
+  scanJsonInText,
+  INBOX_ISSUE_CODES,
+} from './inbox.js';
+export type { InboxIssue, InboxResult, InboxTier } from './inbox.js';

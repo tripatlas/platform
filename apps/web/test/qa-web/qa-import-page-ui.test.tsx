@@ -109,10 +109,10 @@ describe('QA · 导入页端到端：L1 静默不刷屏', () => {
     fireEvent.change(textarea, { target: { value: aiHtml } });
     fireEvent.click(screen.getByTestId('import-parse'));
 
-    // 解析结果出现，判定级别为 L2
+    // 解析结果出现，检查站只给三档口径：参考样例有 2 条孤儿口碑 → 「要确认」
     await waitFor(() => expect(screen.getByTestId('import-result')).toBeTruthy());
-    const level = screen.getByTestId('import-level').textContent ?? '';
-    expect(level).toContain('L2');
+    const tier = screen.getByTestId('inbox-tier').textContent ?? '';
+    expect(tier).toBe('要确认');
 
     // 数量摘要与独立复算一致
     const summary = screen.getByTestId('import-summary').textContent ?? '';
