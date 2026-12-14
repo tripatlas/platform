@@ -9,7 +9,7 @@
  */
 
 import { request } from './client';
-import type { PublicPlanDTO, ShareLinkCreated, ShareLinkMeta } from '../data/types';
+import type { PublicPlanDTO, ShareLinkCreated, ShareLinkMeta, ShareMode } from '../data/types';
 
 /** 创建分享链接的入参。 */
 export interface CreateShareLinkInput {
@@ -25,6 +25,47 @@ export interface CreateShareLinkInput {
   password?: string;
   /** 访问次数上限。 */
   max_views?: number;
+  /** 快照语义：跟随最新 / 冻结当前版本。 */
+  mode?: ShareMode;
+  /** 分享页是否显示地图。 */
+  show_map?: boolean;
+}
+
+/** 数据层的创建选项（比 wire 更宽松：字段可空、`expires_at` 允许留空串）。 */
+export interface CreateShareLinkOptions {
+  include_budget: boolean;
+  show_members: boolean;
+  include_notes: boolean;
+  expires_at?: string;
+  password?: string;
+  max_views?: number;
+  mode?: ShareMode;
+  show_map?: boolean;
+}
+
+/**
+ * 创建选项 → 服务端请求体。
+ *
+ * 【为什么单独抽一个纯函数】服务端 schema 是 `.strict()`：多一个键直接 400。
+ * 这里做**显式白名单映射**，既保证「不认识的字段不会被顺手发上去」，
+ * 也让「对话框选的模式 / 地图开关确实变成了请求体字段」可以被单测钉死。
+ *
+ * @param options 数据层选项。
+ * @returns 服务端请求体（空字段不出现）。
+ */
+export function toCreateShareLinkBody(options: CreateShareLinkOptions): CreateShareLinkInput {
+  const body: CreateShareLinkInput = {
+    include_budget: options.include_budget,
+    show_members: options.show_members,
+    include_notes: options.include_notes,
+  };
+  if (options.expires_at) body.expires_at = options.expires_at;
+  if (options.password) body.password = options.password;
+  if (options.max_views !== undefined) body.max_views = options.max_views;
+  // 快照语义：缺省不发送 = 服务端按 `latest`（跟随最新）处理。
+  if (options.mode) body.mode = options.mode;
+  if (options.show_map !== undefined) body.show_map = options.show_map;
+  return body;
 }
 
 /** 分享接口。 */

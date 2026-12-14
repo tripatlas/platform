@@ -138,7 +138,19 @@ export interface ShareLinkMeta {
   revoked: boolean;
   created_at: string;
   created_by: string;
+  /**
+   * 快照语义：`latest`（跟随最新，默认）/ `frozen`（冻结创建时刻的版本）。
+   * 缺省（老记录 / 老服务端）按 `latest` 处理。
+   */
+  mode?: ShareMode;
+  /** 冻结的版本 id（`mode = 'latest'` 时为 null）。 */
+  frozen_version_id?: string | null;
+  /** 分享页是否显示地图（缺省 true）。 */
+  show_map?: boolean;
 }
+
+/** 分享链接的快照语义。 */
+export type ShareMode = 'latest' | 'frozen';
 
 /** 分享链接（含 token，仅创建时返回）。 */
 export interface ShareLinkCreated extends ShareLinkMeta {
@@ -219,6 +231,8 @@ export interface PublicPlanDTO {
     show_members: boolean;
     /** 是否包含备注。 */
     include_notes: boolean;
+    /** 分享页是否显示地图（链接级开关；`false` 时不渲染地图区域）。 */
+    show_map?: boolean;
     /** 渲染器版本。 */
     renderer_version: string;
     /** 契约版本。 */

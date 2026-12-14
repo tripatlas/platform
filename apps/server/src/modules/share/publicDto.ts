@@ -83,6 +83,8 @@ export interface PublicPlanDTO {
     includes_budget: boolean;
     show_members: boolean;
     include_notes: boolean;
+    /** 分享页是否显示地图（链接级开关；`false` 时不渲染地图容器）。 */
+    show_map: boolean;
     renderer_version: string;
     contract_version: string;
     read_only: true;
@@ -97,6 +99,8 @@ export interface BuildPublicPlanDTOInput {
   includeBudget: boolean;
   showMembers: boolean;
   includeNotes: boolean;
+  /** 分享页是否显示地图（链接级开关，缺省 true）。 */
+  showMap?: boolean;
   /** 生成时间。 */
   generatedAt: string;
   /** 计划投影（来自 `plans` 表，不含成员表）。 */
@@ -417,6 +421,7 @@ export function buildPublicPlanDTO(input: BuildPublicPlanDTOInput): PublicPlanDT
       includes_budget: input.includeBudget,
       show_members: input.showMembers,
       include_notes: includeNotes,
+      show_map: input.showMap ?? true,
       renderer_version: itinerary.renderer_version,
       contract_version: itinerary.contract_version,
       read_only: true,

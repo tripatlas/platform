@@ -34,6 +34,12 @@ export interface ShareLinkRow extends Row {
   failed_attempts: number;
   locked_until: string | null;
   last_viewed_at: string | null;
+  /** 快照语义：`latest`（跟随最新）或 `frozen`（冻结创建时刻的版本）。 */
+  mode: string;
+  /** 冻结时的版本 id（仅 `mode = 'frozen'` 时有意义，可空）。 */
+  frozen_version_id: string | null;
+  /** 分享页是否渲染地图（1 = 显示）。 */
+  show_map: number;
 }
 
 /** 分享所需的计划投影（不含成员表）。 */
@@ -115,6 +121,24 @@ export class ShareRepository {
     return rows[0];
   }
 
+  /**
+   * 按 id 读取某个行程版本（**冻结链接**专用）。
+   *
+   * 【仍然只碰 `itinerary_versions`】与 `findActiveItinerary` 同一张表、同一套列，
+   * 只是把 `is_active = 1` 换成「指定 id」—— 冻结语义不需要新增任何跨域访问。
+   * 限定 `plan_id` 是为了防御「版本 id 被跨计划引用」的越权读取。
+   */
+  async findItineraryByVersionId(planId: string, versionId: string): Promise<PublicItineraryRow | undefined> {
+    const { rows } = await this.db.query<PublicItineraryRow>(
+      `SELECT id, plan_id, version_no, data_json, phases_json, contract_version, renderer_version, is_active, created_at
+         FROM itinerary_versions
+        WHERE plan_id = ? AND id = ?
+        LIMIT 1`,
+      [planId, versionId],
+    );
+    return rows[0];
+  }
+
   /** 插入分享链接。 */
   async create(input: {
     id: string;
@@ -129,12 +153,19 @@ export class ShareRepository {
     passwordHash: string | null;
     maxViews: number | null;
     createdAt: string;
+    /** 快照语义（默认 `latest`）。 */
+    mode: string;
+    /** 冻结的版本 id（`mode = 'frozen'` 时写入）。 */
+    frozenVersionId: string | null;
+    /** 分享页是否渲染地图（默认 true）。 */
+    showMap: boolean;
   }): Promise<void> {
     await this.db.exec(
       `INSERT INTO share_links (id, plan_id, token_hash, token_ciphertext, created_by, include_budget,
                                 show_members, include_notes, expires_at, password_hash, max_views,
-                                view_count, revoked, created_at, failed_attempts)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0)`,
+                                view_count, revoked, created_at, failed_attempts,
+                                mode, frozen_version_id, show_map)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?)`,
       [
         input.id,
         input.planId,
@@ -148,6 +179,9 @@ export class ShareRepository {
         input.passwordHash,
         input.maxViews,
         input.createdAt,
+        input.mode,
+        input.frozenVersionId,
+        input.showMap ? 1 : 0,
       ],
     );
   }

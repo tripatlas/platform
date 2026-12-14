@@ -33,6 +33,10 @@ const createLinkSchema = z
     password: z.string().nullish(),
     max_views: z.number().int().min(1).max(1_000_000).nullish(),
     client_mutation_id: z.string().trim().min(1).max(128).optional(),
+    /** 快照语义：跟随最新 / 冻结当前版本（缺省跟随最新，兼容老客户端）。 */
+    mode: z.union([z.literal('latest'), z.literal('frozen')]).optional(),
+    /** 分享页是否显示地图（缺省 true）。 */
+    show_map: z.boolean().optional(),
   })
   .strict();
 

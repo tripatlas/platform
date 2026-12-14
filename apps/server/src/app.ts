@@ -50,6 +50,7 @@ import { createShareLinksRouter } from './modules/plans/shareLinks.js';
 import { createReceiptsRouter } from './modules/receipts/routes.js';
 import { ReceiptRepository } from './modules/receipts/repository.js';
 import { createPublicShareRouter } from './modules/share/routes.js';
+import { createSharePageRouter } from './modules/share/prerender.js';
 import { ShareRepository } from './modules/share/repository.js';
 import { createSyncRouter } from './modules/sync/routes.js';
 import { SyncRepository } from './modules/sync/repository.js';
@@ -313,6 +314,17 @@ export function createApp(context: AppContext): Express {
   app.use('/api/plans', createAiChannelsRouter(aiDeps, rbacDeps));
   app.use(createAiTxtRouter(aiDeps));
   app.use('/api/mcp', createMcpRouter(aiDeps));
+
+  // ── 分享页静态预渲染（R8）────────────────────────────────────────────
+  // 【位置是契约】必须**早于**下面的 `serveWeb`：否则 SPA 兜底会先把
+  // `/s/:token` 兜成空壳 `index.html`，`og:meta` 与正文永远不会出现在首字节里
+  // （微信内置浏览器与搜索引擎读的就是首字节）。
+  app.use(
+    createSharePageRouter(
+      { db, share: context.share, logger, cache: shareCache, tokenSecret: config.secretKey, webDistDir: config.webDistDir },
+      logger,
+    ),
+  );
 
   // ── Web 静态产物（同源托管：单容器形态下 `/` 就是 UI）──────────────────
   // 【位置是契约】必须在**全部** `/api/*` 与探针之后、`notFound()` 之前：

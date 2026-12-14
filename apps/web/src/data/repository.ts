@@ -40,7 +40,7 @@ import { expenseApi } from '../api/expenses';
 import { itineraryApi } from '../api/itinerary';
 import { memberApi } from '../api/members';
 import { planApi } from '../api/plans';
-import { shareApi } from '../api/share';
+import { shareApi, toCreateShareLinkBody } from '../api/share';
 import type {
   AdminPlanListItem,
   AdminUserListItem,
@@ -53,6 +53,7 @@ import type {
   PublicPlanDTO,
   ShareLinkCreated,
   ShareLinkMeta,
+  ShareMode,
   User,
 } from './types';
 import { newId } from '../lib/format';
@@ -622,10 +623,19 @@ export async function createShareLink(
     expires_at?: string;
     password?: string;
     max_views?: number;
+    /** 快照语义：`latest`（跟随最新，默认）/ `frozen`（冻结当前版本）。 */
+    mode?: ShareMode;
+    /** 分享页是否显示地图（默认 true）。 */
+    show_map?: boolean;
   },
   createdBy: string,
 ): Promise<ShareLinkCreated> {
   const token = newId('tok').replace(/[^a-z0-9]/gi, '') + Math.random().toString(36).slice(2, 10);
+  const mode: ShareMode = options.mode === 'frozen' ? 'frozen' : 'latest';
+  const showMap = options.show_map !== false;
+  // 本地模式下也用「当前生效版本」模拟冻结语义：记下此刻的版本 id。
+  const frozenVersionId =
+    mode === 'frozen' ? (pickActiveVersion(await listVersions(planId))?.id ?? null) : null;
   const link: ShareLinkCreated = {
     id: newId('sl'),
     plan_id: planId,
@@ -641,20 +651,28 @@ export async function createShareLink(
     revoked: false,
     created_at: new Date().toISOString(),
     created_by: createdBy,
+    mode,
+    frozen_version_id: frozenVersionId,
+    show_map: showMap,
   };
   const { token: _token, url: _url, ...meta } = link;
   // 本地模式需要用 token 反查计划，故本地留存明文；远端模式由服务端只存 hash。
   await db.shareLinks.put({ ...meta, token });
   if (currentMode === 'remote') {
     void shareApi
-      .create(planId, {
-        include_budget: options.include_budget,
-        show_members: options.show_members,
-        include_notes: options.include_notes,
-        expires_at: options.expires_at,
-        password: options.password,
-        max_views: options.max_views,
-      })
+      .create(
+        planId,
+        toCreateShareLinkBody({
+          include_budget: options.include_budget,
+          show_members: options.show_members,
+          include_notes: options.include_notes,
+          expires_at: options.expires_at,
+          password: options.password,
+          max_views: options.max_views,
+          mode,
+          show_map: showMap,
+        }),
+      )
       .catch(() => undefined);
   }
   return link;
@@ -699,11 +717,17 @@ export async function getPublicPlan(token: string): Promise<PublicPlanDTO | null
   if (link.expires_at && new Date(link.expires_at).getTime() < Date.now()) return null;
 
   const versions = await listVersions(link.plan_id);
-  const active = pickActiveVersion(versions);
+  // 【快照语义】冻结链接只认创建时刻记下的那一版；跟随最新才看 is_active。
+  const active =
+    link.mode === 'frozen'
+      ? link.frozen_version_id
+        ? versions.find((item) => item.id === link.frozen_version_id)
+        : undefined
+      : pickActiveVersion(versions);
   if (!active) return null;
 
   const members = await listMembers(link.plan_id);
-  return buildPublicPlanDto({
+  const dto = buildPublicPlanDto({
     shareId: link.id,
     includeBudget: link.include_budget,
     showMembers: link.show_members,
@@ -712,6 +736,8 @@ export async function getPublicPlan(token: string): Promise<PublicPlanDTO | null
     phases: active.phases,
     members,
   });
+  // 地图开关是**链接级配置**，不参与内容构造；老记录缺字段时按「显示地图」处理。
+  return { ...dto, public_meta: { ...dto.public_meta, show_map: link.show_map !== false } };
 }
 
 /* ── 平台管理 ─────────────────────────────────────────────── */

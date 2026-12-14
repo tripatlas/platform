@@ -25,12 +25,16 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { useAsyncData } from '../hooks/useAsyncData';
 import { usePermissions } from '../hooks/usePermissions';
 import { useTripShell } from '../hooks/useTripShell';
-import { deletePlan, getPlan } from '../data/repository';
-import { downloadText } from '../lib/clipboard';
+import {
+  createShareLink,
+  deletePlan,
+  getPlan,
+  listShareLinks,
+} from '../data/repository';
+import { copyText } from '../lib/clipboard';
 import { getMapAdapter } from '../lib/mapAdapter';
 import { Icon } from '../components/Icon';
 import { VersionSwitcher } from '../components/VersionSwitcher';
@@ -49,6 +53,10 @@ export function PlanDetailPage(): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  /** 「分享」下拉（R8：导出菜单只剩「复制分享链接」）。 */
+  const [shareMenuAnchor, setShareMenuAnchor] = useState<HTMLElement | null>(null);
+  /** 复制结果的即时回显（成功 / 失败原因）。 */
+  const [shareNotice, setShareNotice] = useState('');
 
   const { data: plan, loading } = useAsyncData<Plan | undefined>(
     () => (planId ? getPlan(planId) : Promise.resolve(undefined)),
@@ -89,12 +97,42 @@ export function PlanDetailPage(): JSX.Element {
     );
   }
 
-  /** 导出当前行程为单文件 HTML（与共享包同一份实现）。 */
-  const handleExport = (): void => {
-    const data = version?.data;
-    if (!data) return;
-    const html = renderTripHtml(data);
-    downloadText(`${data.title || '行程'}.html`, html, 'text/html;charset=utf-8');
+  /**
+   * 复制分享链接（R8：分享是**唯一**正式出口）。
+   *
+   * 【行为】已有可用链接就复制它（令牌对创建者一直可见），没有再创建一条，
+   * 免得每次点「复制分享链接」都多出一条一次性链接。
+   * 【不再提供「下载单文件 HTML」】那份产物只由「和 AI 改」抽屉产出（见 R9.4），
+   * 用途是交给 AI 改，不是给人分发 —— 从菜单里撤掉入口，能力本身保留。
+   */
+  const handleCopyShareLink = async (): Promise<void> => {
+    setShareMenuAnchor(null);
+    setShareNotice('');
+    try {
+      const links = await listShareLinks(planId);
+      const reusable = links.find((link) => !link.revoked && link.token);
+      if (reusable?.token) {
+        const ok = await copyText(`${window.location.origin}/s/${reusable.token}`);
+        setShareNotice(ok ? '已复制分享链接' : '复制失败，请手动复制');
+        return;
+      }
+      const created = await createShareLink(
+        planId,
+        {
+          include_budget: true,
+          show_members: false,
+          include_notes: true,
+          mode: 'latest',
+          show_map: true,
+        },
+        permissions.myMemberId ?? '',
+      );
+      const url = /^https?:\/\//.test(created.url) ? created.url : `${window.location.origin}${created.url}`;
+      const ok = await copyText(url);
+      setShareNotice(ok ? '已复制分享链接' : `已创建：${url}`);
+    } catch (cause) {
+      setShareNotice(cause instanceof Error ? cause.message : '复制分享链接失败');
+    }
   };
 
   /** 「设为当前」：以正在查看的历史版本为内容落一个新版本（R1）。 */
@@ -153,16 +191,44 @@ export function PlanDetailPage(): JSX.Element {
               导入
             </Button>
           ) : null}
+          {/*
+            「分享」取代了原来的「导出」：导出菜单里**只有**「复制分享链接」一项。
+            按钮本身仍按 C04（全员可见）渲染，真正的创建 / 撤销权限由 C13 决定，
+            无权限时菜单项置灰并给出说明（服务端同样强制）。
+          */}
           {permissions.can('C04') && version ? (
             <Button
               size="small"
               variant="outlined"
-              startIcon={<Icon name="upload" size={16} />}
-              onClick={handleExport}
+              onClick={(event) => setShareMenuAnchor(event.currentTarget)}
               data-testid="export-button"
             >
-              导出
+              分享
             </Button>
+          ) : null}
+          <Menu
+            anchorEl={shareMenuAnchor}
+            open={shareMenuAnchor !== null}
+            onClose={() => setShareMenuAnchor(null)}
+            data-testid="share-menu"
+          >
+            <MenuItem
+              onClick={() => void handleCopyShareLink()}
+              disabled={!permissions.can('C13')}
+              data-testid="copy-share-link"
+            >
+              复制分享链接
+            </MenuItem>
+            {!permissions.can('C13') ? (
+              <MenuItem disabled sx={{ fontSize: 12, opacity: '1 !important' }}>
+                仅拥有者 / 管理可创建分享链接
+              </MenuItem>
+            ) : null}
+          </Menu>
+          {shareNotice ? (
+            <span className="ta-small ta-muted" data-testid="share-copy-notice">
+              {shareNotice}
+            </span>
           ) : null}
           <IconButton
             size="small"

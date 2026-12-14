@@ -99,6 +99,8 @@ export function SharePage(): JSX.Element {
   if (!data) return <div style={{ padding: 24 }}>暂无内容</div>;
 
   const trip = publicDtoToTrip(data);
+  // 链接级地图开关；老链接 / 老服务端不带该字段时按「显示地图」处理。
+  const showMap = data.public_meta.show_map !== false;
 
   return (
     /* 顶栏与标题是定高块，行程容器吃掉剩余高度；提示条换行或多一行同行人也不会裁掉地图。 */
@@ -148,9 +150,11 @@ export function SharePage(): JSX.Element {
       </div>
 
       <div style={{ flex: 1, minHeight: 420, display: 'flex', flexDirection: 'column' }}>
-        {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致；分享页也加载真实在线地图。
+        {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致。
+            「在地图上看」是**链接级开关**（创建者决定）：关掉时分享页不渲染地图区域，
+            只留行程文字；开启时加载真实在线地图。
             预算估算看板已移除：分享页只展示行程，费用口径由行程 Tab 内的费用面板负责。 */}
-        <TripSurface data={trip} enableMap={true} height="100%" />
+        <TripSurface data={trip} enableMap={showMap} height="100%" showMapArea={showMap} />
       </div>
     </div>
   );

@@ -37,6 +37,15 @@ export interface TripSurfaceProps {
   focusKeys?: string[];
   /** 是否允许加载真实地图（分享页也开启；无 key 时自动降级为公开瓦片示意图）。 */
   enableMap?: boolean;
+  /**
+   * 是否渲染地图区域（默认 true）。
+   *
+   * 【为什么需要】分享链接有「在地图上看」这个**链接级开关**（R8）：
+   * 关掉时分享页只留行程文字。地图列是渲染器骨架的一部分，宿主要是不管它，
+   * 就会留下一条 420px 左栏 + 一片空白地图列。因此关掉时隐藏地图容器、
+   * 让左栏吃满整行，并且**不再挂载** `MapView`（不做无意义的地图请求）。
+   */
+  showMapArea?: boolean;
   /** 外部可用的宿主元素引用（用于驱动渲染器筛选）。 */
   hostRef?: RefObject<HTMLDivElement>;
   /** 高度样式。 */
@@ -124,6 +133,7 @@ export function TripSurface({
   styleTokens,
   focusKeys = [],
   enableMap = true,
+  showMapArea = true,
   hostRef,
   height,
   layout = 'embedded',
@@ -191,10 +201,17 @@ export function TripSurface({
     const mapScript = host.querySelector('#trip-map-data');
     setPayload(parseMapPayload(mapScript?.textContent));
     const mapContainer = host.querySelector<HTMLElement>('#map');
-    if (mapContainer) {
+    if (mapContainer && showMapArea) {
       mapContainer.innerHTML = '';
       setMapElement(mapContainer);
     } else {
+      // 分享链接关掉「在地图上看」：收起地图列，让左栏吃满整行，且不挂载 MapView。
+      if (mapContainer) {
+        mapContainer.innerHTML = '';
+        mapContainer.style.display = 'none';
+      }
+      const side = host.querySelector<HTMLElement>('#side');
+      if (side && !showMapArea) side.style.width = '100%';
       setMapElement(null);
     }
 
@@ -208,7 +225,7 @@ export function TripSurface({
       host.innerHTML = '';
       setMapElement(null);
     };
-  }, [artifacts.fragment, targetRef]);
+  }, [artifacts.fragment, targetRef, showMapArea]);
 
   /** 监听渲染器的筛选事件 → 算出日期/方式涉及的地点，交给地图聚焦。 */
   useEffect(() => {

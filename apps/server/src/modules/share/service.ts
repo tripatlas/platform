@@ -59,7 +59,16 @@ export interface ShareLinkMeta {
   revoked: boolean;
   created_at: string;
   revoked_at: string | null;
+  /** 快照语义：`latest`（跟随最新）/ `frozen`（冻结创建时刻的版本）。 */
+  mode: ShareMode;
+  /** 冻结的版本 id（`mode = 'latest'` 时为 null）。 */
+  frozen_version_id: string | null;
+  /** 分享页是否显示地图。 */
+  show_map: boolean;
 }
+
+/** 分享链接的快照语义。 */
+export type ShareMode = 'latest' | 'frozen';
 
 /** 创建分享链接的入参。 */
 export interface CreateShareLinkInput {
@@ -71,6 +80,10 @@ export interface CreateShareLinkInput {
   password?: string | null;
   max_views?: number | null;
   client_mutation_id?: string;
+  /** 快照语义（缺省 `latest`，即跟随最新）。 */
+  mode?: ShareMode;
+  /** 分享页是否显示地图（缺省 true）。 */
+  show_map?: boolean;
 }
 
 /** 创建分享链接的结果。 */
@@ -98,6 +111,10 @@ function toMeta(row: ShareLinkRow, tokenSecret: string): ShareLinkMeta {
     revoked: row.revoked === 1,
     created_at: row.created_at,
     revoked_at: row.revoked_at,
+    // 存量链接（迁移前创建）由列默认值补齐为 `latest` / 显示地图 —— 语义不变。
+    mode: row.mode === 'frozen' ? 'frozen' : 'latest',
+    frozen_version_id: row.frozen_version_id ?? null,
+    show_map: row.show_map !== 0,
   };
 }
 
@@ -131,6 +148,19 @@ export async function createShareLink(
       : input.expires_at ??
         new Date(Date.now() + days * 86_400_000).toISOString();
 
+  /**
+   * 冻结语义：把**创建时刻当前生效**的版本 id 固化下来。
+   *
+   * 计划此刻还没有任何行程版本时写 null —— 读取侧按「没有可显示的版本」处理，
+   * 与「跟随最新」在空行程时的表现一致（都是空行程），不会报错也不会回退到最新。
+   */
+  const mode: ShareMode = input.mode === 'frozen' ? 'frozen' : 'latest';
+  let frozenVersionId: string | null = null;
+  if (mode === 'frozen') {
+    const active = await deps.share.findActiveItinerary(planId);
+    frozenVersionId = active?.id ?? null;
+  }
+
   await deps.share.create({
     id,
     planId,
@@ -144,6 +174,9 @@ export async function createShareLink(
     passwordHash: input.password ? hashPassword(input.password) : null,
     maxViews: input.max_views ?? null,
     createdAt,
+    mode,
+    frozenVersionId,
+    showMap: input.show_map ?? true,
   });
 
   return { id, token, url: `/s/${token}`, expires_at: expiresAt };
@@ -183,11 +216,19 @@ export async function revokeShareLink(deps: ShareServiceDeps, planId: string, li
 /**
  * 读取公开分享数据（S10）。
  *
+ * 【版本口径（R8）】
+ * - `mode = 'latest'`（默认）→ 读当前生效版本（`is_active = 1`）；
+ * - `mode = 'frozen'` → 读 `frozen_version_id` 指向的**那一版**。
+ *   于是行程之后怎么更新、回退、重新导入，冻结链接都仍显示创建时刻的内容。
+ *   冻结时没有记录到版本（创建时计划还没有行程）→ 视为「没有可显示的版本」。
+ *
  * @param deps 依赖。
  * @param token 明文 token。
  * @param password 可选的访问密码。
  * @param ip 客户端 IP。
  * @param userAgent User-Agent。
+ * @param options `countView = false` 时不累加访问计数 / 不写访问日志
+ *   （服务端静态预渲染与随后的 API 请求是**同一次**访问，不能算两次）。
  * @returns 分享响应 DTO。
  */
 export async function getPublicPlan(
@@ -196,6 +237,7 @@ export async function getPublicPlan(
   password: string | null,
   ip: string,
   userAgent: string | null,
+  options: { countView?: boolean } = {},
 ): Promise<PublicPlanDTO> {
   const tokenHash = sha256(token);
   const row = await deps.share.findByTokenHash(tokenHash);
@@ -236,7 +278,7 @@ export async function getPublicPlan(
     throw new AppError(410, 'LINK_REVOKED', {}, '该旅行已被删除，链接不可用');
   }
 
-  const itineraryRow = await deps.share.findActiveItinerary(row.plan_id);
+  const itineraryRow = await findSharedItinerary(deps, row);
   const itinerary = itineraryRow
     ? {
         data: safeParseObject(itineraryRow.data_json),
@@ -259,6 +301,7 @@ export async function getPublicPlan(
     includeBudget: row.include_budget === 1,
     showMembers: row.show_members === 1,
     includeNotes: row.include_notes === 1,
+    showMap: row.show_map !== 0,
     generatedAt: nowIso(),
     plan: {
       name: plan.name,
@@ -283,16 +326,37 @@ export async function getPublicPlan(
 
   deps.cache.set(cacheKey, dto);
 
-  await deps.share.incrementViewCount(row.id, nowIso());
-  await deps.share.logAccess({
-    id: newId('slog'),
-    linkId: row.id,
-    visitedAt: nowIso(),
-    ipPrefix: ipPrefix(ip),
-    userAgent,
-  });
+  if (options.countView !== false) {
+    await deps.share.incrementViewCount(row.id, nowIso());
+    await deps.share.logAccess({
+      id: newId('slog'),
+      linkId: row.id,
+      visitedAt: nowIso(),
+      ipPrefix: ipPrefix(ip),
+      userAgent,
+    });
+  }
 
   return dto;
+}
+
+/**
+ * 按链接的快照语义选出要展示的行程版本。
+ *
+ * @param deps 依赖。
+ * @param row 分享链接行。
+ * @returns 行程版本行（没有则 undefined）。
+ */
+async function findSharedItinerary(
+  deps: ShareServiceDeps,
+  row: ShareLinkRow,
+): Promise<Awaited<ReturnType<ShareRepository['findActiveItinerary']>>> {
+  if (row.mode === 'frozen') {
+    // 冻结：只认创建时刻记下的那一版；没记到就没有内容（**绝不**回退到最新）。
+    if (!row.frozen_version_id) return undefined;
+    return deps.share.findItineraryByVersionId(row.plan_id, row.frozen_version_id);
+  }
+  return deps.share.findActiveItinerary(row.plan_id);
 }
 
 /** 安全解析 JSON 对象。 */

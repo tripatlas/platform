@@ -14,6 +14,12 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import FormControl from '@mui/material/FormControl';
+import FormHelperText from '@mui/material/FormHelperText';
+import FormLabel from '@mui/material/FormLabel';
+import Radio from '@mui/material/Radio';
+import RadioGroup from '@mui/material/RadioGroup';
+import Switch from '@mui/material/Switch';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
@@ -32,6 +38,7 @@ import { copyText } from '../lib/clipboard';
 import { MEMBER_ROLE_DESCRIPTIONS, MEMBER_ROLE_LABELS } from '../lib/capabilities';
 import { formatRelative } from '../lib/date';
 import type { Permissions } from '../hooks/usePermissions';
+import type { ShareMode } from '../data/types';
 import type { Member, MemberRole } from '@tripatlas/shared/types';
 import { MEMBER_ROLES } from '@tripatlas/shared/constants';
 
@@ -65,11 +72,22 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<MemberRole>('participant');
   const [shareOpen, setShareOpen] = useState(false);
-  const [shareOptions, setShareOptions] = useState({
+  const [shareOptions, setShareOptions] = useState<{
+    include_budget: boolean;
+    show_members: boolean;
+    include_notes: boolean;
+    expires_at: string;
+    /** 链接内容：跟随最新 / 冻结当前版本。 */
+    mode: ShareMode;
+    /** 在地图上看。 */
+    show_map: boolean;
+  }>({
     include_budget: true,
     show_members: false,
     include_notes: true,
     expires_at: '',
+    mode: 'latest',
+    show_map: true,
   });
   const [copied, setCopied] = useState<string | null>(null);
   const [newLinkUrl, setNewLinkUrl] = useState<string | null>(null);
@@ -123,6 +141,8 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
         show_members: shareOptions.show_members,
         include_notes: shareOptions.include_notes,
         ...(shareOptions.expires_at ? { expires_at: shareOptions.expires_at } : {}),
+        mode: shareOptions.mode,
+        show_map: shareOptions.show_map,
       },
       permissions.myMemberId ?? '',
     );
@@ -287,6 +307,8 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                     : '永久'}
                   {link.include_budget ? ' · 含预算估算' : ''}
                   {link.show_members ? ' · 含成员名单' : ''}
+                  {link.mode === 'frozen' ? ' · 冻结版本' : ' · 跟随最新'}
+                  {link.show_map === false ? ' · 不显示地图' : ''}
                 </span>
                 {url ? (
                   <>
@@ -431,6 +453,56 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
               }
               label="包含备注"
             />
+            {/*
+              「链接内容」：这是**快照语义**开关（R8）。
+              跟随最新 = 每次打开都看当前生效版本；冻结 = 永久显示创建这一刻的版本。
+              缺省跟随最新 —— 用户改行程后不会因为分享链接还停在旧版而困惑。
+            */}
+            <FormControl>
+              <FormLabel sx={{ fontSize: 12.5 }}>链接内容</FormLabel>
+              <RadioGroup
+                row
+                value={shareOptions.mode}
+                onChange={(event) =>
+                  setShareOptions((prev) => ({ ...prev, mode: event.target.value as ShareMode }))
+                }
+              >
+                <FormControlLabel
+                  value="latest"
+                  control={<Radio size="small" inputProps={{ 'data-testid': 'share-mode-latest' } as Record<string, string>} />}
+                  label="跟随最新"
+                />
+                <FormControlLabel
+                  value="frozen"
+                  control={<Radio size="small" inputProps={{ 'data-testid': 'share-mode-frozen' } as Record<string, string>} />}
+                  label="冻结当前版本"
+                />
+              </RadioGroup>
+              <FormHelperText sx={{ mt: 0 }}>
+                {shareOptions.mode === 'frozen'
+                  ? '冻结当前版本：之后行程再改，这条链接仍显示现在的内容。'
+                  : '跟随最新：每次打开都显示当前生效的行程。'}
+              </FormHelperText>
+            </FormControl>
+            {/*
+              「在地图上看」：链接级开关，决定分享页是否渲染地图区域。
+              默认开 —— 行程里有坐标时地图是最直观的信息。
+            */}
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={shareOptions.show_map}
+                  onChange={(event) =>
+                    setShareOptions((prev) => ({ ...prev, show_map: event.target.checked }))
+                  }
+                  inputProps={{ 'data-testid': 'share-show-map' } as Record<string, string>}
+                />
+              }
+              label="在地图上看"
+            />
+            <FormHelperText sx={{ mt: 0 }}>
+              {shareOptions.show_map ? '分享页会显示地图与路线。' : '分享页只显示行程文字，不渲染地图。'}
+            </FormHelperText>
             <TextField
               label="过期时间（留空 = 永久）"
               type="datetime-local"
