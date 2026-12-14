@@ -4,7 +4,8 @@
  * 产出的三份字符串：
  * - `renderTripFragment()` —— React 可用的 HTML 片段（`dangerouslySetInnerHTML` 直接挂载）；
  * - `renderTripHtml()` —— 完整独立 HTML 文档（**其 body 内容逐字等于 fragment**）；
- * - `renderTripDocument()` —— 契约包文档（数据区 + 骨架 + 令牌表 + 契约注释，见 `../export`）。
+ * - `exportContractPackage()` —— 契约包文档（数据区 + 骨架 + 令牌表 + 契约注释，见 `../export`）。
+ *   （Web 侧薄封装见 `apps/web/src/lib/tripRender.ts` 的 `renderTripDocumentHtml()`。）
  *
  * 三者共用同一批骨架/内容函数，因此"App 里看到的"与"AI 侧预览的"必然一致。
  *

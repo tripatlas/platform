@@ -20,6 +20,14 @@
 
 import type { MapPayload } from '@tripatlas/shared/renderer';
 
+/**
+ * 地图 SDK 加载超时（毫秒，**唯一口径**）。
+ *
+ * 【规格 §7】地图脚本 **5 秒**未就绪即按 MAP-3 降级为示意图。
+ * 超时一律按失败处理 —— 宁可先给自带示意图，也不让地图面板空着转圈（白屏风险）。
+ */
+export const MAP_SDK_TIMEOUT_MS = 5000;
+
 /** 渲染器筛选条件（地图只消费它，不自己存状态）。 */
 export interface MapFilter {
   day_no?: number;
@@ -164,7 +172,7 @@ function loadAmap(): Promise<AMapLike | null> {
     amapPromise = Promise.resolve(null);
     return amapPromise;
   }
-  amapPromise = new Promise<AMapLike | null>((resolve) => {
+  const promise = new Promise<AMapLike | null>((resolve) => {
     if (typeof window === 'undefined') {
       resolve(null);
       return;
@@ -176,16 +184,36 @@ function loadAmap(): Promise<AMapLike | null> {
       resolve(existing);
       return;
     }
+    // 【超时兜底】与腾讯分支同一套 `settled` + `done()` 语义：脚本挂起（网络黑洞 /
+    // CSP 拦了但不报错）时 Promise 必须能 settle，否则 `createMap` 永不返回、页面空白。
+    let settled = false;
+    const done = (value: AMapLike | null): void => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), MAP_SDK_TIMEOUT_MS);
     const script = document.createElement('script');
     script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`;
     script.async = true;
     script.onload = () => {
-      resolve((window as unknown as { AMap?: AMapLike }).AMap ?? null);
+      clearTimeout(timer);
+      done((window as unknown as { AMap?: AMapLike }).AMap ?? null);
     };
-    script.onerror = () => resolve(null);
+    script.onerror = () => {
+      clearTimeout(timer);
+      done(null);
+    };
     document.head.appendChild(script);
   });
-  return amapPromise;
+  amapPromise = promise;
+  // 【失败可重试】解析结果为 `null` 时清掉模块级缓存，让下一次 `createMap`
+  // 重新加载 SDK（用户点「重试加载地图」才有意义）。**只重置失败态**，
+  // 成功态继续缓存 —— 不重复拉取已就绪的 SDK。
+  void promise.then((sdk) => {
+    if (sdk === null && amapPromise === promise) amapPromise = null;
+  });
+  return promise;
 }
 
 /** 高德适配器。 */
@@ -315,9 +343,6 @@ let tmapPromise: Promise<TMapLike | null> | null = null;
 /** SDK 脚本地址（与参考模板一致；这个入口不需要 key）。 */
 const TMAP_SRC = 'https://map.qq.com/api/gljs?v=1.exp';
 
-/** 加载超时（毫秒）。超时按失败处理 —— 宁可先给示意图，也不让面板空着转圈。 */
-const TMAP_TIMEOUT_MS = 8000;
-
 /**
  * 动态加载腾讯地图 GL。
  *
@@ -325,7 +350,7 @@ const TMAP_TIMEOUT_MS = 8000;
  */
 function loadTMap(): Promise<TMapLike | null> {
   if (tmapPromise) return tmapPromise;
-  tmapPromise = new Promise<TMapLike | null>((resolve) => {
+  const promise = new Promise<TMapLike | null>((resolve) => {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
       resolve(null);
       return;
@@ -341,7 +366,8 @@ function loadTMap(): Promise<TMapLike | null> {
       settled = true;
       resolve(value);
     };
-    const timer = setTimeout(() => done(null), TMAP_TIMEOUT_MS);
+    // 超时按失败处理 —— 宁可先给示意图，也不让面板空着转圈（规格 §7：5 秒）。
+    const timer = setTimeout(() => done(null), MAP_SDK_TIMEOUT_MS);
     const script = document.createElement('script');
     script.src = TMAP_SRC;
     script.async = true;
@@ -355,7 +381,13 @@ function loadTMap(): Promise<TMapLike | null> {
     };
     document.head.appendChild(script);
   });
-  return tmapPromise;
+  tmapPromise = promise;
+  // 【失败可重试】同高德分支：解析结果为 `null` 时清掉缓存，下一次 createMap 重新加载；
+  // 成功态继续缓存，不重复拉取已就绪的 SDK。
+  void promise.then((sdk) => {
+    if (sdk === null && tmapPromise === promise) tmapPromise = null;
+  });
+  return promise;
 }
 
 /**
