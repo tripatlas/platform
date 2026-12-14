@@ -29,6 +29,8 @@ export const itineraryApi = {
       source: string;
       import_level: string;
       import_report?: unknown;
+      /** 版本备注（如「回退自 v3」）。 */
+      note?: string;
       client_mutation_id: string;
     },
   ) =>
@@ -36,12 +38,6 @@ export const itineraryApi = {
       method: 'POST',
       body,
     }),
-  /** 切换生效版本。 */
-  activateVersion: (planId: string, versionId: string) =>
-    request<ItineraryVersion>(
-      `/api/plans/${encodeURIComponent(planId)}/itinerary/versions/${encodeURIComponent(versionId)}/activate`,
-      { method: 'POST' },
-    ),
   /** 删除版本。 */
   removeVersion: (planId: string, versionId: string) =>
     request<void>(

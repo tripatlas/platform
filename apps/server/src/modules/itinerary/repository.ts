@@ -20,6 +20,8 @@ export interface ItineraryVersionRow extends Row {
   source: string;
   import_level: string | null;
   import_report_json: string | null;
+  /** 版本备注（如「回退自 v3」）；迁移 006 之前的历史行读出来是 undefined。 */
+  note: string | null;
   is_active: number;
   created_by: string | null;
   created_at: string;
@@ -78,6 +80,7 @@ export class ItineraryRepository {
     source: string;
     importLevel: string | null;
     importReportJson: string | null;
+    note: string | null;
     createdBy: string | null;
     createdAt: string;
     isActive: boolean;
@@ -85,8 +88,8 @@ export class ItineraryRepository {
     await this.db.exec(
       `INSERT INTO itinerary_versions (id, plan_id, version_no, data_json, phases_json, fingerprint,
                                        contract_version, renderer_version, source, import_level,
-                                       import_report_json, is_active, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                       import_report_json, note, is_active, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.id,
         input.planId,
@@ -99,6 +102,7 @@ export class ItineraryRepository {
         input.source,
         input.importLevel,
         input.importReportJson,
+        input.note,
         input.isActive ? 1 : 0,
         input.createdBy,
         input.createdAt,

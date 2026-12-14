@@ -6,8 +6,11 @@
  * | I01 | GET | `/api/plans/:planId/itinerary` | C01 | 是 |
  * | I02 | GET | `/api/plans/:planId/itinerary/versions/:versionId` | C01 | 是 |
  * | I03 | POST | `/api/plans/:planId/itinerary/versions` | C03 | 幂等键 `client_mutation_id` |
- * | I04 | POST | `/api/plans/:planId/itinerary/versions/:versionId/activate` | C03 | 是 |
  * | I05 | DELETE | `/api/plans/:planId/itinerary/versions/:versionId` | C03 | 是 |
+ *
+ * 【I04「激活某个历史版本」已删除】它原地改 `is_active`，等于把真源回退到旧版本，
+ * 与 R1「查看与生效分离、回退产生新版本」直接冲突。回退现在走 I03：
+ * `POST /versions` 带 `source: 'restore'` + `note: '回退自 vN'`，落成新版本。
  * | I06 | PUT | `/api/plans/:planId/phases` | C03 | revision 乐观锁 |
  */
 import { Router, type Request, type Response } from 'express';
@@ -18,7 +21,6 @@ import { requireCapability, type RbacDeps } from '../../middleware/rbac.js';
 import { validateBody } from '../../middleware/validate.js';
 import type { ItineraryServiceDeps } from './service.js';
 import {
-  activateVersion,
   createVersion,
   deleteVersion,
   getItinerary,
@@ -45,9 +47,12 @@ const phaseSchema = z
 const createVersionSchema = z
   .object({
     payload: z.record(z.unknown()),
-    source: z.enum(['import', 'manual', 'legacy']).optional(),
+    // `restore` = 回退产生的版本；`ai` = 采纳 AI 草稿产生的版本（R3）。
+    source: z.enum(['import', 'manual', 'legacy', 'ai', 'restore']).optional(),
     import_level: z.enum(['L0', 'L1', 'L2']).optional(),
     import_report: z.record(z.unknown()).optional(),
+    /** 版本备注（如「回退自 v3」），只用于展示。 */
+    note: z.string().trim().max(200).optional(),
     client_mutation_id: z.string().trim().min(1).max(128).optional(),
   })
   .strict();
@@ -102,17 +107,6 @@ export function createItineraryRouter(deps: ItineraryServiceDeps, rbac: RbacDeps
       const body = req.body as z.infer<typeof createVersionSchema>;
       const result = await createVersion(deps, String(req.params['planId']), req.user!.id, body);
       res.status(201).json(result);
-    },
-  );
-
-  // I04 激活版本
-  router.post(
-    '/:planId/itinerary/versions/:versionId/activate',
-    requireAuth(rbac),
-    requireCapability(rbac, 'itinerary:write'),
-    async (req: Request, res: Response) => {
-      const result = await activateVersion(deps, String(req.params['planId']), String(req.params['versionId']));
-      res.status(200).json(result);
     },
   );
 

@@ -347,12 +347,10 @@ describe('接口契约（服务端接口清单）', () => {
         });
       const versionId = String(created.body['id']);
 
-      const activated = await harness
-        .request()
-        .post(`/api/plans/${planId}/itinerary/versions/${versionId}/activate`)
-        .set('Authorization', `Bearer ${ownerToken}`);
-      expect(activated.status).toBe(200);
-      expect(activated.body['is_active']).toBe(true);
+      // 新版本即生效（R1：回退也产生新版本，因此「最新 = 生效」，
+      // 不再有「原地激活某个历史版本」的 I04 接口）。
+      expect(created.body['is_active']).toBe(true);
+      expect(created.body['note']).toBeNull();
 
       const read = await harness
         .request()

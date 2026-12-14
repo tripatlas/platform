@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ItineraryVersion } from '../data/types';
-import { listVersions } from '../data/repository';
+import { listVersions, restoreItineraryVersion } from '../data/repository';
 import { applyRendererFilter } from '../lib/tripRender';
 
 /** 行程外壳状态。 */
@@ -21,6 +21,12 @@ export interface TripShellState {
   version: ItineraryVersion | null;
   /** 当前版本 id。 */
   versionId: string | null;
+  /** 当前**生效**的版本（版本号最大的那条；回退也产生新版本，所以「最新即生效」）。 */
+  activeVersion: ItineraryVersion | null;
+  /** 是否正在查看历史版本（查看的 ≠ 生效的）。 */
+  isViewingHistory: boolean;
+  /** 正在落回退版本。 */
+  restoring: boolean;
   /** 日期筛选（null = 全部日期）。 */
   dayFilter: number | null;
   /** 交通方式筛选（null = 全部方式）。 */
@@ -51,8 +57,14 @@ export interface TripShell {
   setCollapsed: (collapsed: boolean) => void;
   /** 请求地图聚焦若干地点。 */
   focusKeys: (keys: string[]) => void;
-  /** 切换版本。 */
+  /** 切换版本（只改查看视角，不动真源）。 */
   selectVersion: (versionId: string) => void;
+  /**
+   * 把**当前查看的版本**设为当前 —— 落一个新版本（`source = 'restore'`）。
+   *
+   * @returns 新版本；没有可回退的内容时返回 null
+   */
+  restoreCurrent: () => Promise<ItineraryVersion | null>;
   /** 重新加载版本列表。 */
   reload: () => void;
 }
@@ -75,6 +87,7 @@ export function useTripShell(
   const [collapsed, setCollapsedState] = useState(false);
   const [focusKeys, setFocusKeys] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [nonce, setNonce] = useState(0);
 
@@ -112,6 +125,14 @@ export function useTripShell(
     }
     return versions[0] ?? null;
   }, [versions, versionId]);
+
+  /**
+   * 生效版本 = 版本号最大的那条。
+   *
+   * 【为什么这样定义】R1 要求「回退不原地改、而是产生新版本」，因此
+   * 「最新」与「生效」永远同一条 —— 不需要再单独存一份 `is_active`。
+   */
+  const activeVersion = versions[0] ?? null;
 
   // 当前生效版本变化时，自动切到它（除非用户显式选了别的版本）。
   useEffect(() => {
@@ -174,6 +195,22 @@ export function useTripShell(
     setVersionId(nextId);
   }, []);
 
+  const restoreCurrent = useCallback(async (): Promise<ItineraryVersion | null> => {
+    if (!planId || !version) return null;
+    setRestoring(true);
+    try {
+      const created = await restoreItineraryVersion(planId, version);
+      // 一次拿到新列表再切过去：否则中间会有一帧「版本 id 不在列表里」，
+      // 自动纠偏逻辑会把选中项弹回旧的最新版本。
+      const rows = await listVersions(planId);
+      setVersions(rows);
+      setVersionId(created.id);
+      return created;
+    } finally {
+      setRestoring(false);
+    }
+  }, [planId, version]);
+
   const reload = useCallback(() => setNonce((value) => value + 1), []);
 
   return {
@@ -181,6 +218,9 @@ export function useTripShell(
       versions,
       version,
       versionId: version?.id ?? null,
+      activeVersion,
+      isViewingHistory: Boolean(version && activeVersion && version.id !== activeVersion.id),
+      restoring,
       dayFilter,
       modeFilter,
       collapsed,
@@ -195,6 +235,7 @@ export function useTripShell(
     setCollapsed,
     focusKeys: focusKeysHandler,
     selectVersion,
+    restoreCurrent,
     reload,
   };
 }

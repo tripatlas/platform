@@ -286,12 +286,12 @@ export async function getActiveItinerary(planId: string): Promise<ItineraryVersi
   return pickActiveVersion(await listVersions(planId));
 }
 
-/** 保存一个新的行程版本（导入落地）。 */
+/** 保存一个新的行程版本（导入 / 手改 / 回退 / 采纳 AI 草稿都走这里）。 */
 export async function saveItineraryVersion(input: {
   planId: string;
   trip: TripData;
   phases?: Phase[];
-  source: 'manual' | 'import';
+  source: ItineraryVersion['source'];
   importLevel?: 'L0' | 'L1' | 'L2' | 'L3';
   note?: string;
 }): Promise<ItineraryVersion> {
@@ -323,11 +323,36 @@ export async function saveItineraryVersion(input: {
         payload: { trip: input.trip, phases },
         source: input.source,
         import_level: input.importLevel ?? 'L0',
+        ...(input.note ? { note: input.note } : {}),
         client_mutation_id: newId('mut'),
       })
       .catch(() => undefined);
   }
   return version;
+}
+
+/**
+ * 「设为当前」= 以某个历史版本为内容**落一个新版本**（R1：不做原地回退）。
+ *
+ * 【为什么不是改指针】原地改 `is_active` 会让「当前」和「最新」脱钩：
+ * 分享页、总览、导出各自按不同口径取版本，同一时刻能看到两份不同的行程。
+ * 落新版本后「当前 = 版本号最大」永远成立，回退也有迹可循（版本列表多一条）。
+ *
+ * @param planId 计划 id
+ * @param from 作为内容来源的历史版本
+ * @returns 新落下的版本（`source = 'restore'`）
+ */
+export async function restoreItineraryVersion(
+  planId: string,
+  from: ItineraryVersion,
+): Promise<ItineraryVersion> {
+  return saveItineraryVersion({
+    planId,
+    trip: from.data,
+    phases: from.phases,
+    source: 'restore',
+    note: `回退自 v${from.version_no}`,
+  });
 }
 
 /* ── 成员 ─────────────────────────────────────────────────── */

@@ -57,6 +57,8 @@ export function PlanDetailPage(): JSX.Element {
   const shell = useTripShell(planId ?? null, versionId ?? null);
   const permissions = usePermissions(planId ?? null, plan?.owner_user_id);
   const version = shell.state.version;
+  const activeVersion = shell.state.activeVersion;
+  const [restoreError, setRestoreError] = useState('');
 
   const tab: DetailTab = useMemo(() => {
     if (location.pathname.endsWith('/expenses')) return 'expenses';
@@ -95,6 +97,16 @@ export function PlanDetailPage(): JSX.Element {
     downloadText(`${data.title || '行程'}.html`, html, 'text/html;charset=utf-8');
   };
 
+  /** 「设为当前」：以正在查看的历史版本为内容落一个新版本（R1）。 */
+  const handleRestore = async (): Promise<void> => {
+    setRestoreError('');
+    try {
+      await shell.restoreCurrent();
+    } catch (cause) {
+      setRestoreError(cause instanceof Error ? cause.message : '设为当前失败，请重试');
+    }
+  };
+
   /** 删除计划（软删除）。 */
   const handleDelete = async (): Promise<void> => {
     setMenuAnchor(null);
@@ -123,7 +135,10 @@ export function PlanDetailPage(): JSX.Element {
             <VersionSwitcher
               versions={shell.state.versions}
               currentVersionId={shell.state.versionId}
+              activeVersionId={activeVersion?.id ?? null}
               onChange={shell.selectVersion}
+              restoring={shell.state.restoring}
+              {...(permissions.can('C03') ? { onRestore: () => void handleRestore() } : {})}
             />
           ) : null}
           {tab === 'itinerary' && permissions.can('C03') ? (
@@ -178,6 +193,35 @@ export function PlanDetailPage(): JSX.Element {
             ) : null}
           </Menu>
         </div>
+
+        {/*
+          历史版本横幅：常驻在页头，滚动行程时也看得见。
+          「查看」与「生效」分离 —— 只切下拉不改真源，要生效必须点这里。
+        */}
+        {shell.state.isViewingHistory && version && activeVersion ? (
+          <div
+            className="ta-notice ta-notice--warn"
+            data-testid="version-history-banner"
+            style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '10px 0 0' }}
+          >
+            <span style={{ flex: 1, minWidth: 0 }}>
+              你正在查看 v{version.version_no}（历史版本）· 当前为 v{activeVersion.version_no}
+              {restoreError ? ` · ${restoreError}` : ''}
+            </span>
+            {permissions.can('C03') ? (
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => void handleRestore()}
+                disabled={shell.state.restoring}
+                data-testid="banner-restore"
+                sx={{ flex: 'none' }}
+              >
+                {shell.state.restoring ? '处理中…' : '设为当前'}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         <Tabs
           value={tab}

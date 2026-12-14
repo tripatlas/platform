@@ -36,6 +36,8 @@ export interface ItineraryVersionSummary {
   version_no: number;
   source: string;
   import_level: string | null;
+  /** 版本备注（如「回退自 v3」）。 */
+  note: string | null;
   fingerprint: string;
   contract_version: string;
   renderer_version: string;
@@ -90,6 +92,7 @@ function toSummary(row: ItineraryVersionRow): ItineraryVersionSummary {
     version_no: row.version_no,
     source: row.source,
     import_level: row.import_level,
+    note: row.note ?? null,
     fingerprint: row.fingerprint,
     contract_version: row.contract_version,
     renderer_version: row.renderer_version,
@@ -166,6 +169,7 @@ export async function createVersion(
     source?: string;
     import_level?: string | null;
     import_report?: unknown;
+    note?: string | null;
     client_mutation_id?: string;
   },
 ): Promise<ItineraryVersionView> {
@@ -224,10 +228,17 @@ export async function createVersion(
       source: input.source ?? 'import',
       importLevel: input.import_level ?? null,
       importReportJson: JSON.stringify(importReport),
+      note: input.note?.trim() ? input.note.trim() : null,
       createdBy: userId,
       createdAt,
       isActive: false,
     });
+    // 【新版本即生效】导入 / 手改 / AI 采纳 / 回退都产生新版本，而「当前行程」
+    // 永远是最新版本 —— 「查看历史」与「生效」因此天然分离，回退也不必原地
+    // 改标记（R1）。分享页读的就是这条 is_active，所以这一步不能省。
+    await deps.itinerary.clearActive(planId);
+    await deps.itinerary.markActive(versionId);
+    await deps.plans.setActiveVersion(planId, versionId);
     if (input.client_mutation_id) {
       await recordIdempotentResult(tx, input.client_mutation_id, userId, planId, versionId);
     }
@@ -246,37 +257,6 @@ export async function createVersion(
 }
 
 /**
- * 激活某个版本（I04）。
- *
- * @param deps 依赖。
- * @param planId 计划 id。
- * @param versionId 版本 id。
- */
-export async function activateVersion(
-  deps: ItineraryServiceDeps,
-  planId: string,
-  versionId: string,
-): Promise<ItineraryVersionView> {
-  const row = await deps.itinerary.findByPlanAndId(planId, versionId);
-  if (!row) throw AppError.notFound('行程版本不存在');
-
-  await deps.db.transaction(async (tx) => {
-    await deps.itinerary.clearActive(planId);
-    await deps.itinerary.markActive(versionId);
-    await tx.exec('UPDATE plans SET active_version_id = ?, updated_at = ? WHERE id = ?', [versionId, nowIso(), planId]);
-  });
-
-  const updated = await deps.itinerary.findByPlanAndId(planId, versionId);
-  if (!updated) throw AppError.notFound('行程版本不存在');
-  return {
-    ...toSummary(updated),
-    data: parseJson<Record<string, unknown>>(updated.data_json, {}),
-    phases: parseJson<Phase[]>(updated.phases_json, []),
-    import_report: parseJson<unknown>(updated.import_report_json, null),
-  };
-}
-
-/**
  * 删除版本（I05）。
  *
  * @param deps 依赖。
@@ -286,13 +266,19 @@ export async function activateVersion(
 export async function deleteVersion(deps: ItineraryServiceDeps, planId: string, versionId: string): Promise<void> {
   const row = await deps.itinerary.findByPlanAndId(planId, versionId);
   if (!row) return; // 幂等：不存在即视为已删除
-  await deps.db.transaction(async (tx) => {
+  await deps.db.transaction(async () => {
     await deps.itinerary.delete(versionId);
-    await tx.exec('UPDATE plans SET active_version_id = NULL, updated_at = ? WHERE id = ? AND active_version_id = ?', [
-      nowIso(),
-      planId,
-      versionId,
-    ]);
+    // 【生效版本必须一直有】删掉的正好是当前版本时，把剩下的最新版本顶上来；
+    // 一条都不剩才清空指针 —— 否则分享页会读不到行程（它按 is_active 取）。
+    const remaining = await deps.itinerary.listByPlan(planId);
+    const next = remaining[0];
+    if (next) {
+      await deps.itinerary.clearActive(planId);
+      await deps.itinerary.markActive(next.id);
+      await deps.plans.setActiveVersion(planId, next.id);
+    } else {
+      await deps.plans.setActiveVersion(planId, null);
+    }
   });
 }
 

@@ -105,8 +105,13 @@ export interface ItineraryVersion {
   data: TripData;
   phases: Phase[];
   created_at: string;
-  /** 来源：手工创建 / 导入。 */
-  source: 'manual' | 'import';
+  /**
+   * 来源。
+   * - `import` 导入 / `manual` 手改 / `legacy` 旧数据迁移；
+   * - `restore` 回退产生的版本（R1：回退不原地改，而是落新版本）；
+   * - `ai` 采纳 AI 草稿产生的版本（R3）。
+   */
+  source: 'manual' | 'import' | 'legacy' | 'ai' | 'restore';
   /** 导入判定级别（L0/L1/L2/L3）。 */
   import_level?: 'L0' | 'L1' | 'L2' | 'L3';
   /** 导入备注 / 预检处理记录。 */
