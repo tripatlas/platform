@@ -1,5 +1,31 @@
 import { defineConfig } from 'vitest/config';
+import { loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+
+/**
+ * 地图 key 启动提示插件。
+ *
+ * 【只在都没配时给一句友好提示】地图 key 可配置（平台内与导出 HTML 都要能看图）：
+ * 配了 key 走真底图，没配就走示意图 —— 两者都不影响行程与记账。这里**不 throw、
+ * 不阻塞启动**，仅在两个高德变量都为空时 `console.info` 一行中文，免得开发者以为
+ * 「地图坏了」。腾讯 `_TMapSecurityConfig` 是**运行时**注入（预览代理），配置期看不到，
+ * 因此这里只检查构建期可读的两个高德变量。
+ */
+function mapKeyHintPlugin() {
+  return {
+    name: 'tripatlas-map-key-hint',
+    config(_config: unknown, env: { mode: string }): void {
+      // 用 `'.'` 作 envDir（运行时解析为 cwd），避免在只含 `vite/client` 类型的环境里
+      // 触碰未声明的 `process`（镜像内构建会 TS2591 失败，见下方 sourcemap 注释）。
+      const loaded = loadEnv(env.mode, '.', '');
+      const amapKey = (loaded['VITE_AMAP_KEY'] ?? '').trim();
+      const amapCode = (loaded['VITE_AMAP_SECURITY_CODE'] ?? '').trim();
+      if (!amapKey && !amapCode) {
+        console.info('未配置地图 key，地图将使用示意图（不影响行程与记账）');
+      }
+    },
+  };
+}
 
 /**
  * Vite 配置（Web 前端）。
@@ -10,7 +36,7 @@ import react from '@vitejs/plugin-react';
  *   第三方 reset 会污染导出产物与 App 的一致性。
  */
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), mapKeyHintPlugin()],
   server: {
     port: 5173,
     strictPort: false,

@@ -1,22 +1,22 @@
 /**
  * 地图降级路径测试（红线 2：地图可降级）。
  * ---------------------------------------------------------------
- * - 未配置 `VITE_AMAP_KEY` → 降级为「自带示意图」（纯 SVG、零外部请求），
- *   **不报错、不阻断浏览**；列表是可切换的第二视图；
+ * - 未配置地图凭证 → 降级为「自带示意图」（公开瓦片 + 纯 SVG），
+ *   **不报错、不阻断浏览**；降级形态**唯一**（不再有「看列表」第二视图）；
  * - 宿主显式关闭地图（`enableMap=false`）→ 同样不加载真实地图；
  * - 地图供应商可替换（适配器注册表）。
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
-import { MapView, PlaceListView } from '../src/components/MapView';
+import { MapView } from '../src/components/MapView';
 import { filterSketchPayload } from '../src/components/SketchMap';
 import {
-
-
   amapAdapter,
   getMapAdapter,
+  isMapConfigured,
+  mapBackendLabel,
   registerMapAdapter,
   setMapAdapter,
 } from '../src/lib/mapAdapter';
@@ -93,15 +93,35 @@ describe('降级示意图的筛选联动', () => {
 });
 
 describe('地图降级', () => {
-  it('没有凭证时两个在线底图都「未配置」→ 走自带示意图', () => {
+  it('没有凭证时两个在线底图都「未配置」→ 直接出示意图，且不存在「看列表」按钮', () => {
     // 没配高德 key → 默认挂腾讯；但腾讯没有安全配置（预览代理）时也不算可用
     expect(getMapAdapter().id).toBe('tencent');
     expect(getMapAdapter().isConfigured()).toBe(false);
     expect(amapAdapter.isConfigured()).toBe(false);
+    // 统一判定口径
+    expect(isMapConfigured()).toBe(false);
     // 没有凭证 → 不建图，直接给示意图（不请求外网）
     render(<MapView payload={PAYLOAD} />);
     expect(screen.getByTestId('map-sketch')).toBeTruthy();
     expect(screen.queryByTestId('map-canvas')).toBeNull();
+    // 降级形态唯一：不再存在「看列表 / 看示意图」切换按钮
+    expect(screen.queryByRole('button', { name: '看列表' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '看示意图' })).toBeNull();
+  });
+
+  it('mapBackendLabel：未配置时返回示意图标签，配置后返回适配器展示名', () => {
+    // 默认情况（无凭证）→ 示意图
+    expect(mapBackendLabel()).toBe('示意图（公开瓦片，免 key）');
+    // 注册一个「已配置」的适配器 → 返回其展示名
+    registerMapAdapter({
+      id: 'qa-configured',
+      displayName: '高德地图',
+      isConfigured: () => true,
+      createMap: async () => null,
+    });
+    setMapAdapter('qa-configured');
+    expect(isMapConfigured()).toBe(true);
+    expect(mapBackendLabel()).toBe('高德地图');
   });
 
   it('底图建不出来时降级为自带示意图（不报错、不请求外网）', async () => {
@@ -117,16 +137,8 @@ describe('地图降级', () => {
     // 说清楚为什么不是真实底图
     expect(screen.getByText(/在线底图加载失败/)).toBeTruthy();
     expect(screen.queryByTestId('map-canvas')).toBeNull();
-  });
-
-  it('降级视图可切换到地点列表（列出名称与坐标）', async () => {
-    useFailingAdapter();
-    render(<MapView payload={PAYLOAD} />);
-    await screen.findByTestId('map-sketch');
-    fireEvent.click(screen.getByRole('button', { name: '看列表' }));
-    const list = screen.getByTestId('map-fallback');
-    expect(list.textContent).toContain('杭州萧山国际机场 T3/T4');
-    expect(list.textContent).toContain('云岭·听松客栈（住宿）');
+    // 降级后同样不存在「看列表」切换
+    expect(screen.queryByRole('button', { name: '看列表' })).toBeNull();
   });
 
   it('分享页关闭地图时也不建真实地图', () => {
@@ -138,13 +150,6 @@ describe('地图降级', () => {
   it('没有地图数据时给出提示而不是崩溃', () => {
     render(<MapView payload={null} />);
     expect(screen.getByTestId('map-fallback').textContent).toContain('暂无地点数据');
-  });
-
-  it('地点列表标出无坐标的地点', () => {
-    render(<PlaceListView payload={PAYLOAD} />);
-    const text = screen.getByTestId('map-fallback').textContent ?? '';
-    expect(text).toContain('无坐标景点');
-    expect(text).toContain('无坐标');
   });
 
   it('地图供应商可替换（适配器注册表）', () => {

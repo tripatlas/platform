@@ -100,6 +100,11 @@
       "types": "./dist/edit/index.d.ts",
       "import": "./dist/edit/index.js",
       "default": "./dist/edit/index.js"
+    },
+    "./geo": {
+      "types": "./dist/geo/index.d.ts",
+      "import": "./dist/geo/index.js",
+      "default": "./dist/geo/index.js"
     }
   },
   "files": [

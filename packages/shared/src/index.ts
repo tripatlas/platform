@@ -33,3 +33,4 @@ export * from './renderer/index.js';
 export * from './parser/index.js';
 export * from './export/index.js';
 export * from './migrate/index.js';
+export * from './geo/index.js';

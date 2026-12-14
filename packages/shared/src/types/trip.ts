@@ -57,6 +57,17 @@ export interface Place {
   lat?: number;
   /** 经度，[-180, 180]，GCJ-02。 */
   lng?: number;
+  /**
+   * 坐标来源坐标系（缺省 = `gcj02`）。
+   *
+   * 【只标记来源，不是运行态】`lat`/`lng` 入库前**必须按它纠偏一次**
+   * （见 `@tripatlas/shared/geo` 的 `normalizeTripCrs`），之后全链路**零转换**：
+   * 内存与存储里恒为 GCJ-02。`unknown` 视为 `gcj02`（原样保留坐标）。
+   *
+   * 【不得进地图载荷】`buildMapPayload` 只取 `lat`/`lng`/类型等，`crs` 不参与，
+   * 否则导出基线会变。
+   */
+  crs?: 'gcj02' | 'wgs84' | 'unknown';
   /** 地点类型（旧模板 `P.t`）。 */
   type: PlaceType;
   /** 文字地址（分享页与列表用）。 */

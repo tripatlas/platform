@@ -535,3 +535,32 @@ export function setMapAdapter(id: string): boolean {
 export function getMapAdapter(): MapAdapter {
   return registry.get(activeAdapterId) ?? tencentAdapter;
 }
+
+/**
+ * **唯一**的「地图是否可配置」判定口径。
+ *
+ * 全仓（`MapView`、页头信息行等）都应调用它，**不允许各处自己判断 key**：
+ * 判断分散就会漂移 —— 某处认「有 key」、另一处认「有安全配置」，同一形势下
+ * 一个说能出图、一个说降级，用户看到的就是「有时有图有时没图」。
+ *
+ * @returns 当前适配器是否已配置（= 当前适配器 `isConfigured()`）
+ */
+export function isMapConfigured(): boolean {
+  return getMapAdapter().isConfigured();
+}
+
+/** 示意图（公开瓦片，免 key）的展示名。 */
+const SKETCH_BACKEND_LABEL = '示意图（公开瓦片，免 key）';
+
+/**
+ * 当前底图后端的展示名（供页头信息行直接显示）。
+ *
+ * - 已配置 → 当前适配器的 `displayName`（`高德地图` / `腾讯地图`）；
+ * - 未配置 → `示意图（公开瓦片，免 key）`。
+ *
+ * @returns 展示名（永远是可直接上屏的中文）
+ */
+export function mapBackendLabel(): string {
+  const adapter = getMapAdapter();
+  return adapter.isConfigured() ? adapter.displayName : SKETCH_BACKEND_LABEL;
+}

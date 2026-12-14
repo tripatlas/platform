@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 四条路径逐条验证（地图降级要求（MAP-1））：
  *   0. `未配高德 key`        → 默认走**腾讯地图（免 key）**，不是降级；
- *   1. `底图建不出来`        → 降级为**自带示意图**（可切换地点列表）；
+ *   1. `底图建不出来`        → 降级为**自带示意图**（唯一降级形态，无「看列表」切换）；
  *   2. `适配器返回 null`     → 降级为自带示意图；
  *   3. `适配器抛异常`        → 降级为自带示意图（MapView 兜住，不冒泡）；
  *   4. `payload 为 null`     → 降级为「暂无地点数据」；
@@ -36,7 +36,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 
 /** 构造一份最小的地图载荷。 */
@@ -114,7 +114,7 @@ describe('QA · 地图降级路径', () => {
     expect(fresh.mapAdapter.getMapAdapter().isConfigured()).toBe(true);
   });
 
-  it('路径 1：底图建不出来 → 降级为自带示意图（可切换列表）', async () => {
+  it('路径 1：底图建不出来 → 降级为自带示意图（唯一降级形态，无「看列表」）', async () => {
     vi.stubEnv('VITE_AMAP_KEY', '');
     const { MapView, mapAdapter } = await loadFreshModules();
     mapAdapter.registerMapAdapter({
@@ -134,12 +134,9 @@ describe('QA · 地图降级路径', () => {
     // 说清楚「为什么不是真实底图」
     expect(screen.getByText(/在线底图加载失败/)).toBeTruthy();
 
-    // 列表仍然可用（可切换的第二视图），地点名与坐标都在
-    fireEvent.click(screen.getByRole('button', { name: '看列表' }));
-    const text = screen.getByTestId('map-fallback').textContent ?? '';
-    expect(text).toContain('2 个地点');
-    expect(text).toContain('云岭·听松客栈');
-    expect(text).toContain('曼听公园');
+    // 降级形态唯一：不再存在「看列表 / 看示意图」切换按钮
+    expect(screen.queryByRole('button', { name: '看列表' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '看示意图' })).toBeNull();
     expect(unhandled).toEqual([]);
   });
 
