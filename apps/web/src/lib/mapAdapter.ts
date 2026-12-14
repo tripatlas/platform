@@ -12,7 +12,7 @@
  * 1. 有高德 key → 高德（正式、可绑域名配额）；
  * 2. 有 `_TMapSecurityConfig`（预览环境 / 自建代理）→ 腾讯 GL；
  * 3. 都没有 → `createMap()` 返回 `null`，页面用**自带示意图**（纯 SVG、零外部请求、
- *    无第三方水印、离线可用），并可切换地点列表。**不报错、不阻断浏览**。
+ *    无第三方水印、离线可用）。**不报错、不阻断浏览**。
  *
  * 【供应商不写死】任何实现 `MapAdapter` 的对象都能通过 `registerMapAdapter()` 顶替。
  * 【配色】线段颜色取自渲染器给出的 `payload.mode_colors`，**不在此处硬编码**。
@@ -56,7 +56,7 @@ export interface MapAdapter {
    * @param container 容器元素
    * @param payload 渲染器输出的地图序列化数据
    * @param onSelectPlace 点击落点时回调（宿主据此弹出看板）
-   * @returns 地图实例；任何失败都返回 `null`（降级到地点列表）
+   * @returns 地图实例；任何失败都返回 `null`（宿主随即渲染示意图，不返回空白）
    */
   createMap: (
     container: HTMLElement,
