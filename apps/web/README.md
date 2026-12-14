@@ -151,6 +151,9 @@ npm run preview      # 预览 dist/
 |---|---|
 | `VITE_API_BASE_URL` | API 基地址。**留空（推荐）**＝同源（`window.location.origin`），即「页面从哪来、接口就打到哪」—— 镜像内构建就是留空，换域名无需重建。本地开发想直连本机服务端时填 `http://localhost:8080`（需服务端 `CORS_ORIGINS` 放行 5173）。填相对路径（如 `/api-proxy`）则拼到当前 origin。**不要**在生产构建里填 `localhost:8080`（CI 有门禁拦）。 |
 | `VITE_AMAP_KEY` | 高德地图 JS API 2.0 的浏览器端 key。留空即使用地点列表视图。 |
+| `VITE_AMAP_SECURITY_CODE` | 高德**安全密钥**（jscode）。2021-12-02 之后申请的 key **必须**配套，否则控制台报 `INVALID_USER_SCODE`、地图出不来；留空按「明文方式」不设置。 |
+
+> **本节只描述 Web 端构建期变量。** 客户端仓（Capacitor）已移除 `VITE_API_BASE_URL`、改为登录页运行时输入 —— 两个宿主不同，不是同一变量既死又活。
 
 ---
 

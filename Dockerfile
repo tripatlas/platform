@@ -71,8 +71,9 @@ RUN npm run build
 #   【依赖层在前、源码层在后】改前端源码不会击穿 `npm ci` 的缓存。
 # 构建期可注入的前端变量（**不是**运行期变量：Vite 会把它们编译进产物）。
 # 不传 = 空 = 地图走「自带示意图」，功能不缺失。
-#   用法：docker build --build-arg VITE_AMAP_KEY=xxx --build-arg VITE_AMAP_SECURITY_CODE=yyy .
-#   或 compose：在 .env 里写 VITE_AMAP_KEY / VITE_AMAP_SECURITY_CODE，见 docker-compose.yml 的 build.args
+#   用法：docker build --build-arg VITE_AMAP_KEY=xxx --build-arg VITE_AMAP_SECURITY_CODE=yyy [--build-arg VITE_API_BASE_URL=zzz] .
+#   或 compose：在 .env 里写 VITE_AMAP_KEY / VITE_AMAP_SECURITY_CODE / VITE_API_BASE_URL，见 docker-compose.yml 的 build.args
+#   VITE_API_BASE_URL 留空 = 同源（推荐），只有跨源部署才填绝对地址。
 # 【为什么不写死默认值】key 属于凭证，写进 Dockerfile 就等于进了仓库；换环境还得改 Dockerfile。
 ARG VITE_AMAP_KEY=""
 ARG VITE_AMAP_SECURITY_CODE=""
