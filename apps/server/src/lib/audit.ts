@@ -33,7 +33,8 @@ export type AuditTargetType =
   | 'invitation'
   | 'member'
   | 'session'
-  | 'itinerary_version';
+  | 'itinerary_version'
+  | 'draft';
 
 /** 审计条目。 */
 export interface AuditEntry {

@@ -31,6 +31,8 @@ import { createAdminRouter } from './modules/admin/routes.js';
 import { AdminRepository } from './modules/admin/repository.js';
 import { createAuthRouter } from './modules/auth/routes.js';
 import { SessionRepository, UserRepository } from './modules/auth/repository.js';
+import { createDraftsRouter } from './modules/drafts/routes.js';
+import { DraftRepository } from './modules/drafts/repository.js';
 import { createExpensesRouter } from './modules/expenses/routes.js';
 import { ExpenseRepository } from './modules/expenses/repository.js';
 import { createItineraryRouter } from './modules/itinerary/routes.js';
@@ -75,6 +77,8 @@ export interface AppContext {
   invitations: InvitationRepository;
   /** 行程仓储。 */
   itinerary: ItineraryRepository;
+  /** 草稿仓储（R3）。 */
+  drafts: DraftRepository;
   /** 账单仓储。 */
   expenses: ExpenseRepository;
   /** 分享仓储。 */
@@ -212,6 +216,16 @@ export function createApp(context: AppContext): Express {
   app.use(
     '/api/plans',
     createItineraryRouter({ db, itinerary: context.itinerary, plans: context.plans, logger }, rbacDeps),
+  );
+
+  // 草稿域（R3）—— 挂在 `/api`：既有 `/api/plans/:planId/drafts`，
+  // 也有不含计划的 `/api/drafts/:draftId`（成员判定由草稿反查 plan_id 后完成）。
+  app.use(
+    '/api',
+    createDraftsRouter(
+      { db, itinerary: context.itinerary, plans: context.plans, logger, drafts: context.drafts },
+      rbacDeps,
+    ),
   );
 
   // 记账域（E01–E08）

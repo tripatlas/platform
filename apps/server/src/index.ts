@@ -20,6 +20,7 @@ import { syncSuperAdminWhitelist } from './modules/admin/service.js';
 import { SessionRepository, UserRepository } from './modules/auth/repository.js';
 import { ensureDefaultAdmin } from './modules/auth/seedAdmin.js';
 import { ExpenseRepository } from './modules/expenses/repository.js';
+import { DraftRepository } from './modules/drafts/repository.js';
 import { ItineraryRepository } from './modules/itinerary/repository.js';
 import { InvitationRepository, MemberRepository } from './modules/members/repository.js';
 import { PlanRepository } from './modules/plans/repository.js';
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
     members: new MemberRepository(db),
     invitations: new InvitationRepository(db),
     itinerary: new ItineraryRepository(db),
+    drafts: new DraftRepository(db),
     expenses: new ExpenseRepository(db),
     share: new ShareRepository(db),
     receipts: new ReceiptRepository(db),

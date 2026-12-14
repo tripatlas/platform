@@ -19,6 +19,7 @@ import { createLogger } from '../../src/logger.js';
 import { AdminRepository } from '../../src/modules/admin/repository.js';
 import { SessionRepository, UserRepository } from '../../src/modules/auth/repository.js';
 import { ExpenseRepository } from '../../src/modules/expenses/repository.js';
+import { DraftRepository } from '../../src/modules/drafts/repository.js';
 import { ItineraryRepository } from '../../src/modules/itinerary/repository.js';
 import { InvitationRepository, MemberRepository } from '../../src/modules/members/repository.js';
 import { PlanRepository } from '../../src/modules/plans/repository.js';
@@ -115,6 +116,7 @@ export async function createHarness(
     members: new MemberRepository(db),
     invitations: new InvitationRepository(db),
     itinerary: new ItineraryRepository(db),
+    drafts: new DraftRepository(db),
     expenses: new ExpenseRepository(db),
     share: new ShareRepository(db),
     receipts: new ReceiptRepository(db),

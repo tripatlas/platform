@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   'CONFLICT',
   'VALIDATION_FAILED',
   'LINK_EXPIRED',
+  'DRAFT_EXPIRED',
   'LINK_REVOKED',
   'LINK_NOT_FOUND',
   'PASSWORD_REQUIRED',
@@ -78,5 +79,17 @@ export class AppError extends Error {
   /** 400 校验失败。 */
   static validation(fields: Record<string, unknown>, message = '参数校验失败'): AppError {
     return new AppError(400, 'VALIDATION_FAILED', { fields }, message);
+  }
+
+  /**
+   * 410 资源已过期 —— 保留它的**写**语义：读取仍返回 200（带 `expired: true`），
+   * 只有「已过期就不能再写」的动作（如采纳 / 打回过期草稿）才用它。
+   *
+   * @param code 具体错误码（如 `DRAFT_EXPIRED`）。
+   * @param details 附加信息。
+   * @param message 中文提示（直接展示给用户）。
+   */
+  static gone(code: ErrorCode, details: Record<string, unknown> = {}, message?: string): AppError {
+    return new AppError(410, code, details, message);
   }
 }

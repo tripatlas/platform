@@ -58,13 +58,18 @@ export class ItineraryRepository {
     return rows[0];
   }
 
-  /** 下一个版本号。 */
-  async nextVersionNo(planId: string): Promise<number> {
+  /** 当前最新版本号（一条版本都没有时为 `0`）。 */
+  async currentVersionNo(planId: string): Promise<number> {
     const { rows } = await this.db.query<{ max_no: number | null }>(
       'SELECT MAX(version_no) AS max_no FROM itinerary_versions WHERE plan_id = ?',
       [planId],
     );
-    return Number(rows[0]?.max_no ?? 0) + 1;
+    return Number(rows[0]?.max_no ?? 0);
+  }
+
+  /** 下一个版本号。 */
+  async nextVersionNo(planId: string): Promise<number> {
+    return (await this.currentVersionNo(planId)) + 1;
   }
 
   /** 插入版本。 */

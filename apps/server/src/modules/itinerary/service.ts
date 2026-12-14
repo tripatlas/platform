@@ -85,8 +85,13 @@ export const LEDGER_DOMAIN_FIELDS: ReadonlySet<string> = new Set([
   'transfers',
 ]);
 
-/** 行程摘要化。 */
-function toSummary(row: ItineraryVersionRow): ItineraryVersionSummary {
+/**
+ * 行程版本行 → 摘要（**对外复用**：草稿域采纳后返回的「新版本摘要」用它，
+ * 保证两个模块的版本摘要字段集合永远一致）。
+ *
+ * @param row 版本行。
+ */
+export function toVersionSummary(row: ItineraryVersionRow): ItineraryVersionSummary {
   return {
     id: row.id,
     version_no: row.version_no,
@@ -120,11 +125,11 @@ function parseJson<T>(text: string | null | undefined, fallback: T): T {
  */
 export async function getItinerary(deps: ItineraryServiceDeps, planId: string): Promise<ItineraryView> {
   const rows = await deps.itinerary.listByPlan(planId);
-  const versions = rows.map(toSummary);
+  const versions = rows.map(toVersionSummary);
   const activeRow = rows.find((row) => row.is_active === 1);
   return {
     versions,
-    active: activeRow ? toSummary(activeRow) : null,
+    active: activeRow ? toVersionSummary(activeRow) : null,
     data: activeRow ? parseJson<Record<string, unknown>>(activeRow.data_json, {}) : null,
     phases: activeRow ? parseJson<Phase[]>(activeRow.phases_json, []) : [],
   };
@@ -145,7 +150,7 @@ export async function getVersion(
   const row = await deps.itinerary.findByPlanAndId(planId, versionId);
   if (!row) throw AppError.notFound('行程版本不存在');
   return {
-    ...toSummary(row),
+    ...toVersionSummary(row),
     data: parseJson<Record<string, unknown>>(row.data_json, {}),
     phases: parseJson<Phase[]>(row.phases_json, []),
     import_report: parseJson<unknown>(row.import_report_json, null),
@@ -173,21 +178,14 @@ export async function createVersion(
     client_mutation_id?: string;
   },
 ): Promise<ItineraryVersionView> {
-  const payload = input.payload;
-  const unknownFields = Object.keys(payload).filter((key) => !isKnownTripField(key));
-
-  // 未知字段里若混入了记账域字段 → 剥离并记录；其余未知字段 → 严格拒绝。
-  const ledgerFields = unknownFields.filter((key) => LEDGER_DOMAIN_FIELDS.has(key));
-  const fatalFields = unknownFields.filter((key) => !LEDGER_DOMAIN_FIELDS.has(key));
+  // 未知字段里若混入了记账域字段 → 剥离并记录；其余未知字段 → 严格拒绝（R-3）。
+  const { payload: sanitized, ledgerFields, unknownFields: fatalFields } = sanitizeTripPayload(input.payload);
   if (fatalFields.length > 0) {
     throw AppError.validation(
       { unknown_fields: fatalFields },
       `导入载荷包含未知字段：${fatalFields.join(', ')}`,
     );
   }
-
-  const sanitized: Record<string, unknown> = { ...payload };
-  for (const key of ledgerFields) delete sanitized[key];
 
   const data = sanitized as unknown as TripData;
   const phases = safeDerivePhases(data);
@@ -249,7 +247,7 @@ export async function createVersion(
   const row = await deps.itinerary.findByPlanAndId(planId, resolvedId);
   if (!row) throw AppError.notFound('行程版本不存在');
   return {
-    ...toSummary(row),
+    ...toVersionSummary(row),
     data: parseJson<Record<string, unknown>>(row.data_json, {}),
     phases: parseJson<Phase[]>(row.phases_json, []),
     import_report: parseJson<unknown>(row.import_report_json, null),
@@ -334,6 +332,41 @@ const TRIP_TOP_LEVEL_FIELDS: ReadonlySet<string> = new Set([
 /** 判断字段是否为行程域合法顶层字段。 */
 function isKnownTripField(key: string): boolean {
   return TRIP_TOP_LEVEL_FIELDS.has(key);
+}
+
+/** 行程载荷净化结果。 */
+export interface TripPayloadSanitization {
+  /** 已剥离记账域字段的载荷（可直接入库）。 */
+  payload: Record<string, unknown>;
+  /** 被剥离的记账域字段名（调用方负责记入 `issues` / `import_report`）。 */
+  ledgerFields: string[];
+  /** 无法识别的**致命**未知字段（调用方应拒绝整个载荷）。 */
+  unknownFields: string[];
+}
+
+/**
+ * 净化一份行程载荷（**行程域载荷口径的唯一实现**）。
+ *
+ * 【为什么导出】草稿域（R3）必须与落版本走**同一套**口径 ——
+ * 否则「草稿能建、采纳时被拒」这种割裂会变成线上事故。任何新增的
+ * 行程域顶层字段只改这里（`TRIP_TOP_LEVEL_FIELDS`），草稿域自动跟随。
+ *
+ * 规则（R-3 / 服务端接口清单「I03 的入参」）：
+ * - 记账域字段（`LEDGER_DOMAIN_FIELDS`）→ **剥离**并回报字段名，绝不入库；
+ * - 其余未知顶层字段 → 留在 `unknownFields` 里，由调用方拒绝。
+ *
+ * @param payload 原始载荷。
+ * @returns 净化结果。
+ */
+export function sanitizeTripPayload(payload: Record<string, unknown>): TripPayloadSanitization {
+  const unknownFields = Object.keys(payload).filter((key) => !isKnownTripField(key));
+  const ledgerFields = unknownFields.filter((key) => LEDGER_DOMAIN_FIELDS.has(key));
+  const fatalFields = unknownFields.filter((key) => !LEDGER_DOMAIN_FIELDS.has(key));
+
+  const sanitized: Record<string, unknown> = { ...payload };
+  for (const key of ledgerFields) delete sanitized[key];
+
+  return { payload: sanitized, ledgerFields, unknownFields: fatalFields };
 }
 
 /** 安全推导阶段（数据不完整时降级为空数组，不让导入整体失败）。 */
