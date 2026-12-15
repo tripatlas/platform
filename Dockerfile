@@ -59,6 +59,8 @@ WORKDIR /build/apps/server
 RUN mkdir -p /build/packages/shared
 RUN npm ci --no-audit --no-fund
 COPY apps/server/src/ /build/apps/server/src/
+# 构建脚本负责把 src/db/migrations 的 .sql 同步到 dist，否则 tsc 产物缺少迁移文件。
+COPY apps/server/scripts/ /build/apps/server/scripts/
 # 【不拷 test/ 与测试配置】镜像最小化：`.dockerignore` 已排除 `**/test` 与 `**/*.test.ts`，
 #   且 `tsconfig.build.json` 只编译 `src/**` —— 测试与 vitest/eslint 配置对产物毫无贡献。
 RUN npm run build
@@ -119,8 +121,6 @@ WORKDIR /app
 COPY --from=builder /build/packages/shared/dist   /app/packages/shared/dist
 COPY --from=builder /build/packages/shared/package.json /app/packages/shared/package.json
 COPY --from=builder /build/apps/server/dist        /app/apps/server/dist
-# 迁移脚本是 .sql —— tsc 不会搬运，需显式拷贝到 dist 旁边
-COPY --from=builder /build/apps/server/src/db/migrations /app/apps/server/dist/db/migrations
 # Web 产物：由 server 同源托管（`/` 即 UI）。服务端按 `WEB_DIST_DIR` 或
 #   `dist/middleware/../../../web/dist` 定位，即 /app/apps/web/dist —— 与这里的落点一致。
 COPY --from=builder /build/apps/web/dist           /app/apps/web/dist

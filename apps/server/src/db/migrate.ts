@@ -3,13 +3,14 @@
  *
  * 规则：
  * 1. 文件命名 `NNN_name.sql`，按**文件名**升序执行；
- * 2. **同一套 `.sql` 在 SQLite 与 Postgres 上执行** —— 方言差异只允许通过
- *    「同序号双文件」的分叉约定表达：`NNN_name.pg.sql` / `NNN_name.sqlite.sql`；
- *    若存在 `NNN_name.<driver>.sql` 则**只执行该文件**，否则执行 `NNN_name.sql`；
- *    **每个 driver 最多命中一个文件**；
+ * 2. **同一套 `.sql` 在 SQLite 与 Postgres 上执行** —— 方言差异通过
+ * `NNN_name.pg.sql` / `NNN_name.sqlite.sql` 表达：
+ * - 存在同基名的通用文件时，driver 专属文件**覆盖**通用文件；
+ * - 没有同基名通用文件时，driver 专属文件作为该驱动专属增量执行；
+ * **每个 driver 最多命中一个同基名文件**；
  * 3. 幂等：DDL 使用 `IF NOT EXISTS` / `IF EXISTS`；数据回填用 `WHERE ... IS NULL` 保护；
- *    同时用「迁移版本表」保证每个文件只执行一次 —— 这是 `ALTER TABLE ... ADD COLUMN`
- *    在 SQLite 上保持幂等的唯一正确手段（SQLite 不支持 `ADD COLUMN IF NOT EXISTS`）；
+ * 同时用「迁移版本表」保证每个文件只执行一次 —— 这是 `ALTER TABLE ... ADD COLUMN`
+ * 在 SQLite 上保持幂等的唯一正确手段（SQLite 不支持 `ADD COLUMN IF NOT EXISTS`）；
  * 4. 迁移失败 → 调用方必须启动失败（容器启动失败并回滚到上一版本镜像）。
  */
 import { existsSync } from 'node:fs';

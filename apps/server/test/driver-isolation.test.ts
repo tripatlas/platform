@@ -112,12 +112,12 @@ describe('驱动抽象层与迁移同源（服务端存储驱动抽象层 / 驱�
       // 同一序号最多一个 driver 覆盖文件（迁移脚本的双库同源约定 分叉约定）
       expect(hasPg && hasSqlite, `${base} 同时存在两个 driver 覆盖文件`).toBe(false);
     }
-    // 通用主文件至少 3 个（基础表 / 平台角色 / 平台治理）
+    // 初始化 schema 合并为单个通用文件，不再保留按阶段拆分的增量迁移。
     const generic = migrationFiles.filter((file) => !/\.(pg|sqlite)\.sql$/.test(file));
-    expect(generic.length).toBeGreaterThanOrEqual(3);
+    expect(generic).toEqual(['001_init.sql']);
   });
 
-  it('同一套通用迁移脚本在 SQLite 与 Postgres 上命中同一组基名', () => {
+  it('通用初始化脚本在两个驱动上都执行，方言专属文件只命中对应驱动', () => {
     const sqliteFiles = selectMigrationFiles(migrationFiles, 'sqlite');
     const postgresFiles = selectMigrationFiles(migrationFiles, 'postgres');
 
@@ -125,19 +125,22 @@ describe('驱动抽象层与迁移同源（服务端存储驱动抽象层 / 驱�
     expect(new Set(sqliteFiles).size).toBe(sqliteFiles.length);
     expect(new Set(postgresFiles).size).toBe(postgresFiles.length);
 
-    // 通用主文件集合必须完全一致
     const genericFiles = migrationFiles.filter((file) => !/\.(pg|sqlite)\.sql$/.test(file));
-    const genericBases = genericFiles.map((file) => file.replace(/\.(pg|sqlite)\.sql$/, '.sql')).sort();
-    const sqliteGeneric = sqliteFiles.filter((file) => !/\.(pg|sqlite)\.sql$/.test(file)).sort();
-    const postgresGeneric = postgresFiles.filter((file) => !/\.(pg|sqlite)\.sql$/.test(file)).sort();
-    expect(sqliteGeneric).toEqual(genericBases);
-    expect(postgresGeneric).toEqual(genericBases);
+    expect(sqliteFiles).toEqual(expect.arrayContaining(genericFiles));
+    expect(postgresFiles).toEqual(expect.arrayContaining(genericFiles));
 
-    // PG 专属分叉文件只在 Postgres 上被选中
+    // 方言专属文件只在对应 driver 上被选中；若存在同基名的通用文件则覆盖它。
     const forks = migrationFiles.filter((file) => /\.(pg|sqlite)\.sql$/.test(file));
     for (const fork of forks) {
-      const selected = fork.endsWith('.pg.sql') ? postgresFiles : sqliteFiles;
+      const driver = fork.endsWith('.pg.sql') ? 'postgres' : 'sqlite';
+      const selected = driver === 'postgres' ? postgresFiles : sqliteFiles;
+      const other = driver === 'postgres' ? sqliteFiles : postgresFiles;
       expect(selected, `${fork} 未在对应 driver 上被选中`).toContain(fork);
+      expect(other, `${fork} 不应在另一驱动上执行`).not.toContain(fork);
+      const base = fork.replace(/\.(pg|sqlite)\.sql$/, '.sql');
+      if (genericFiles.includes(base)) {
+        expect(selected, `${base} 被方言文件覆盖时不应同时执行`).not.toContain(base);
+      }
     }
   });
 
@@ -175,6 +178,10 @@ describe('驱动抽象层与迁移同源（服务端存储驱动抽象层 / 驱�
       'audit_log',
       'plan_flags',
       'password_resets',
+      'drafts',
+      'user_ai_configs',
+      'platform_ai_config',
+      'ai_generation_jobs',
       'schema_migrations',
     ]) {
       expect(tables, `缺少表 ${expected}`).toContain(expected);

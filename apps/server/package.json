@@ -1,6 +1,6 @@
 {
   "name": "@tripatlas/server",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "TripAtlas 服务端 —— 旅行计划 + 记账（Express 4 / 驱动抽象层）",
@@ -9,7 +9,7 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-migrations.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
