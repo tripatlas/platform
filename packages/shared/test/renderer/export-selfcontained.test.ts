@@ -68,7 +68,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     const runtime = extractInlineScript(exported, 'trip-renderer');
 
     const dom = createMiniDom(
-      ['trip-data', 'trip-map-data', 'app', 'daylist', 'costsum', 'costdetail', 'costtypesum'],
+      ['trip-data', 'trip-map-data', 'app', 'daylist', 'costsum', 'costoverviewmeta', 'costdetail', 'costtypesum'],
       { 'trip-data': dataJson, 'trip-map-data': mapJson },
     );
 
@@ -77,6 +77,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
 
     const daylist = dom.elements.get('daylist');
     const costsum = dom.elements.get('costsum');
+    const costoverviewmeta = dom.elements.get('costoverviewmeta');
     const costdetail = dom.elements.get('costdetail');
     const costtypesum = dom.elements.get('costtypesum');
 
@@ -88,8 +89,10 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     expect(costsum?.innerHTML).toContain('¥24,520');
     expect(costsum?.innerHTML).toContain('¥19,350');
     expect(costsum?.innerHTML).toContain('¥6,450');
-    expect(costdetail?.innerHTML).toContain('当前筛选合计（38 项）');
-    expect(costtypesum?.innerHTML).toContain('合计');
+    expect(costoverviewmeta?.innerHTML).toContain('当前筛选 <b>38</b> 项');
+    expect(costdetail?.innerHTML).toContain('机票 · D1');
+    expect(costdetail?.innerHTML).not.toContain('class="sum"');
+    expect(costtypesum?.innerHTML).not.toContain('class="sum"');
     // 地图数据以事件方式交给前端 MapView（不含 SDK 逻辑）
     expect(dom.window.__TRIP_MAP_DATA__).toBeDefined();
   });

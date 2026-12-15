@@ -385,14 +385,13 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
     // 9 张日程卡、38 条交通段、38 条预算明细、5 类分类汇总、9 条住宿概览
     expect(count(mountedSide, '.daycard')).toBe(9);
     expect(count(mountedSide, '.mini')).toBe(38);
-    // 费用明细表 = 38 条预算行 + 9 条按天分组行 + 1 条合计行 = 48
-    expect(count(mountedSide, '#costdetail tr')).toBe(48);
+    // 费用明细表 = 38 条预算行 + 9 条按天分组行 = 47（合计移到上方费用概览）
+    expect(count(mountedSide, '#costdetail tr')).toBe(47);
     expect(count(mountedSide, '#costdetail tr.daygrp')).toBe(9);
-    expect(count(mountedSide, '#costdetail tr.sum')).toBe(1);
-    expect(count(mountedSide, '#costdetail tr:not(.daygrp):not(.sum)')).toBe(38);
-    expect(count(mountedSide, '#costtypesum tr')).toBe(6); // 5 个类别 + 1 行合计
-    expect(count(mountedSide, '#costtypesum tr.sum')).toBe(1);
-    expect(count(mountedSide, '#costtypesum tr:not(.sum)')).toBe(5);
+    expect(count(mountedSide, '#costdetail tr.sum')).toBe(0);
+    expect(count(mountedSide, '#costdetail tr:not(.daygrp)')).toBe(38);
+    expect(count(mountedSide, '#costtypesum tr')).toBe(5); // 5 个类别，不再重复合计行
+    expect(count(mountedSide, '#costtypesum tr.sum')).toBe(0);
     expect(count(mountedSide, '#daybar button')).toBe(10); // 全部日期 + D1..D9
     expect(count(mountedSide, '#costdaybar button')).toBe(10);
 

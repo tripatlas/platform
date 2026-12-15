@@ -293,7 +293,7 @@ export function renderLiveNode(
             .join('')}</ul></details>`;
     return (
       `<li class="livenode sub" data-live-node="${escapeHtml(node.key)}" data-kind="spot">` +
-      `<div class="noderow">${spotHtml(data, placeKey)}${more}</div>` +
+      `<div class="noderow"><div class="nodebody">${spotHtml(data, placeKey)}${more}</div></div>` +
       `</li>`
     );
   }
@@ -602,9 +602,6 @@ export function renderCostDetail(
   let lastDay = -1;
   /** 已经出现过实际金额的（日, 类别）—— 同一组只有第一行显示，避免重复计入。 */
   const shownUnit: Record<string, boolean> = {};
-  /** 当前筛选范围内的实际合计（分）= 可见明细里各（日, 类别）实际金额之和。 */
-  let actualSum = 0;
-  let actualMatched = false;
   for (const row of rows) {
     if (row.day_no !== lastDay) {
       lastDay = row.day_no;
@@ -629,8 +626,6 @@ export function renderCostDetail(
         actualCell = `<td class="act">—</td>`;
       } else {
         shownUnit[unitKey] = true;
-        actualMatched = true;
-        actualSum += value;
         actualCell = `<td class="act">${formatCents(value)}</td>`;
       }
     }
@@ -649,25 +644,6 @@ export function renderCostDetail(
       `<tr class="empty"><td colspan="${cols}">当前筛选下没有费用条目</td></tr>`,
     );
   }
-
-  const summary = summarizeBudget(rows, data.meta.travelers);
-  let totalCell = '';
-  if (actuals) {
-    totalCell = `<td class="act">${actualTotalText(
-      actuals,
-      rows.length,
-      actualMatched,
-      actualSum,
-      filter?.category,
-    )}</td>`;
-  }
-  html.push(
-    `<tr class="sum"><td colspan="3">当前筛选合计（${rows.length} 项）</td>` +
-      `<td>${formatYuan(summary.low)}</td><td>${formatYuan(summary.high)}</td>` +
-      `<td>${formatYuan(summary.avg)}</td>` +
-      totalCell +
-      `<td class="note">人均 ${formatYuan(summary.per_person)}</td></tr>`,
-  );
   return html.join('');
 }
 
@@ -691,17 +667,11 @@ export function renderCostTypeSummary(
   });
   const summary = summarizeBudget(rows, data.meta.travelers);
   const scopeDays = costFilterDays(data, filter);
-  let categorySum = 0;
-  let categoryMatched = false;
-  const html = summary.by_category
+  return summary.by_category
     .map((row) => {
       let actualCell = '';
       if (actuals) {
         const value = actualOfCategoryInDays(actuals, scopeDays, row.category);
-        if (value !== undefined) {
-          categoryMatched = true;
-          categorySum += value;
-        }
         actualCell = `<td class="act">${value === undefined ? '—' : formatCents(value)}</td>`;
       }
       return (
@@ -710,21 +680,37 @@ export function renderCostTypeSummary(
       );
     })
     .join('');
-  let totalCell = '';
-  if (actuals) {
-    totalCell = `<td class="act">${actualTotalText(
-      actuals,
-      rows.length,
-      categoryMatched,
-      categorySum,
-      filter?.category,
-    )}</td>`;
+}
+
+/**
+ * 费用概览里的筛选口径说明：当前命中条数与实际记账合计。
+ * 合计只在这里展示，明细表与分类汇总不再重复合计行。
+ */
+export function renderCostOverviewMeta(
+  ctx: RenderContext,
+  data: TripData,
+  filter?: CostFilter,
+  actuals?: CostActuals,
+): string {
+  const rows = filterBudgetItems(data.budget_items, {
+    ...(filter?.day_no !== undefined ? { day_no: filter.day_no } : {}),
+    ...(filter?.category !== undefined ? { category: filter.category } : {}),
+  });
+  const count = `<span>当前筛选 <b>${rows.length}</b> 项</span>`;
+  if (!actuals) return count;
+  const shownUnit: Record<string, boolean> = {};
+  let actualSum = 0;
+  let actualMatched = false;
+  for (const row of rows) {
+    const unitKey = `${row.day_no}|${row.category}`;
+    const value = actualOfUnit(actuals, row.day_no, row.category);
+    if (shownUnit[unitKey] === true || value === undefined) continue;
+    shownUnit[unitKey] = true;
+    actualMatched = true;
+    actualSum += value;
   }
-  return (
-    html +
-    `<tr class="sum"><td>合计</td><td>${formatYuan(summary.low)}</td>` +
-    `<td>${formatYuan(summary.high)}</td><td>${formatYuan(summary.avg)}</td>${totalCell}</tr>`
-  );
+  const total = actualTotalText(actuals, rows.length, actualMatched, actualSum, filter?.category);
+  return `${count}<span>实际记账合计 <b>${escapeHtml(total)}</b></span>`;
 }
 
 /**

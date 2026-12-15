@@ -24,6 +24,7 @@ import {
   renderCostColgroup,
   renderCostDetail,
   renderCostHead,
+  renderCostOverviewMeta,
   renderCostScope,
   renderCostSummary,
   renderCostTypeHead,
@@ -150,10 +151,11 @@ ${tabRules}
 .livegrphead .lab{flex:none;width:34px;color:var(--accent);font-weight:700;font-size:12px;line-height:1.9;white-space:nowrap}
 .livegrphead .grpsum{flex:1;min-width:0;font-size:11.5px;color:var(--sub);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .livenodes{list-style:none;margin:0;padding:0}
-.livenode{font-size:13px;line-height:1.8;padding:5px 0}
+.livenode{font-size:13px;line-height:1.8;padding:6px 0}
 .livenode+.livenode{border-top:1px dashed var(--line)}
 .noderow{display:flex;align-items:flex-start;gap:8px;min-width:0}
-.livenode.sub .noderow{padding-left:40px}
+.livenode.sub .noderow{padding-left:40px;align-items:flex-start}
+.nodebody{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .nodelab{flex:none;min-width:34px;font-size:11.5px;font-weight:700;color:var(--muted);line-height:1.95;white-space:nowrap}
 .livebody{flex:1;min-width:0}
 .livenode p{margin:0;color:var(--body-ink);overflow-wrap:anywhere}
@@ -161,23 +163,25 @@ ${tabRules}
 .livenode.meal .nodelab{color:var(--city)}
 .livenode.meal .livebody{background:var(--warn);border-radius:10px;padding:4px 10px}
 .livedetail{list-style:none;margin:4px 0 0;padding:0 0 0 42px;font-size:11.5px;color:var(--sub);line-height:1.7}
+.nodebody .livedetail{padding-left:0;margin-top:2px}
 .livedetail li{overflow-wrap:anywhere}
 .daynote{margin-top:10px;padding:10px 12px;background:var(--soft);border-radius:10px;font-size:12px;color:var(--body-ink);line-height:1.75}
 .dayfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
 .daysum{flex:1;min-width:0;font-size:12px;color:var(--sub);line-height:1.8}
-.spot{font-size:12px;line-height:1.5;border:1px solid var(--soft-line);background:var(--soft);border-radius:8px;padding:2px 8px;color:var(--accent);white-space:nowrap}
+.spot{display:inline-block;max-width:100%;font-size:12.5px;font-weight:600;line-height:1.55;border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:6px 10px;color:var(--ink);white-space:normal;overflow-wrap:anywhere}
 .spot-link{cursor:pointer}
 .spot-link:hover,.spot-link:focus-visible{border-color:var(--accent);outline:none}
 .spot.on{border-color:var(--accent);background:var(--warn);color:var(--warn-ink)}
-.spot .st{font-style:normal;color:var(--city);font-size:11px;margin-left:4px;font-weight:700}
-.spot .vd{font-style:normal;color:var(--sub);font-size:11px;margin-left:4px}
+.spot .st{font-style:normal;color:var(--city);font-size:11px;margin-left:6px;font-weight:700;white-space:nowrap}
+.spot .vd{font-style:normal;color:var(--sub);font-size:11px;margin-left:6px;white-space:nowrap}
 .spot.skip{color:var(--muted);border-color:var(--line);background:var(--bg)}
 .spot.skip .st{color:var(--muted)}
-.mini{--c:var(--city);display:block;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;padding:6px 10px}
-.mini .top{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;color:var(--ink);font-weight:600;min-width:0}
+.mini{--c:var(--city);display:block;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;padding:8px 10px}
+.mini .top{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;line-height:1.55;color:var(--ink);font-weight:600;min-width:0}
 .mini .top>span:last-child{min-width:0;overflow-wrap:anywhere}
 .mini .mini-mode{flex:none;font-size:10.5px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:1px 7px;white-space:nowrap}
-.mini .meta2{font-size:11.5px;color:var(--sub);margin-top:3px;line-height:1.6}
+.mini .meta2{font-size:11.5px;color:var(--sub);margin-top:2px;line-height:1.6}
+.mini .how2,.mini .line2,.mini .time2,.mini .buy2,.mini .cny2{overflow-wrap:anywhere}
 .mini .how2,.mini .line2{font-size:11.5px;color:var(--body-ink);margin-top:4px;line-height:1.7}
 .mini .line2 b,.mini .how2 b{color:var(--accent)}
 .mini .time2{font-size:11.5px;color:var(--warn-ink);margin-top:4px;line-height:1.7}
@@ -215,12 +219,18 @@ td.act{color:var(--accent);font-weight:700}
 .costtable td.note{text-align:left;color:var(--body-ink)}
 
 /* 费用与总览面板：与行程日卡保持同一套卡片层级与留白 */
-#costpanel>.scope{margin:12px 0 10px}
-#costpanel>.frow{margin-bottom:8px}
-#costpanel>.tiny{margin:2px 2px 12px}
-#costsum.costsum{gap:10px;margin:12px 0 4px}
-#costsum.costsum>div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 8px;box-shadow:var(--shadow-sm)}
+.sidehead .frow{margin-top:6px}
+.sidehead .frow:last-child{margin-bottom:0}
+.ovcard{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm);padding:14px;margin:12px 0 4px}
+.ovcard>.secttl{margin:0 0 10px}
+.ovmeta{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:var(--sub);line-height:1.6;margin-bottom:10px}
+.ovmeta b{color:var(--accent);font-weight:700}
+#costsum.costsum{gap:8px;margin:0}
+#costsum.costsum>div{background:var(--soft);border:1px solid transparent;border-radius:10px;padding:10px 6px;box-shadow:none}
 #costsum.costsum b{font-size:15px}
+.ovcard .scope{margin:10px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--sub);font-size:11.5px;line-height:1.7}
+.ovcard .scope b{color:var(--ink)}
+#costactualnote .tiny{margin:6px 2px 0}
 #costpanel>.secttl{margin:22px 0 10px}
 #costpanel>.tablewrap{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm);overflow-x:auto;-webkit-overflow-scrolling:touch}
 #costpanel table.costtable{min-width:640px;table-layout:fixed;font-size:12px}
@@ -450,11 +460,15 @@ export function renderSkeleton(
   stateInputs.push(`<input class="tabstate" type="checkbox" id="collapse-toggle">`);
 
   /**
-   * 行程筛选：只留「日期」，放在**吸顶头部**里 —— 滚动行程时换一天要够得着，
-   * 否则长行程里想换一天得滚回顶部。
+   * 筛选统一放在**吸顶头部**（Tab 下方）：行程只有日期，费用有日期与类型。
+   * 切换 Tab 时由运行时切换对应的筛选行，滚动时始终够得着。
    */
   const tripFilters =
     `<div class="frow" id="dayfrow"><span class="flab">日期</span><div class="chips" id="daybar">${dayChips}</div></div>`;
+  const costFilterHidden = hasTrip ? ' hidden' : '';
+  const costFilters =
+    `<div class="frow${costFilterHidden}" id="costdayfrow"><span class="flab">日期</span><div class="chips" id="costdaybar">${costDayChips}</div></div>` +
+    `<div class="frow${costFilterHidden}" id="costtypefrow"><span class="flab">类型</span><div class="chips" id="costtypebar">${costTypeChips}</div></div>`;
 
   const panels: string[] = [];
 
@@ -469,18 +483,19 @@ export function renderSkeleton(
   if (hasCost) {
     panels.push(
       `<section class="panel" id="costpanel" data-panel="cost" data-sk="panel-cost">` +
-        `<div class="scope" id="costscope">${renderCostScope(ctx, data)}</div>` +
-        `<div class="frow" id="costdayfrow"><span class="flab">日期</span><div class="chips" id="costdaybar">${costDayChips}</div></div>` +
-        `<div class="frow" id="costtypefrow"><span class="flab">类型</span><div class="chips" id="costtypebar">${costTypeChips}</div></div>` +
-        `<p class="tiny">以上筛选与顶部行程筛选同时生效（取交集）作用于地图。均价 = (节俭 + 舒适) / 2，四舍五入（.5 取偶）。</p>` +
+        `<section class="ovcard" data-testid="cost-overview">` +
+        `<div class="secttl">费用概览</div>` +
+        `<div class="ovmeta" id="costoverviewmeta">${renderCostOverviewMeta(ctx, data)}</div>` +
         `<div class="costsum" id="costsum" data-sk="costsum">${renderCostSummary(ctx, data)}</div>` +
+        `<div class="scope" id="costscope">${renderCostScope(ctx, data)}</div>` +
+        `<div id="costactualnote"></div>` +
+        `</section>` +
         `<div class="secttl">费用明细</div>` +
         `<div class="tablewrap"><table class="costtable">` +
         `<colgroup id="costcols">${renderCostColgroup()}</colgroup>` +
         `<thead id="costhead">${renderCostHead()}</thead>` +
         `<tbody id="costdetail" data-sk="costdetail">${renderCostDetail(ctx, data)}</tbody>` +
         `</table></div>` +
-        `<div id="costactualnote"></div>` +
         `<div class="secttl">分类汇总</div>` +
         `<div class="tablewrap"><table class="costtable">` +
         `<thead id="costtypehead">${renderCostTypeHead()}</thead>` +
@@ -517,6 +532,7 @@ export function renderSkeleton(
     `<p class="tripsub">${escapeHtml(data.subtitle)}</p>` +
     `<div class="tabsrow" data-sk="tabs"><div class="tabs" role="tablist">${tabLabels.join('')}</div></div>` +
     (hasTrip ? tripFilters : '') +
+    (hasCost ? costFilters : '') +
     `</div>` +
     panels.join('') +
     `</aside>` +

@@ -231,8 +231,14 @@ export function RecordOverlay({
           });
           row.appendChild(button);
         }
-        const label = key === latest.current.openKey ? '收起' : '记一笔';
+        const isOpen = key === latest.current.openKey;
+        const label = isOpen ? '收起' : '记一笔';
         if (button.textContent !== label) button.textContent = label;
+        if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+        if (button.getAttribute('title') !== label) button.setAttribute('title', label);
+        const expanded = isOpen ? 'true' : 'false';
+        if (button.getAttribute('aria-expanded') !== expanded) button.setAttribute('aria-expanded', expanded);
+        button.classList.toggle('on', isOpen);
       } else {
         row.querySelector(`[data-testid="${RECORD_BUTTON_TESTID}"]`)?.remove();
       }
@@ -268,23 +274,32 @@ export function RecordOverlay({
         foot.querySelector(`[data-testid="${RECORD_DAY_BUTTON_TESTID}"]`)?.remove();
         continue;
       }
-      if (!foot.querySelector(`[data-testid="${RECORD_DAY_BUTTON_TESTID}"]`)) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'ta-rec__act';
-        button.setAttribute('data-testid', RECORD_DAY_BUTTON_TESTID);
-        button.setAttribute('data-day-record', String(dayNo));
-        button.setAttribute('data-ta-overlay', 'act');
-        button.setAttribute(INJECTED_ATTRIBUTE, 'rec');
-        button.textContent = '记一笔（当天）';
-        button.addEventListener('click', (event) => {
+      let dayButton = foot.querySelector<HTMLButtonElement>(`[data-testid="${RECORD_DAY_BUTTON_TESTID}"]`);
+      if (!dayButton) {
+        dayButton = document.createElement('button');
+        dayButton.type = 'button';
+        dayButton.className = 'ta-rec__act';
+        dayButton.setAttribute('data-testid', RECORD_DAY_BUTTON_TESTID);
+        dayButton.setAttribute('data-day-record', String(dayNo));
+        dayButton.setAttribute('data-ta-overlay', 'act');
+        dayButton.setAttribute(INJECTED_ATTRIBUTE, 'rec');
+        dayButton.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
           const tag = `day:${dayNo}`;
           latest.current.onOpenChange(latest.current.openKey === tag ? '' : tag);
         });
-        foot.appendChild(button);
+        foot.appendChild(dayButton);
       }
+      const dayOpen = latest.current.openKey === `day:${dayNo}`;
+      const dayLabel = dayOpen ? '收起当天' : '记一笔（当天）';
+      if (dayButton.textContent !== '＋ 当天') dayButton.textContent = '＋ 当天';
+      if (dayButton.getAttribute('aria-label') !== dayLabel) dayButton.setAttribute('aria-label', dayLabel);
+      if (dayButton.getAttribute('title') !== dayLabel) dayButton.setAttribute('title', dayLabel);
+      if (dayButton.getAttribute('aria-expanded') !== (dayOpen ? 'true' : 'false')) {
+        dayButton.setAttribute('aria-expanded', dayOpen ? 'true' : 'false');
+      }
+      dayButton.classList.toggle('on', dayOpen);
     }
 
     /* 4) 节点面板挂载点：跟着已展开（且还在当前 DOM 里的）节点走 */

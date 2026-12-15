@@ -10,6 +10,7 @@ import {
   renderCostColgroup,
   renderCostDetail,
   renderCostHead,
+  renderCostOverviewMeta,
   renderCostTypeHead,
   renderCostTypeSummary,
   renderTripHtml,
@@ -66,59 +67,58 @@ describe('费用明细 · 实际记账列（渲染器机制）', () => {
     expect(foodRow).toContain('<td class="act">¥123.45</td>');
   });
 
-  it('同日同类别多条预算行：实际金额只在第一行显示，其余「—」，合计不翻倍', () => {
+  it('同日同类别多条预算行：实际金额只在第一行显示，其余「—」，概览合计不翻倍', () => {
     const trip = structuredClone(baseTrip);
     const food = trip.budget_items.find(
       (item) => item.day_no === day1.day_no && item.category === '餐饮',
     )!;
     trip.budget_items.push({ ...food, item: `${food.item}（第二项）` });
-    const html = renderCostDetail(
-      ctx,
-      trip,
-      { day_no: day1.day_no, category: '餐饮' },
-      makeActuals({ by_day: { [String(day1.day_no)]: 12345 } }),
-    );
+    const filter = { day_no: day1.day_no, category: '餐饮' };
+    const actuals = makeActuals({ by_day: { [String(day1.day_no)]: 12345 } });
+    const html = renderCostDetail(ctx, trip, filter, actuals);
     const rows = rowsOf(html);
-    const dataRows = rows.filter((row) => !row.includes('class="daygrp"') && !row.includes('class="sum"'));
+    const dataRows = rows.filter((row) => !row.includes('class="daygrp"'));
     expect(dataRows.length).toBe(2);
     expect(dataRows[0]).toContain('<td class="act">¥123.45</td>');
     expect(dataRows[1]).toContain('<td class="act">—</td>');
-    const sumRow = rows.find((row) => row.includes('class="sum"'))!;
-    expect(sumRow).toContain('<td class="act">¥123.45</td>');
-    expect(sumRow).toContain('当前筛选合计（2 项）');
+    expect(html).not.toContain('class="sum"');
+    const meta = renderCostOverviewMeta(ctx, trip, filter, actuals);
+    expect(meta).toContain('当前筛选 <b>2</b> 项');
+    expect(meta).toContain('实际记账合计 <b>¥123.45</b>');
   });
 
-  it('无同名账单类别（机票 / 当地交通）：明细与合计都显示「—（无对应账单类别）」', () => {
-    const html = renderCostDetail(
-      ctx,
-      baseTrip,
-      { day_no: day1.day_no, category: '机票' },
-      makeActuals(),
-    );
+  it('无同名账单类别（机票 / 当地交通）：明细显示「—」，概览合计显示「—（无对应账单类别）」', () => {
+    const filter = { day_no: day1.day_no, category: '机票' };
+    const actuals = makeActuals();
+    const html = renderCostDetail(ctx, baseTrip, filter, actuals);
     expect(html).not.toContain('¥0');
-    expect(html).toContain('—（无对应账单类别）');
     const rows = rowsOf(html);
-    const dataRow = rows.find((row) => !row.includes('class="daygrp"') && !row.includes('class="sum"'))!;
+    const dataRow = rows.find((row) => !row.includes('class="daygrp"'))!;
     expect(dataRow).toContain('<td class="act">—</td>');
+    const meta = renderCostOverviewMeta(ctx, baseTrip, filter, actuals);
+    expect(meta).not.toContain('¥0');
+    expect(meta).toContain('—（无对应账单类别）');
   });
 
-  it('筛选交集为空：输出空态行 + 合计 0（不是 —，也不是残留值）', () => {
-    const html = renderCostDetail(ctx, baseTrip, { day_no: 99 }, makeActuals());
+  it('筛选交集为空：明细输出空态行，概览给出 0 项与 ¥0 合计', () => {
+    const filter = { day_no: 99 };
+    const html = renderCostDetail(ctx, baseTrip, filter, makeActuals());
     expect(html).toContain('当前筛选下没有费用条目');
-    expect(html).toContain('当前筛选合计（0 项）');
-    expect(html).toContain('<td class="act">¥0</td>');
+    expect(html).not.toContain('<td class="act">');
     expect(html).not.toContain('¥123.45');
+    const meta = renderCostOverviewMeta(ctx, baseTrip, filter, makeActuals());
+    expect(meta).toContain('当前筛选 <b>0</b> 项');
+    expect(meta).toContain('实际记账合计 <b>¥0</b>');
   });
 
-  it('分类汇总：实际金额只在筛选日期范围内求和，范围外类别显示「—」', () => {
+  it('分类汇总：实际金额只在筛选日期范围内求和，不再重复合计行', () => {
     const html = renderCostTypeSummary(ctx, baseTrip, { day_no: day1.day_no }, makeActuals());
     const rows = rowsOf(html);
     const food = rows.find((row) => row.includes('<td>餐饮</td>'))!;
     const hotel = rows.find((row) => row.includes('<td>住宿</td>'))!;
     expect(food).toContain('<td class="act">¥123.45</td>');
     expect(hotel).toContain('<td class="act">—</td>');
-    const sum = rows.find((row) => row.includes('class="sum"'))!;
-    expect(sum).toContain('<td class="act">¥123.45</td>');
+    expect(html).not.toContain('class="sum"');
   });
 
   it('不注入 actuals 时（导出 / 分享）产物不出现列名与口径说明', () => {

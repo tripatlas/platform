@@ -81,6 +81,7 @@ import {
   renderCostColgroup,
   renderCostDetail,
   renderCostHead,
+  renderCostOverviewMeta,
   renderCostSummary,
   renderCostTypeHead,
   renderCostTypeSummary,
@@ -142,6 +143,7 @@ const INLINE_RENDERERS = [
   renderCostActualNote,
   renderCostTypeHead,
   renderCostSummary,
+  renderCostOverviewMeta,
   renderCostDetail,
   renderCostTypeSummary,
 ] as const;
@@ -345,6 +347,7 @@ function startInstance(root, options) {
     markSpot(state.spot);
     var cf = costFilter();
     setHtml(root, 'costsum', renderCostSummary(CTX, data, cf));
+    setHtml(root, 'costoverviewmeta', renderCostOverviewMeta(CTX, data, cf, actuals || undefined));
     setHtml(root, 'costcols', renderCostColgroup(actuals || undefined));
     setHtml(root, 'costhead', renderCostHead(actuals || undefined));
     setHtml(root, 'costdetail', renderCostDetail(CTX, data, cf, actuals || undefined));
@@ -459,12 +462,21 @@ function startInstance(root, options) {
     }
   });
 
+  function syncTabFilters(id) {
+    var isTrip = id === 'tab-trip';
+    var isCost = id === 'tab-cost';
+    var df = nodeOf(root, 'dayfrow');
+    if (df) df.classList.toggle('hidden', !isTrip);
+    var cdf = nodeOf(root, 'costdayfrow');
+    if (cdf) cdf.classList.toggle('hidden', !isCost);
+    var ctf = nodeOf(root, 'costtypefrow');
+    if (ctf) ctf.classList.toggle('hidden', !isCost);
+  }
+
   ['tab-trip', 'tab-cost', 'tab-stay'].forEach(function (id) {
     var el = nodeOf(root, id);
     listen(el, 'change', function () {
-      var isTrip = id === 'tab-trip';
-      var df = nodeOf(root, 'dayfrow');
-      if (df) df.classList.toggle('hidden', !isTrip);
+      syncTabFilters(id);
       var labels = (root === document || typeof root.querySelectorAll !== 'function') ? [] : root.querySelectorAll('.tab');
       for (var i = 0; i < labels.length; i += 1) {
         labels[i].classList.toggle('on', labels[i].getAttribute('for') === id);
@@ -472,6 +484,9 @@ function startInstance(root, options) {
       emit(root, 'trip:tab', { tab: id.replace('tab-', '') });
     });
   });
+  var costRadio = nodeOf(root, 'tab-cost');
+  var stayRadio = nodeOf(root, 'tab-stay');
+  syncTabFilters(costRadio && costRadio.checked ? 'tab-cost' : (stayRadio && stayRadio.checked ? 'tab-stay' : 'tab-trip'));
 
   var toggle = nodeOf(root, 'sidetoggle');
   var collapseBox = nodeOf(root, 'collapse-toggle');

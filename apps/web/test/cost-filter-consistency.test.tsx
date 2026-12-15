@@ -62,10 +62,12 @@ describe('费用筛选联动（日期 / 类型）', () => {
     const last = events.at(-1)!;
     expect(last.cost_day_no).toBe(day2);
     expect(last.days).toEqual([day2]);
-    // 行数标注与可见行数一致
-    expect(host.querySelector('#costdetail tr.sum')?.textContent).toContain(
-      `当前筛选合计（${expectedRows.length} 项）`,
+    // 费用概览标注与可见行数一致，明细表不再重复合计行
+    expect(host.querySelector('#costoverviewmeta')?.textContent).toContain(
+      `当前筛选 ${expectedRows.length} 项`,
     );
+    expect(host.querySelector('#costdetail tr.sum')).toBeNull();
+    expect(host.querySelector('#costtypesum tr.sum')).toBeNull();
   });
 
   it('类型筛选与日期取交集；切换日期不覆盖已选类型', async () => {
@@ -145,10 +147,10 @@ describe('费用筛选联动（日期 / 类型）', () => {
       expect(host.querySelector('#costdetail tr.empty')?.textContent).toContain('当前筛选下没有费用条目');
     });
     expect(dataRows(host).length).toBe(0);
-    expect(host.querySelector('#costdetail tr.sum')?.textContent).toContain('当前筛选合计（0 项）');
-    expect(host.querySelector('#costdetail tr.sum')?.textContent).toContain('¥0');
+    expect(host.querySelector('#costoverviewmeta')?.textContent).toContain('当前筛选 0 项');
     expect(summaryCells(host)).toEqual(['¥0', '¥0', '¥0', '¥0']);
-    expect(host.querySelector('#costtypesum tr.sum')?.textContent).toContain('¥0');
+    expect(host.querySelector('#costdetail tr.sum')).toBeNull();
+    expect(host.querySelector('#costtypesum tr.sum')).toBeNull();
     const last = events.at(-1)!;
     expect(last.cost_day_no).toBe(emptyDay);
     expect(last.category).toBe(emptyCategory);
