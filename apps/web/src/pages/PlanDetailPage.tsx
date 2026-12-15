@@ -50,7 +50,7 @@ export function PlanDetailPage(): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  /** 「分享」下拉（R8：导出菜单只剩「复制分享链接」）。 */
+  /** 「分享」下拉（导出菜单只剩「复制分享链接」）。 */
   const [shareMenuAnchor, setShareMenuAnchor] = useState<HTMLElement | null>(null);
   /** 复制结果的即时回显（成功 / 失败原因）。 */
   const [shareNotice, setShareNotice] = useState('');
@@ -108,7 +108,7 @@ export function PlanDetailPage(): JSX.Element {
   }
 
   /**
-   * 复制分享链接（R8：分享是**唯一**正式出口）。
+   * 复制分享链接（分享是**唯一**正式出口）。
    *
    * 【行为】已有可用链接就复制它（令牌对创建者一直可见），没有再创建一条，
    * 免得每次点「复制分享链接」都多出一条一次性链接。
@@ -141,7 +141,7 @@ export function PlanDetailPage(): JSX.Element {
     }
   };
 
-  /** 「设为当前」：以正在查看的历史版本为内容落一个新版本（R1）。 */
+  /** 「设为当前」：以正在查看的历史版本为内容落一个新版本。 */
   const handleRestore = async (): Promise<void> => {
     setRestoreError('');
     try {
@@ -187,10 +187,10 @@ export function PlanDetailPage(): JSX.Element {
               activeVersionId={activeVersion?.id ?? null}
               onChange={shell.selectVersion}
               restoring={shell.state.restoring}
-              {...(permissions.can('C03') ? { onRestore: () => void handleRestore() } : {})}
+              {...(permissions.can('itinerary:write') ? { onRestore: () => void handleRestore() } : {})}
             />
           ) : null}
-          {tab === 'itinerary' && permissions.can('C03') ? (
+          {tab === 'itinerary' && permissions.can('itinerary:write') ? (
             <Button
               size="small"
               variant="outlined"
@@ -204,10 +204,10 @@ export function PlanDetailPage(): JSX.Element {
           ) : null}
           {/*
             「分享」菜单里**只有**「复制分享链接」一项。
-            按钮本身仍按 C04（全员可见）渲染，真正的创建 / 撤销权限由 C13 决定，
-            无权限时菜单项置灰并给出说明（服务端同样强制）。
+            按钮对所有可导出成员可见；创建与撤销分享链接由 share:manage 能力决定，
+            无权限时菜单项置灰并给出说明，服务端同样强制校验。
           */}
-          {permissions.can('C04') && version ? (
+          {permissions.can('itinerary:export') && version ? (
             <Button
               size="small"
               variant="outlined"
@@ -225,12 +225,12 @@ export function PlanDetailPage(): JSX.Element {
           >
             <MenuItem
               onClick={() => void handleCopyShareLink()}
-              disabled={!permissions.can('C13')}
+              disabled={!permissions.can('share:manage')}
               data-testid="copy-share-link"
             >
               复制分享链接
             </MenuItem>
-            {!permissions.can('C13') ? (
+            {!permissions.can('share:manage') ? (
               <MenuItem disabled sx={{ fontSize: 12, opacity: '1 !important' }}>
                 仅拥有者 / 管理可创建分享链接
               </MenuItem>
@@ -254,7 +254,7 @@ export function PlanDetailPage(): JSX.Element {
             open={menuAnchor !== null}
             onClose={() => setMenuAnchor(null)}
           >
-            {permissions.can('C03') ? (
+            {permissions.can('itinerary:write') ? (
               <MenuItem
                 component={Link}
                 to={`/plans/${planId}/import`}
@@ -263,7 +263,7 @@ export function PlanDetailPage(): JSX.Element {
                 导入行程
               </MenuItem>
             ) : null}
-            {permissions.can('C14') ? (
+            {permissions.can('plan:delete') ? (
               <MenuItem onClick={() => void handleDelete()} data-testid="delete-plan">
                 删除计划
               </MenuItem>
@@ -285,7 +285,7 @@ export function PlanDetailPage(): JSX.Element {
               你正在查看 v{version.version_no}（历史版本）· 当前为 v{activeVersion.version_no}
               {restoreError ? ` · ${restoreError}` : ''}
             </span>
-            {permissions.can('C03') ? (
+            {permissions.can('itinerary:write') ? (
               <Button
                 size="small"
                 variant="contained"

@@ -1,9 +1,9 @@
 /**
- * 导入页 = **检查站**（R4）。
+ * 导入页 = **检查站**。
  * ---------------------------------------------------------------
  * 【它现在只做三件事】
  * 1. **认**：把任意文本丢进收件箱分层识别（`classifyInbox`），只给三档结论
- *    —— 能采纳 / 要确认 / 认不出；
+ * —— 能采纳 / 要确认 / 认不出；
  * 2. **看**：`要确认` 时把「缺什么、哪里不对」列成人话（复用预检面板，只显示阻塞项）；
  * 3. **落**：先建**草稿**，再由用户点「用这版」采纳成版本（统一走草稿，无本地保存分支）。
  *
@@ -11,7 +11,7 @@
  * - 解析全部在浏览器端完成，后端**不接收原始 HTML**；
  * - 预检面板只显示阻塞项，其余缺失只给一行汇总（不刷屏）；
  * - 导入只覆盖行程域，账单永不受影响；
- * - 界面**只说三档**，不出现 P1/P2/P3、L0–L3、指纹、降级通道等内部术语。
+ * - 界面**只说三档**，不出现、L0–L3、指纹、降级通道等内部术语。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -149,7 +149,7 @@ export function ImportPage(): JSX.Element {
     if (!file) return;
     setFileName(file.name);
     /*
-     * 【同步亮出「识别中」】读文件是异步的（`file.text()` 返回 Promise），
+     * 【同步亮出「识别中」】读文件是异步的（`file.text` 返回 Promise），
      * 若等读完再置状态，拖入后到出结论之间会有一段「没反应」的空白。
      * 这里在 `await` 之前同步切到识别中，保证拖入即时有反馈。
      */
@@ -205,7 +205,7 @@ export function ImportPage(): JSX.Element {
       /*
        * 【两条路】
        * - 能采纳：建草稿 + 立即采纳 → 直接进行程页（直通）；
-       * - 要确认：先建草稿但**不立刻采纳**，跳评审页逐项看清楚再决定（R6）。
+       * - 要确认：先建草稿但**不立刻采纳**，跳评审页逐项看清楚再决定。
        */
       if (inbox.tier === 'needs_confirm') {
         navigate(`/plans/${planId}/drafts/${draft.id}`);
@@ -366,20 +366,20 @@ export function ImportPage(): JSX.Element {
               onDecide={handleDecide}
               onCancel={() => navigate(`/plans/${planId}/itinerary`)}
               onConfirm={() => void handleAdopt()}
-              busy={busy || !permissions.can('C03')}
+              busy={busy || !permissions.can('itinerary:write')}
             />
           ) : null}
 
           <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
             {tier === 'needs_confirm' ? (
               /*
-               * 要确认：**不**直接采纳，先建草稿再进评审页逐项看清楚（R6）。
+               * 要确认：**不**直接采纳，先建草稿再进评审页逐项看清楚。
                * 这样「建草稿 → 立即采纳」的直通只留给能采纳档。
                */
               <Button
                 variant="contained"
                 onClick={() => void handleAdopt()}
-                disabled={busy || !permissions.can('C03')}
+                disabled={busy || !permissions.can('itinerary:write')}
                 data-testid="inbox-review"
               >
                 逐项看看
@@ -388,7 +388,7 @@ export function ImportPage(): JSX.Element {
               <Button
                 variant="contained"
                 onClick={() => void handleAdopt()}
-                disabled={busy || !permissions.can('C03')}
+                disabled={busy || !permissions.can('itinerary:write')}
                 data-testid="inbox-adopt"
               >
                 {blockingCount > 0 ? '按这个用（仍有待确认项）' : '用这版'}
@@ -412,7 +412,7 @@ export function ImportPage(): JSX.Element {
             </Button>
           </div>
 
-          {!permissions.can('C03') ? (
+          {!permissions.can('itinerary:write') ? (
             <p className="ta-small ta-muted" style={{ marginTop: 8 }}>
               只有拥有者或管理可以导入行程。
             </p>

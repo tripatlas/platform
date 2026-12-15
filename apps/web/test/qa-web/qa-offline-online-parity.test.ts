@@ -7,8 +7,8 @@
  * 【历史变更】原「离线/在线一致性」中的 Dexie 读写段与「分享离在线差异」段已删除：
  * - Dexie 本地库已整体移除（Web 唯一数据源 = 服务端）；
  * - 分享 DTO 只在服务端构造一处，本地/远端两套构造的差异不存在了。
- *   分享 DTO 的开关裁剪（含 include_notes → 预算项 note 键）由服务端
- *   `apps/server/test/share-dto.test.ts` 覆盖。
+ * 分享 DTO 的开关裁剪（含 include_notes → 预算项 note 键）由服务端
+ * `apps/server/test/share-dto.test.ts` 覆盖。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -78,9 +78,9 @@ const EXPENSES: Expense[] = [
 ];
 
 describe('QA · 口径一致性 · 结算', () => {
-  it('仓储层结算结果与共享包 settle() 逐位相等', () => {
+  it('仓储层结算结果与共享包 settle 逐位相等', () => {
     const rows = [...EXPENSES];
-    const viaRepository = computeSettlement(rows, MEMBERS);
+    const viaRepository = computeSettlement(rows);
     const viaShared = settle(
       rows.flatMap((expense) =>
         Object.entries(expense.shares).map(([memberId, amount]) => ({ member_id: memberId, amount })),
@@ -88,7 +88,7 @@ describe('QA · 口径一致性 · 结算', () => {
       Object.fromEntries(
         rows.map((expense) => [
           expense.payer_id,
-          rows.filter((e) => e.payer_id === expense.payer_id).reduce((s, e) => s + e.amount, 0),
+          rows.filter((e) => e.payer_id === expense.payer_id).reduce((s, e) => s + (e.amount_cny ?? e.amount), 0),
         ]),
       ),
     );
@@ -98,12 +98,12 @@ describe('QA · 口径一致性 · 结算', () => {
     expect(viaRepository.transfers).toEqual(viaShared.transfers);
   });
 
-  it('仓储层双人均统计与共享包 personalStats() 逐位相等', () => {
+  it('仓储层双人均统计与共享包 personalStats 逐位相等', () => {
     expect(computePersonalStats(EXPENSES, MEMBERS)).toEqual(personalStats(EXPENSES, MEMBERS));
   });
 
   it('结算永远平衡：Σnet === 0', () => {
-    const settlement = computeSettlement(EXPENSES, MEMBERS);
+    const settlement = computeSettlement(EXPENSES);
     const sum = Object.values(settlement.net).reduce((a, b) => a + b, 0);
     expect(sum).toBe(0);
     expect(settlement.balanced).toBe(true);
@@ -111,7 +111,7 @@ describe('QA · 口径一致性 · 结算', () => {
 });
 
 describe('QA · 口径一致性 · 阶段归属', () => {
-  it('仓储层阶段归属与共享包 attributeExpensePhase() 逐位相等', () => {
+  it('仓储层阶段归属与共享包 attributeExpensePhase 逐位相等', () => {
     const phases = derivePhases(deriveStayBases(trip), trip.days);
     for (const expense of EXPENSES) {
       const viaRepository = computeExpensePhase(expense, phases, trip.days);

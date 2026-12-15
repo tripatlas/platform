@@ -2,7 +2,7 @@
  * 团队 Tab · 移除成员二次确认（未结清余额强提示）。
  * ---------------------------------------------------------------
  * - 点「移除」不再直接删除，而是打开确认弹窗；
- * - 有未结清余额时显示 danger 强提示（应收/应付金额用 `money()` 格式化）；
+ * - 有未结清余额时显示 danger 强提示（应收/应付金额用 `money` 格式化）；
  * - 余额为 0 / 无余额信息时显示普通确认文案；
  * - 确认时调用 `removeMember(planId, memberId, true)`，失败在弹窗内展示错误。
  */
@@ -17,6 +17,7 @@ import type { Member } from '@tripatlas/shared/types';
 
 vi.mock('../src/data/repository', () => ({
   listExpenses: vi.fn(async () => []),
+  listExpensesAll: vi.fn(async () => []),
   computeShares: vi.fn(() => []),
   createExpense: vi.fn(async () => undefined),
   sharesToRecord: vi.fn(() => ({})),
@@ -186,6 +187,28 @@ describe('TeamTab 移除成员确认', () => {
     await Promise.resolve();
     expect(screen.getByTestId('remove-balance-warning').textContent).toContain('¥70');
     expect(screen.getByTestId('remove-balance-warning').textContent).not.toContain('¥50');
+  });
+
+  it('余额读取失败时禁止强制移除，重试成功后才可确认', async () => {
+    vi.mocked(getSettlementBalances)
+      .mockRejectedValueOnce(new Error('网络不可用'))
+      .mockResolvedValueOnce([{ member_id: 'mem_part', due: 5000, paid: 0, net: -5000 }]);
+    await renderTeam();
+
+    fireEvent.click(screen.getByTestId('member-remove-mem_part'));
+    const balanceError = await screen.findByTestId('remove-balance-error');
+    expect(balanceError.textContent).toContain('无法核对成员账目');
+    expect((screen.getByTestId('remove-confirm') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('remove-confirm'));
+    expect(removeMember).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('remove-balance-retry'));
+    const warning = await screen.findByTestId('remove-balance-warning');
+    expect(warning.textContent).toContain('应付 ¥50');
+    expect((screen.getByTestId('remove-confirm') as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByTestId('remove-confirm'));
+    await waitFor(() => expect(removeMember).toHaveBeenCalledWith(PLAN_ID, 'mem_part', true));
   });
 
   it('取消不删除；失败时弹窗内展示错误', async () => {

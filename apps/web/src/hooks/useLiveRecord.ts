@@ -8,9 +8,9 @@
  *
  * 【本文件负责】
  * 1. 维护设备本地 UI 态（定位 / 出行方式 / 跳过 / 其他说明），
- *    存储键为 `tripatlas.live.<planId>`，`notes` 字段归一化为 `others`；
+ * 存储键为 `tripatlas.live.<planId>`，`notes` 字段归一化为 `others`；
  * 2. 把账单按 `[nodeKey]` 前缀归集到节点，按 `occurred_on` 归集到当天
- *    （无前缀的手写账单只进当天合计，不塞给节点）；
+ * （无前缀的手写账单只进当天合计，不塞给节点）；
  * 3. 写新账单（与「记账」Tab 同一份 `Expense`，`createExpense`），写后重新拉取。
  */
 
@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   computeShares,
   createExpense,
-  listExpenses,
+  listExpensesAll,
   listMembers,
   sharesToRecord,
 } from '../data/repository';
@@ -179,7 +179,7 @@ export interface UseLiveRecordOptions {
   trip: TripData;
   /** 当前用户 id（保留给调用方；本地键按 plan 隔离）。 */
   userId: string;
-  /** 是否授权「记一笔」（C05）。 */
+  /** 是否授权「记一笔」（expense:create）。 */
   canRecord: boolean;
   /** 当前用户在该计划内的成员 id。 */
   myMemberId?: string;
@@ -241,7 +241,7 @@ export function useLiveRecord({
 }: UseLiveRecordOptions): LiveRecord {
   const nodes = useMemo(() => buildLiveNodes(trip), [trip]);
   const { data: members } = useAsyncData(() => listMembers(planId), [planId]);
-  const { data: expenses, reload } = useAsyncData<Expense[]>(() => listExpenses(planId), [planId]);
+  const { data: expenses, reload } = useAsyncData<Expense[]>(() => listExpensesAll(planId), [planId]);
 
   const [board, setBoard] = useState<LiveBoardState>(() => readLiveBoardState(planId));
 

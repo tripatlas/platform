@@ -1,11 +1,11 @@
 /**
- * 草稿评审页（R6）。
+ * 草稿评审页。
  * 路由：`/plans/:planId/drafts/:draftId`
  * ---------------------------------------------------------------
  * 数据来源：
  * - **改后** = `draftsApi.get(draftId).payload`（草稿本身）；
  * - **改前** = `listVersions(planId)` 里 `version_no === draft.base_version_no` 的那条。
- *   找不到就是「基准版本已被删除，只能看改后」。
+ * 找不到就是「基准版本已被删除，只能看改后」。
  *
  * 过期草稿（`draft.expired`）**不报错**：顶部提示「已过期」，仍可查看改后，但禁用采纳。
  */
@@ -26,7 +26,7 @@ export function DraftReviewPage(): JSX.Element {
 
   const [draft, setDraft] = useState<DraftView | null>(null);
   const [versions, setVersions] = useState<ItineraryVersionSummary[]>([]);
-  /** 基准版本详情（改前内容）：先由摘要按 `version_no` 命中，再取 I02 详情。 */
+  /** 基准版本详情（改前内容）：先由摘要按 `version_no` 命中，再取 详情。 */
   const [baseVersion, setBaseVersion] = useState<ItineraryVersionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function DraftReviewPage(): JSX.Element {
       if (planId) {
         const summaries = await listVersions(planId);
         setVersions(summaries);
-        // 摘要里找 `version_no === base_version_no` 的那条，再取 I02 详情。
+        // 摘要里找 `version_no === base_version_no` 的那条，再取 详情。
         const baseSummary = summaries.find(
           (version) => version.version_no === next.base_version_no,
         );

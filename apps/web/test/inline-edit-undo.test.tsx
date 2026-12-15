@@ -1,7 +1,7 @@
 /**
- * M3 · 保存成功后「撤销」。
+ * 保存成功后「撤销」。
  * ---------------------------------------------------------------
- * 验收口径（规格 R2 · 撤销）：全局提供「撤销」，撤销**复用 M1 的回退语义** ——
+ * 验收口径（规格 撤销）：全局提供「撤销」，撤销**复用 的回退语义** ——
  * 把保存前那一版重新落成一个新版本（`source = 'restore'`），不做原地回退、
  * 不删版本（否则「当前 = 版本号最大」这条不变量会失效）。
  */
@@ -13,6 +13,7 @@ vi.mock('../src/data/repository', () => {
   let seq = 0;
   return {
     listExpenses: vi.fn(async () => []),
+    listExpensesAll: vi.fn(async () => []),
     computeShares: vi.fn(() => []),
     createExpense: vi.fn(async () => undefined),
     sharesToRecord: vi.fn(() => ({})),
@@ -51,7 +52,7 @@ const { ItineraryTab } = await import('../src/pages/ItineraryTab');
 const { saveItineraryVersion, restoreItineraryVersion } = await import('../src/data/repository');
 const { DEFAULT_MERGE_WINDOW_MS } = await import('../src/hooks/useItineraryEditing');
 const { TEXT_INPUT_TESTID } = await import('../src/lib/inlineEdit');
-const { buildEditTrip, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
+const { buildEditTrip, enterEditMode, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
   await import('./support/editHarness');
 
 const saveMock = vi.mocked(saveItineraryVersion);
@@ -59,7 +60,7 @@ const restoreMock = vi.mocked(restoreItineraryVersion);
 
 afterEach(() => vi.useRealTimers());
 
-describe('M3 · 撤销', () => {
+describe('撤销', () => {
   it('保存成功 → 出现「撤销」→ 点击后按版本回退（restore），按钮消失', async () => {
     vi.useFakeTimers();
     saveMock.mockClear();
@@ -74,6 +75,7 @@ describe('M3 · 撤销', () => {
     // 保存前没有撤销入口。
     expect(screen.queryByTestId('itinerary-edit-undo')).toBeNull();
 
+    enterEditMode(container);
     fireEvent.click(textHostOfEid(container, 'day:1:slot:morning'));
     const input = screen.getByTestId(TEXT_INPUT_TESTID) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '清早飞大理' } });

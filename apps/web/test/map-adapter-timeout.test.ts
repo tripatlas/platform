@@ -3,10 +3,10 @@
  * ---------------------------------------------------------------
  * 【要证明两件事】
  * 1. 脚本**挂起**（网络黑洞 / CSP 拦了但不报错 → 既不 onload 也不 onerror）时，
- *    超时兜底必须让 Promise 在 5 秒时 settle 成 `null`，`createMap` 返回 `null`
- *    （宿主随即渲染示意图，不白屏）。
+ * 超时兜底必须让 Promise 在 5 秒时 settle 成 `null`，`createMap` 返回 `null`
+ * （宿主随即渲染示意图，不白屏）。
  * 2. 失败态**可重试**：`null` 结果会清掉模块级缓存，下一次 `createMap` 会重新注入
- *    script 真正再试一次（而不是永久缓存 null）。
+ * script 真正再试一次（而不是永久缓存 null）。
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

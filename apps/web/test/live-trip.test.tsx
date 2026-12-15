@@ -1,5 +1,5 @@
 /**
- * 「记一笔」整合进行程子 Tab 后：三级小计、旧本地键兼容、C05 权限、真实记账落库。
+ * 「记一笔」整合进行程子 Tab 后：三级小计、旧本地键兼容、expense:create 权限、真实记账落库。
  * ---------------------------------------------------------------
  * 真实挂载 `TripSurface`（渲染器同源 DOM）+ `RecordOverlay`，点真实按钮与芯片；
  * 仓储用内存桩（与记账 Tab 共用同一份 `Expense` 结构）。
@@ -53,6 +53,7 @@ vi.mock('../src/data/repository', () => ({
     Object.fromEntries(shares.map((share) => [share.member_id, share.amount])),
   listMembers: vi.fn(async () => [...store.members]),
   listExpenses: vi.fn(async () => [...store.expenses]),
+  listExpensesAll: vi.fn(async () => [...store.expenses]),
   createExpense: vi.fn(async (_planId: string, expense: Expense) => {
     store.expenses.push(expense);
     return expense;
@@ -229,7 +230,7 @@ describe('记一笔 · 三级小计与旧本地键兼容', () => {
     });
   });
 
-  it('无 C05 权限：不注入「记一笔」按钮，但仍显示节点 / 当天小计', async () => {
+  it('无 expense:create 权限：不注入「记一笔」按钮，但仍显示节点 / 当天小计', async () => {
     const day1 = trip.days.find((day) => day.day_no === 1)!;
     store.expenses = [makeExpense('e1', 5000, `[${morningKey}] D1`, day1.date!)];
     const { container } = render(<Harness trip={trip} canRecord={false} />);

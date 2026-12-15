@@ -1,12 +1,12 @@
 /**
- * 任务包构造（R5 / R7 取材出口的纯函数内核）。
+ * 任务包构造（取材出口的纯函数内核）。
  * ---------------------------------------------------------------
  * 【同源渲染红线】任务包里的 HTML **只能**由 `@tripatlas/shared/renderer` 的
- * `renderTripHtml()` 产出；本文件只做「数据层面裁剪 + 文案拼装」，绝不自造外壳。
+ * `renderTripHtml` 产出；本文件只做「数据层面裁剪 + 文案拼装」，绝不自造外壳。
  * 这里引渲染器是**取材材料导出**，不是第二个行程挂载点 —— 渲染仍走共享包同一份实现。
  *
  * 三个产出物：
- * 1. `html`   —— 一个可直接拖进 AI 附件框的单文件 HTML（数据块 + 骨架 + 令牌层）；
+ * 1. `html` —— 一个可直接拖进 AI 附件框的单文件 HTML（数据块 + 骨架 + 令牌层）；
  * 2. `opening`—— 已复制到剪贴板的开场白（中文，说清「是什么 / 改哪 / 怎么回」）；
  * 3. `checklist` —— 「这次会带走什么」清单（可勾除预算等项）。
  *
@@ -242,7 +242,7 @@ function openingScopeText(scope: TaskScope, dayNo: number | undefined): string {
 /**
  * 构造开场白（一句话：文件是什么 / 要你改哪 / 改完怎么回）。
  *
- * 【界面红线】不得出现：`MCP` / `连接器` / `Action` / `L0–L3` / `P1/P2/P3` /
+ * 【界面红线】不得出现：`MCP` / `连接器` / `Action` / `L0–L3` / `//` /
  * `JSON Patch` / `ops` / `契约包`。
  */
 function buildOpening(trip: TripData, scope: TaskScope, dayNo: number | undefined, scenario: ScenarioId): string {

@@ -2,14 +2,14 @@
  * 行程外壳状态（版本分层 / 筛选 / 折叠 / 地图聚焦）。
  * ---------------------------------------------------------------
  * 【版本分层（服务端契约）】
- * - I01 一次取回**摘要列表 + 生效版本正文**（`active` 的 `data/phases` 内联在响应顶层）；
- * - 历史版本**没有正文**，切到历史版本时才走 I02 按需拉详情；
- * - 两类请求**各自独立竞态序号**（`bundleSeqRef` 管 I01、`detailSeqRef` 管 I02），
- *   过期响应各自丢弃 —— 避免「保存后刷新列表」被「切版本触发详情」把 I01 的
- *   响应误判为过期而丢弃（那会让列表停留在过期数据、新版本不出现在切换器里）。
+ * - 一次取回**摘要列表 + 生效版本正文**（`active` 的 `data/phases` 内联在响应顶层）；
+ * - 历史版本**没有正文**，切到历史版本时才走 按需拉详情；
+ * - 两类请求**各自独立竞态序号**（`bundleSeqRef` 管、`detailSeqRef` 管），
+ * 过期响应各自丢弃 —— 避免「保存后刷新列表」被「切版本触发详情」把 的
+ * 响应误判为过期而丢弃（那会让列表停留在过期数据、新版本不出现在切换器里）。
  *
  * 【筛选只有一份状态机】渲染器内部已维护筛选状态（只有日期）；React 侧通过
- * `applyRendererFilter()` 去**点击渲染器自己的 chip**，保证三视图永远同步。
+ * `applyRendererFilter` 去**点击渲染器自己的 chip**，保证三视图永远同步。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -63,7 +63,7 @@ export interface TripShell {
   setCollapsed: (collapsed: boolean) => void;
   /** 请求地图聚焦若干地点。 */
   focusKeys: (keys: string[]) => void;
-  /** 切换版本（只改查看视角，不动真源；历史版本按需拉 I02）。 */
+  /** 切换版本（只改查看视角，不动真源；历史版本按需拉）。 */
   selectVersion: (versionId: string) => void;
   /**
    * 把**当前查看的版本**设为当前 —— 落一个新版本（`source = 'restore'`）。
@@ -72,9 +72,9 @@ export interface TripShell {
    */
   restoreCurrent: () => Promise<ItineraryVersionDetail | null>;
   /**
-   * 重新加载摘要列表 + 生效版本（I01）。
+   * 重新加载摘要列表 + 生效版本。
    *
-   * **真正可 `await`**：Promise 在 I01 完成（含 setState 落地）后才 resolve，
+   * **真正可 `await`**：Promise 在 完成（含 setState 落地）后才 resolve，
    * 供「保存后先刷新列表再切到新版本」使用。
    */
   reload: () => Promise<void>;
@@ -95,7 +95,7 @@ export function useTripShell(
   const [version, setVersion] = useState<ItineraryVersionDetail | null>(null);
   const [activeVersion, setActiveVersion] = useState<ItineraryVersionSummary | null>(null);
   const [versionId, setVersionId] = useState<string | null>(requestedVersionId ?? null);
-  /** 生效版本详情（I01 内联，切回 active 时零额外请求）。 */
+  /** 生效版本详情（内联，切回 active 时零额外请求）。 */
   const [activeDetail, setActiveDetail] = useState<ItineraryVersionDetail | null>(null);
   const [dayFilter, setDayFilterState] = useState<number | null>(null);
   const [collapsed, setCollapsedState] = useState(false);
@@ -105,18 +105,18 @@ export function useTripShell(
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  /** I01 竞态序号（只与自己的上一次请求比较）。 */
+  /** 竞态序号（只与自己的上一次请求比较）。 */
   const bundleSeqRef = useRef(0);
-  /** I02 竞态序号（只与自己的上一次请求比较）。 */
+  /** 竞态序号（只与自己的上一次请求比较）。 */
   const detailSeqRef = useRef(0);
-  /** 最新 `versionId`（供 I01 选择目标版本时读取，避免把它塞进依赖）。 */
+  /** 最新 `versionId`（供 选择目标版本时读取，避免把它塞进依赖）。 */
   const versionIdRef = useRef<string | null>(versionId);
   versionIdRef.current = versionId;
   /** 生效版本详情的最新值（供详情 effect 读取，避免把对象引用放进依赖）。 */
   const activeDetailRef = useRef<ItineraryVersionDetail | null>(activeDetail);
   activeDetailRef.current = activeDetail;
 
-  /** 加载摘要列表 + 生效版本正文（I01）。返回的 Promise 在请求 + 落地后 resolve。 */
+  /** 加载摘要列表 + 生效版本正文。返回的 Promise 在请求 + 落地后 resolve。 */
   const loadBundle = useCallback(async (): Promise<void> => {
     if (!planId) {
       setVersions([]);
@@ -160,7 +160,7 @@ export function useTripShell(
     if (requestedVersionId) setVersionId(requestedVersionId);
   }, [requestedVersionId]);
 
-  /** 解析当前查看版本的详情：生效版本走内联，历史版本走 I02。 */
+  /** 解析当前查看版本的详情：生效版本走内联，历史版本走。 */
   const activeId = activeVersion?.id ?? null;
   useEffect(() => {
     if (!planId || !versionId) {
@@ -236,19 +236,19 @@ export function useTripShell(
     setVersionId(nextId);
   }, []);
 
-  /** 重新加载摘要列表 + 生效版本（真 `await`：I01 完成后再 resolve）。 */
+  /** 重新加载摘要列表 + 生效版本（真 `await`：完成后再 resolve）。 */
   const reload = useCallback((): Promise<void> => loadBundle(), [loadBundle]);
 
   const restoreCurrent = useCallback(async (): Promise<ItineraryVersionDetail | null> => {
     if (!planId || !version) return null;
     setRestoring(true);
     try {
-      // I03 直接返回新版本详情（已生效）：先顶上，避免中间闪回。
+      // 直接返回新版本详情（已生效）：先顶上，避免中间闪回。
       const created = await restoreItineraryVersion(planId, version);
       setVersion(created);
       setActiveDetail(created);
       setActiveVersion(created);
-      // 让随后的 I01 把「当前选择」认成新版本，避免被自动纠偏回切到原查看版本。
+      // 让随后的 把「当前选择」认成新版本，避免被自动纠偏回切到原查看版本。
       versionIdRef.current = created.id;
       await reload();
       setVersionId(created.id);

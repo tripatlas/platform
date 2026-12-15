@@ -18,6 +18,7 @@ import { AiConfigFields, type AiFormValue } from '../components/AiConfigFields';
 import { useSession } from '../hooks/useSession';
 import {
   getMyAiConfig,
+  listMyAiModels,
   removeMyAiConfig,
   saveMyAiConfig,
   testMyAiConfig,
@@ -228,6 +229,7 @@ export function AccountPage(): JSX.Element {
               keyHint={config?.key_hint ?? null}
               testIdPrefix="my-ai"
               disabled={saving || testing}
+              onListModels={listMyAiModels}
             />
 
             <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.8 }} className="ta-muted">

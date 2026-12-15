@@ -4,7 +4,7 @@
  * Web 端唯一数据源 = 服务端数据库（经 REST）。本文件是页面读取 / 写入服务端的
  * **唯一门面**：
  * - 只做 wire ↔ DTO 映射、口径薄透传（`computeShares` / `settle` / ... 来自
- *   `@tripatlas/shared`）、把错误原样抛出；
+ * `@tripatlas/shared`）、把错误原样抛出；
  * - **不吞错**：写操作 `await` 服务端结果，失败 `throw`，由页面提示；
  * - **无本地降级**：没有本地库、没有离线队列、没有「本地模式」。
  *
@@ -30,11 +30,13 @@ import type {
 } from '@tripatlas/shared/types';
 
 import { ApiError } from '../api/client';
-import { adminApi, type AdminQuery } from '../api/admin';
+import { adminApi, type AdminPlanDetail, type AdminQuery } from '../api/admin';
 import {
   aiApi,
   type AiConfigInput,
   type AiConnectionTestView,
+  type AiModelOption,
+  type AiModelsInput,
   type AiGenerationJob,
   type AiGenerationOptionsView,
   type CreateAiGenerationInput,
@@ -42,7 +44,7 @@ import {
   type PlatformAiConfigView,
   type UserAiConfigView,
 } from '../api/ai';
-import { expenseApi } from '../api/expenses';
+import { expenseApi, type Receipt } from '../api/expenses';
 import { itineraryApi } from '../api/itinerary';
 import { memberApi, type InvitationResult } from '../api/members';
 import { planApi } from '../api/plans';
@@ -121,7 +123,7 @@ export async function updatePlan(planId: string, patch: Partial<PlanForm>): Prom
   await planApi.update(planId, wirePatch);
 }
 
-/** 软删除计划（10 秒内可撤销）。 */
+/** 软删除计划。 */
 export async function deletePlan(planId: string): Promise<void> {
   await planApi.remove(planId);
 }
@@ -144,7 +146,7 @@ export async function listVersions(planId: string): Promise<ItineraryVersionSumm
   return bundle.versions;
 }
 
-/** 行程打包读取结果（I01 + active 内联详情）。 */
+/** 行程打包读取结果（+ active 内联详情）。 */
 export interface ItineraryBundleResult {
   /** 全部版本摘要。 */
   versions: ItineraryVersionSummary[];
@@ -155,7 +157,7 @@ export interface ItineraryBundleResult {
 }
 
 /**
- * 一次取回摘要列表 + 生效版本详情（I01）。
+ * 一次取回摘要列表 + 生效版本详情。
  *
  * @param planId 计划 id。
  */
@@ -171,7 +173,7 @@ export async function getItineraryBundle(planId: string): Promise<ItineraryBundl
   return { versions: bundle.versions, active: bundle.active, activeDetail };
 }
 
-/** 读取指定版本详情（I02）。 */
+/** 读取指定版本详情。 */
 export async function getVersionDetail(
   planId: string,
   versionId: string,
@@ -212,7 +214,7 @@ export async function saveItineraryVersion(input: {
 }
 
 /**
- * 「设为当前」= 以某个历史版本为内容**落一个新版本**（R1：不做原地回退）。
+ * 「设为当前」= 以某个历史版本为内容**落一个新版本**（不做原地回退）。
  *
  * @param planId 计划 id。
  * @param from 作为内容来源的历史版本详情。
@@ -252,6 +254,11 @@ export async function inviteMember(
   return memberApi.invite(planId, { role: invitedRole });
 }
 
+/** 接受成员邀请（需登录；成功返回加入后的成员信息）。 */
+export async function acceptInvitation(token: string): Promise<Member> {
+  return memberApi.acceptInvitation(token);
+}
+
 /** 修改成员角色。 */
 export async function updateMemberRole(
   planId: string,
@@ -284,14 +291,30 @@ export interface ListExpensesQuery {
   member?: string;
   /** 页码。 */
   page?: number;
+  /** 每页条数（1–200）。 */
+  pageSize?: number;
 }
 
-/** 列出账单（服务端按角色裁剪）。 */
+/** 列出单页账单（服务端按角色裁剪）。 */
 export async function listExpenses(
   planId: string,
   query: ListExpensesQuery = {},
 ): Promise<Expense[]> {
   return expenseApi.list(planId, query);
+}
+
+/**
+ * 拉取全部未删除账单，逐页读取直到最后一页。
+ * 结算与统计依赖完整账目，不能只看第一页。
+ */
+export async function listExpensesAll(planId: string, query: Omit<ListExpensesQuery, 'page' | 'pageSize'> = {}): Promise<Expense[]> {
+  const pageSize = 200;
+  const all: Expense[] = [];
+  for (let page = 1; ; page += 1) {
+    const rows = await expenseApi.list(planId, { ...query, page, pageSize });
+    all.push(...rows);
+    if (rows.length < pageSize) return all;
+  }
 }
 
 /** 读取结算余额（服务端按角色裁剪；participant 只拿到自己的那条）。 */
@@ -316,7 +339,7 @@ export async function updateExpense(
   return expenseApi.update(planId, expenseId, patch);
 }
 
-/** 软删除账单（10 秒内可撤销）。 */
+/** 软删除账单。 */
 export async function deleteExpense(planId: string, expenseId: string): Promise<void> {
   await expenseApi.remove(planId, expenseId);
 }
@@ -324,6 +347,15 @@ export async function deleteExpense(planId: string, expenseId: string): Promise<
 /** 恢复账单。 */
 export async function restoreExpense(planId: string, expenseId: string): Promise<Expense> {
   return expenseApi.restore(planId, expenseId);
+}
+
+/** 为账单上传票据（最多 3 张，单张不超过 5MB）。 */
+export async function uploadReceipt(
+  planId: string,
+  expenseId: string,
+  files: File[],
+): Promise<Receipt[]> {
+  return expenseApi.uploadReceipt(planId, expenseId, files);
 }
 
 /* ── 分摊 / 结算（口径全部来自 @tripatlas/shared/split） ────── */
@@ -368,23 +400,20 @@ export function sharesToRecord(shares: readonly Share[]): Record<string, number>
 }
 
 /**
- * 结算（最少转账笔数）—— 薄透传共享包 `settle()` 的产物。
+ * 结算（最少转账笔数）—— 薄透传共享包 `settle` 的产物。
  */
-export function computeSettlement(
-  expenses: readonly Expense[],
-  members: readonly Member[],
-): ReturnType<typeof settle> {
+export function computeSettlement(expenses: readonly Expense[]): ReturnType<typeof settle> {
   const shareList = expenses.flatMap((expense) =>
     Object.entries(expense.shares).map(([member_id, amount]) => ({ member_id, amount })),
   );
   const payers: Record<string, number> = {};
   for (const expense of expenses) {
-    payers[expense.payer_id] = (payers[expense.payer_id] ?? 0) + expense.amount;
+    payers[expense.payer_id] = (payers[expense.payer_id] ?? 0) + (expense.amount_cny ?? expense.amount);
   }
   return settle(shareList, payers);
 }
 
-/** 双人均口径统计（薄透传共享包 `personalStats()` 的产物）。 */
+/** 双人均口径统计（薄透传共享包 `personalStats` 的产物）。 */
 export function computePersonalStats(
   expenses: readonly Expense[],
   members: readonly Member[],
@@ -477,7 +506,7 @@ export async function adminListPlans(
   query: AdminQuery = {},
 ): Promise<PagedResponse<AdminPlanListItem>> {
   try {
-    return await adminApi.listPlans({ page: 1, page_size: 20, ...query });
+    return await adminApi.listPlans({ page: 1, pageSize: 20, ...query });
   } catch (error) {
     return mapAdminError(error);
   }
@@ -488,7 +517,7 @@ export async function adminListUsers(
   query: AdminQuery = {},
 ): Promise<PagedResponse<AdminUserListItem>> {
   try {
-    return await adminApi.listUsers({ page: 1, page_size: 20, ...query });
+    return await adminApi.listUsers({ page: 1, pageSize: 20, ...query });
   } catch (error) {
     return mapAdminError(error);
   }
@@ -499,7 +528,7 @@ export async function adminListAuditLogs(
   query: AdminQuery = {},
 ): Promise<PagedResponse<AuditLog>> {
   try {
-    return await adminApi.listAuditLogs({ page: 1, page_size: 20, ...query });
+    return await adminApi.listAuditLogs({ page: 1, pageSize: 20, ...query });
   } catch (error) {
     return mapAdminError(error);
   }
@@ -576,6 +605,11 @@ export async function testMyAiConfig(input: AiConfigInput): Promise<AiConnection
   return aiApi.testMyConfig(input);
 }
 
+/** 读取个人凭据下可选的模型列表（Key 留空 = 复用已保存 Key）。 */
+export async function listMyAiModels(input: AiModelsInput): Promise<AiModelOption[]> {
+  return (await aiApi.listMyModels(input)).models;
+}
+
 /** 读取平台全局 AI 配置（超管）。 */
 export async function adminGetAiConfig(): Promise<PlatformAiConfigView> {
   try {
@@ -607,6 +641,24 @@ export async function adminRemoveAiConfig(): Promise<void> {
 export async function adminTestAiConfig(input: AiConfigInput): Promise<AiConnectionTestView> {
   try {
     return await aiApi.adminTestConfig(input);
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 读取平台凭据下可选的模型列表（超管；Key 留空 = 复用已保存 Key）。 */
+export async function adminListAiModels(input: AiModelsInput): Promise<AiModelOption[]> {
+  try {
+    return (await aiApi.adminListModels(input)).models;
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 读取任意计划的只读详情（超管；服务端会记录审计日志）。 */
+export async function adminPlanDetail(planId: string): Promise<AdminPlanDetail> {
+  try {
+    return await adminApi.planDetail(planId);
   } catch (error) {
     return mapAdminError(error);
   }

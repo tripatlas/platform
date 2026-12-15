@@ -3,8 +3,8 @@
  * ---------------------------------------------------------------
  * 平台内方式（默认）由服务端异步任务产出待审草稿；外部模板方式保留三件套：
  * ① 提示词 —— 由本文件组织；
- * ② HTML 模板 —— 由共享包的 `exportContractPackage()` 生成（**同一份渲染器**）；
- * ③ 契约附录 —— 由共享包的 `buildContractAnnotations()` / `buildTokenTable()` 生成。
+ * ② HTML 模板 —— 由共享包的 `exportContractPackage` 生成（**同一份渲染器**）；
+ * ③ 契约附录 —— 由共享包的 `buildContractAnnotations` / `buildTokenTable` 生成。
  *
  * ⛔ 不在这里另写一套模板 —— 模板与 App 内渲染、导出 HTML **同源**。
  */

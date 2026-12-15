@@ -3,10 +3,10 @@
  * ---------------------------------------------------------------
  * 【红线】行程内容**只有一份实现** —— `@tripatlas/shared/renderer`。
  * 本组件**不做任何行程内容渲染**，只负责：
- * 1. 调用共享包的 `renderTripHtml()` 得到完整 HTML 文档；
+ * 1. 调用共享包的 `renderTripHtml` 得到完整 HTML 文档；
  * 2. 通过 `src/lib/cssScope.ts` 给渲染器 CSS 加作用域，避免污染 App 外壳；
  * 3. 把 body 内容挂载到 DOM，并以**本组件的宿主元素**为界启动渲染器运行时
- *    （日期筛选、费用筛选、Tab 激活态、侧栏折叠、地图数据交接、当前筛选态回传）；
+ * （日期筛选、费用筛选、Tab 激活态、侧栏折叠、地图数据交接、当前筛选态回传）；
  * 4. 把渲染器输出的 `#map` 容器交给 `MapView`（地图本身不是渲染器的一部分）。
  *
  * ⛔ **绝不允许**在此处或任何页面里用 React 组件"重画"行程 HTML ——
@@ -76,7 +76,7 @@ export interface TripSurfaceProps {
   /**
    * 是否渲染地图区域（默认 true）。
    *
-   * 【为什么需要】分享链接有「在地图上看」这个**链接级开关**（R8）：
+   * 【为什么需要】分享链接有「在地图上看」这个**链接级开关**：
    * 关掉时分享页只留行程文字。地图列是渲染器骨架的一部分，宿主要是不管它，
    * 就会留下一条 420px 左栏 + 一片空白地图列。因此关掉时隐藏地图容器、
    * 让左栏吃满整行，并且**不挂载** `MapView`（不做无意义的地图请求）。
@@ -210,6 +210,8 @@ export function TripSurface({
   const stateRef = useRef<TripRenderState>(
     initialState ?? { day: 0, cday: 0, ctype: '', spot: '' },
   );
+  /** 最近一次同步给运行时的实际记账数据快照，避免引用变化触发整页重画。 */
+  const actualsKeyRef = useRef('');
   /** 回调走 ref：effect 只在数据/布局变化时重挂，不该因回调换身份重挂。 */
   const callbackRef = useRef({ onStateChange, onNodeSelect });
   callbackRef.current = { onStateChange, onNodeSelect };
@@ -233,8 +235,8 @@ export function TripSurface({
     if (!host) return undefined;
 
     // 0) 把启动参数（上次的筛选态 / 实际记账数据）挂在根元素上：
-    //    动态插入的 `<script>` 由浏览器**排队**执行，宿主这次同步启动可能赶在脚本
-    //    安装之前 —— 那时由运行时的自动启动接手，读这里同一份参数，行为一致。
+    // 动态插入的 `<script>` 由浏览器**排队**执行，宿主这次同步启动可能赶在脚本
+    // 安装之前 —— 那时由运行时的自动启动接手，读这里同一份参数，行为一致。
     (host as TripHostWithBoot).__tripBoot = { state: stateRef.current, actuals };
 
     // 1) 挂载共享包产出的 body 内容。
@@ -248,7 +250,7 @@ export function TripSurface({
     if (nextSide && sideScrollRef.current > 0) nextSide.scrollTop = sideScrollRef.current;
 
     // 2.5) 挂载后给 DOM 打稳定锚点（data-eid），并在渲染器重渲染后自动重打。
-    //      就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上，本组件只负责"锚点可靠"。
+    // 就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上，本组件只负责"锚点可靠"。
     const detachAnchors = annotateEditableAnchors(host, data);
 
     // 3) 折叠态镜像：渲染器把状态写在 `document.body.collapsed` 上。
@@ -259,6 +261,7 @@ export function TripSurface({
       state: stateRef.current,
       actuals,
     });
+    actualsKeyRef.current = JSON.stringify(actuals ?? null);
 
     // 5) 取出地图数据并清空地图占位（地图由 MapView 接管）。
     const mapScript = host.querySelector('#trip-map-data');
@@ -297,6 +300,9 @@ export function TripSurface({
   useEffect(() => {
     const host = targetRef.current;
     if (!host) return;
+    const key = JSON.stringify(actuals ?? null);
+    if (actualsKeyRef.current === key) return;
+    actualsKeyRef.current = key;
     setTripRuntimeActuals(host, actuals ?? null);
   }, [actuals, targetRef, artifacts.fragment]);
 

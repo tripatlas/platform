@@ -4,7 +4,7 @@
  * 【核心承诺】App 里看到的 = AI 侧预览的 = 导出的 HTML。
  *
  * 本测试断言：把 `TripSurface` 挂载到 DOM 后，其内容与共享包
- * `renderTripHtml()` 产出的文档**逐字节一致**（侧栏、指纹声明、数据区）。
+ * `renderTripHtml` 产出的文档**逐字节一致**（侧栏、指纹声明、数据区）。
  * 一旦有人在 React 侧「重画」行程 HTML，本测试必然失败。
  */
 
@@ -79,9 +79,9 @@ describe('同源渲染', () => {
     expect(host).not.toBeNull();
 
     // ★ 侧栏内容必须与共享包完全相同（不允许 React 重画）。
-    //   M2：挂载后 `annotateEditableAnchors` 会给 DOM 追加稳定锚点 `data-eid`
-    //   （DOM 侧投影层，不属于渲染产物、也不改变任何内容/可见性）。
-    //   剥掉这一个属性后再比，其余仍逐字节一致 → 依然证明没有任何 React 重画。
+    // 挂载后 `annotateEditableAnchors` 会给 DOM 追加稳定锚点 `data-eid`
+    // （DOM 侧投影层，不属于渲染产物、也不改变任何内容/可见性）。
+    // 剥掉这一个属性后再比，其余仍逐字节一致 → 依然证明没有任何 React 重画。
     const mountedSideHtml = (host?.querySelector('#side')?.innerHTML ?? '').replace(
       / data-eid="[^"]*"/g,
       '',

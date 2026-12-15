@@ -16,7 +16,7 @@
  * 【文案】用户只看到「示意图 · N 个地点」；技术细节（供应商 / 坐标系 / 凭证）写在代码注释里。
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 import { amapTileUrl, planTiles, worldXY } from '@tripatlas/shared/renderer';
 import type { SegmentMode } from '@tripatlas/shared/types';
@@ -57,6 +57,28 @@ export interface SketchMapProps {
   onClearSpot?: () => void;
   /** 地点被点击。 */
   onSelectPlace?: (key: string) => void;
+  /** 选中地点在示意图容器内的像素坐标（随尺寸变化更新），用于锚定信息卡。 */
+  onAnchorChange?: (anchor: { x: number; y: number } | null) => void;
+}
+
+/**
+ * 把 SVG 内的地点坐标换算成相对地图容器的像素坐标。
+ *
+ * SVG 使用 `preserveAspectRatio="xMidYMid meet"`：等比缩放后居中，
+ * 因此需要同时考虑缩放比与两侧留白，不能直接按容器宽高拉伸。
+ */
+export function sketchAnchorPoint(
+  point: { x: number; y: number },
+  box: { w: number; h: number },
+  svgRect: { left: number; top: number; width: number; height: number },
+  rootRect: { left: number; top: number },
+): { x: number; y: number } | null {
+  if (svgRect.width <= 0 || svgRect.height <= 0 || box.w <= 0 || box.h <= 0) return null;
+  const scale = Math.min(svgRect.width / box.w, svgRect.height / box.h);
+  if (!Number.isFinite(scale) || scale <= 0) return null;
+  const offsetX = svgRect.left - rootRect.left + (svgRect.width - box.w * scale) / 2;
+  const offsetY = svgRect.top - rootRect.top + (svgRect.height - box.h * scale) / 2;
+  return { x: offsetX + point.x * scale, y: offsetY + point.y * scale };
 }
 
 /**
@@ -131,8 +153,11 @@ export function SketchMap({
   segmentKeys = [],
   onClearSpot,
   onSelectPlace,
+  onAnchorChange,
 }: SketchMapProps): JSX.Element {
   const [hover, setHover] = useState<string | null>(null);
+  const sketchRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const focus = new Set(spotKey ? [spotKey, ...focusKeys] : [...focusKeys, ...segmentKeys]);
   const visible = useMemo(
     () => filterSketchPayload(payload, filter, focusKeys, spotKey, segmentKeys),
@@ -236,6 +261,39 @@ export function SketchMap({
     return out;
   }, [model]);
 
+  useEffect(() => {
+    if (!onAnchorChange) return undefined;
+    const selected = spotKey ? model.points.find((point) => point.key === spotKey) : undefined;
+    if (!spotKey || !selected || !model.box) {
+      onAnchorChange(null);
+      return undefined;
+    }
+    const box = model.box;
+    const update = (): void => {
+      const svg = svgRef.current;
+      const root = sketchRef.current?.closest('.ta-mapview');
+      if (!svg || !(root instanceof HTMLElement)) {
+        onAnchorChange(null);
+        return;
+      }
+      onAnchorChange(
+        sketchAnchorPoint(selected, box, svg.getBoundingClientRect(), root.getBoundingClientRect()),
+      );
+    };
+    update();
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update);
+      if (sketchRef.current) observer.observe(sketchRef.current);
+      if (svgRef.current) observer.observe(svgRef.current);
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [spotKey, model, onAnchorChange]);
+
   if (model.points.length === 0 || !model.box) {
     return (
       <div className="ta-map-fallback" data-testid="map-fallback">
@@ -245,7 +303,7 @@ export function SketchMap({
   }
 
   return (
-    <div className="ta-sketch" data-testid="map-sketch">
+    <div className="ta-sketch" data-testid="map-sketch" ref={sketchRef}>
       <div className="ta-sketch__head">
         <span>
           示意图 · {model.points.length} 个地点
@@ -266,6 +324,7 @@ export function SketchMap({
         </span>
       </div>
       <svg
+        ref={svgRef}
         className="ta-sketch__canvas"
         viewBox={`0 0 ${model.box.w} ${model.box.h}`}
         preserveAspectRatio="xMidYMid meet"

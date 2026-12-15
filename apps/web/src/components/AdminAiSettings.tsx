@@ -18,6 +18,7 @@ import TextField from '@mui/material/TextField';
 import { AI_PROTOCOL_LABELS, type AiProtocol } from '@tripatlas/shared/ai';
 import {
   adminGetAiConfig,
+  adminListAiModels,
   adminRemoveAiConfig,
   adminSaveAiConfig,
   adminTestAiConfig,
@@ -246,6 +247,7 @@ export function AdminAiSettings(): JSX.Element {
         keyHint={config.key_hint}
         testIdPrefix="admin-ai"
         disabled={busy}
+        onListModels={adminListAiModels}
       />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>

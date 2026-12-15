@@ -3,13 +3,14 @@
  * ---------------------------------------------------------------
  * 【红线】
  * - 入口**仅超管可见**；普通用户直接输入 URL 也会被路由守卫挡回
- *   （服务端同样返回 403）；
+ * （服务端同样返回 403）；
  * - 打开任意计划均为**只读**：无编辑行程、无改账单、无改成员、无删链接；
  * - 禁用 / 授予 / 回收超管**必须填写理由**；最后一个超管不可被回收；
  * - 审计日志**只增不改、不可删除**（没有删除按钮，也没有删除接口）。
  */
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
@@ -57,15 +58,15 @@ export function AdminPage(): JSX.Element {
   const [notice, setNotice] = useState<string | null>(null);
 
   const plans = useAsyncData<PagedResponse<AdminPlanListItem>>(
-    () => adminListPlans({ page, page_size: 20 }),
+    () => adminListPlans({ page, pageSize: 20 }),
     [page],
   );
   const users = useAsyncData<PagedResponse<AdminUserListItem>>(
-    () => adminListUsers({ page, page_size: 20 }),
+    () => adminListUsers({ page, pageSize: 20 }),
     [page],
   );
   const audits = useAsyncData<PagedResponse<AuditLog>>(
-    () => adminListAuditLogs({ page, page_size: 20 }),
+    () => adminListAuditLogs({ page, pageSize: 20 }),
     [page],
   );
 
@@ -171,6 +172,7 @@ export function AdminPage(): JSX.Element {
                 <th style={{ textAlign: 'right', padding: 6 }}>成员数</th>
                 <th style={{ textAlign: 'right', padding: 6 }}>行程版本</th>
                 <th style={{ textAlign: 'left', padding: 6 }}>状态</th>
+                <th style={{ textAlign: 'right', padding: 6 }}>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -188,6 +190,16 @@ export function AdminPage(): JSX.Element {
                       variant="outlined"
                       color={item.status === 'active' ? 'success' : 'default'}
                     />
+                  </td>
+                  <td style={{ padding: 6, textAlign: 'right' }}>
+                    <Button
+                      component={Link}
+                      to={`/admin/plans/${encodeURIComponent(item.id)}`}
+                      size="small"
+                      data-testid={`admin-plan-view-${item.id}`}
+                    >
+                      查看
+                    </Button>
                   </td>
                 </tr>
               ))}

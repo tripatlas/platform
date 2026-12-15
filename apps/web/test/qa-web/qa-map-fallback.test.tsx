@@ -2,15 +2,15 @@
  * QA 独立复核 · 地图降级（任务 E）。
  * ---------------------------------------------------------------
  * 四条路径逐条验证（地图降级要求（MAP-1））：
- *   0. `未配高德 key`        → 默认走**腾讯地图（免 key）**，不是降级；
- *   1. `底图建不出来`        → 降级为**自带示意图**（唯一降级形态，无「看列表」切换）；
- *   2. `适配器返回 null`     → 降级为自带示意图；
- *   3. `适配器抛异常`        → 降级为自带示意图（MapView 兜住，不冒泡）；
- *   4. `payload 为 null`     → 降级为「暂无地点数据」；
+ * 0. `未配高德 key` → 默认走**腾讯地图（免 key）**，不是降级；
+ * 1. `底图建不出来` → 降级为**自带示意图**（唯一降级形态，无「看列表」切换）；
+ * 2. `适配器返回 null` → 降级为自带示意图；
+ * 3. `适配器抛异常` → 降级为自带示意图（MapView 兜住，不冒泡）；
+ * 4. `payload 为 null` → 降级为「暂无地点数据」；
  * 另外：
- *   5. 降级过程**不抛未捕获异常**（监听 window 的 unhandledrejection）；
- *   6. 地图供应商**可替换**（registerMapAdapter / setMapAdapter）；
- *   7. App 层**没有硬编码地图厂商**（静态扫描 src/）。
+ * 5. 降级过程**不抛未捕获异常**（监听 window 的 unhandledrejection）；
+ * 6. 地图供应商**可替换**（registerMapAdapter / setMapAdapter）；
+ * 7. App 层**没有硬编码地图厂商**（静态扫描 src/）。
  *
  * 【为什么要动态 import + resetModules】
  * `src/lib/mapAdapter.ts` 用模块级变量缓存 SDK 加载 Promise，
@@ -26,10 +26,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
  *
  * 这里在**模块级**放宽到 30s —— 只影响本文件。
  * ⚠️ 两点注意：
- *  1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
- *     早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
- *  2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
- *     用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
+ * 1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
+ * 早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
+ * 2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
+ * 用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
  *
  * 配置层 `vite.config.ts` 里另有一层项目级 30s 兜底（全仓生效），两者语义一致、不冲突。
  */
@@ -323,7 +323,7 @@ describe('QA · App 层没有硬编码地图厂商', () => {
     }
   });
 
-  it('MapView 通过 getMapAdapter() 取适配器，而不是直接引用具体厂商', async () => {
+  it('MapView 通过 getMapAdapter 取适配器，而不是直接引用具体厂商', async () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const text = readFileSync(resolve(process.cwd(), 'src/components/MapView.tsx'), 'utf8');

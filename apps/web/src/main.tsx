@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 启动顺序：
  * 1. 注入全局样式令牌（`:root{…}`）—— 值来自 `@tripatlas/shared/styles`
- *    的 `BASE_TOKENS`，**不在 CSS 文件里硬编码颜色**；
+ * 的 `BASE_TOKENS`，**不在 CSS 文件里硬编码颜色**；
  * 2. 挂载 React 根节点。
  */
 
@@ -28,9 +28,9 @@ const container = document.getElementById('root');
 if (!container) throw new Error('缺少 #root 容器，无法挂载应用');
 
 /**
- * 【先清空容器再挂载】分享页 `/s/:token` 由服务端**静态预渲染**（R8）：
+ * 【先清空容器再挂载】分享页 `/s/:token` 由服务端**静态预渲染**：
  * 首字节里已经带好行程正文与 `og:meta`，那段内容就放在本容器内部
- * （微信内置浏览器 / 搜索引擎读的正是它）。React 18 的 `createRoot().render()`
+ * （微信内置浏览器 / 搜索引擎读的正是它）。React 18 的 `createRoot.render`
  * 会用真实的树整体替换容器子节点，这里显式清一次是为了让「接管」这件事
  * 在任何 React 版本下都成立 —— 否则最坏情况下会看到两份行程内容。
  */

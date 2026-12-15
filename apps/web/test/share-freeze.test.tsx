@@ -1,5 +1,5 @@
 /**
- * 分享出口与快照语义（R8 · §2.10）+ 分享页地图开关。
+ * 分享出口与快照语义（§2.10）+ 分享页地图开关。
  * ---------------------------------------------------------------
  * - 分享对话框能选「冻结当前版本」/「在地图上看」，选择真的变成数据层参数与请求体；
  * - 页头「分享」菜单里只有「复制分享链接」，没有「下载单文件 HTML」；
@@ -109,7 +109,7 @@ function makeDto(showMap: boolean): PublicPlanDTO {
   };
 }
 
-describe('分享对话框：快照语义与地图开关（R8）', () => {
+describe('分享对话框：快照语义与地图开关', () => {
   beforeEach(() => {
     fakeServer.install();
     fakeServer.reset();
@@ -165,7 +165,7 @@ describe('分享对话框：快照语义与地图开关（R8）', () => {
     expect(options.show_map).toBe(false);
   });
 
-  it('请求体映射：mode 与 show_map 真的进 JSON（服务端 schema 是 .strict()）', () => {
+  it('请求体映射：mode 与 show_map 真的进 JSON（服务端 schema 是 .strict）', () => {
     const frozen = toCreateShareLinkBody({
       include_budget: true,
       show_members: false,
@@ -186,7 +186,7 @@ describe('分享对话框：快照语义与地图开关（R8）', () => {
   });
 });
 
-describe('页头导出菜单只剩「复制分享链接」（R8）', () => {
+describe('页头导出菜单只剩「复制分享链接」', () => {
   beforeEach(() => {
     fakeServer.install();
     fakeServer.reset();
@@ -268,7 +268,7 @@ describe('页头导出菜单只剩「复制分享链接」（R8）', () => {
   });
 });
 
-describe('分享页「在地图上看」开关（R8）', () => {
+describe('分享页「在地图上看」开关', () => {
   /** 渲染分享路由。 */
   const renderShare = (): ReturnType<typeof render> =>
     render(

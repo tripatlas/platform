@@ -35,6 +35,7 @@ vi.mock('../src/data/repository', () => ({
     Object.fromEntries(shares.map((share) => [share.member_id, share.amount])),
   listMembers: vi.fn(async () => [...store.members]),
   listExpenses: vi.fn(async () => [...store.expenses]),
+  listExpensesAll: vi.fn(async () => [...store.expenses]),
   createExpense: vi.fn(async (_planId: string, expense: Expense) => {
     store.expenses.push(expense);
     return expense;

@@ -5,7 +5,7 @@
  *
  * 【传输层映射】页面用 UI DTO（`title` / `date_from` / `travelers`），
  * 服务端用契约 DTO（`name` / `start_date` / `headcount`，预算为「分」）。
- * 两套字段不能直接互相 POST —— 服务端 schema 是 `.strict()`，多一个字段就 400。
+ * 两套字段不能直接互相 POST —— 服务端 schema 是 `.strict`，多一个字段就 400。
  * 因此这里集中做一次改名 + 单位换算；页面与仓储不各写一份。
  */
 

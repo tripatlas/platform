@@ -4,18 +4,18 @@
  * 【事实：在线底图都要凭证，没有真正「免 key」的嵌入】
  * - 高德 JS API 2.0：**必须**带 key，无 key 直接鉴权失败（白屏 / 报错）；
  * - 腾讯 GL `gljs?v=1.exp`：能拉到瓦片，但没有凭证时会**盖一层
- *   「当前产品鉴权失败」水印**。参考模板里之所以看着正常，是因为它跑在
- *   **带地图代理的预览环境**里（页面顶部注入了 `window._TMapSecurityConfig.serviceHost`），
- *   不是真的免 key。
+ * 「当前产品鉴权失败」水印**。参考模板里之所以看着正常，是因为它跑在
+ * **带地图代理的预览环境**里（页面顶部注入了 `window._TMapSecurityConfig.serviceHost`），
+ * 不是真的免 key。
  *
  * 因此本文件的策略是：
  * 1. 配置了 `VITE_AMAP_KEY` → 高德（正式、可绑域名配额）；
  * 2. 配置了 `VITE_TMAP_KEY`（或运行时注入 `_TMapSecurityConfig` 代理）→ 腾讯 GL；
  * 3. 构建期在 `vite.config.ts` 强制二选一；运行期若因测试 / 异常未拿到凭证，
- *    `createMap()` 返回 `null`，页面仍用**自带示意图**（纯 SVG、零外部请求、
- *    无第三方水印、离线可用）。**不报错、不阻断浏览**。
+ * `createMap` 返回 `null`，页面仍用**自带示意图**（纯 SVG、零外部请求、
+ * 无第三方水印、离线可用）。**不报错、不阻断浏览**。
  *
- * 【供应商不写死】任何实现 `MapAdapter` 的对象都能通过 `registerMapAdapter()` 顶替。
+ * 【供应商不写死】任何实现 `MapAdapter` 的对象都能通过 `registerMapAdapter` 顶替。
  * 【配色】线段颜色取自渲染器给出的 `payload.mode_colors`，**不在此处硬编码**。
  */
 
@@ -39,6 +39,12 @@ export interface MapFilter {
   category?: string;
 }
 
+/** 地点标记相对地图容器左上角的像素坐标。 */
+export interface MapAnchor {
+  x: number;
+  y: number;
+}
+
 /** 地图实例。 */
 export interface MapInstance {
   /** 聚焦若干地点（沿用参考模板的 `fitZoom` 语义：两端必须都在视野内）。 */
@@ -48,6 +54,10 @@ export interface MapInstance {
    * 老适配器没有实现时，MapView 退化为只挪镜头，不会崩。
    */
   applyFilter?: (filter: MapFilter | null) => void;
+  /** 取某地点当前在容器内的投影位置，用于把信息卡锚定在标记旁。 */
+  getAnchor?: (key: string) => MapAnchor | null;
+  /** 订阅地图视野变化（拖动/缩放），返回取消订阅函数。 */
+  watchView?: (listener: () => void) => () => void;
   /** 销毁实例。 */
   destroy: () => void;
 }
@@ -89,6 +99,22 @@ export function segmentMatchesFilter(
   return sharedSegmentMatchesFilter(segment, filter);
 }
 
+/** 把 SDK 的像素返回值（对象或 getter 形式）归一成 `{x, y}`。 */
+function readAnchorPoint(value: unknown): MapAnchor | null {
+  if (!value || typeof value !== 'object') return null;
+  const point = value as {
+    x?: unknown;
+    y?: unknown;
+    getX?: () => number;
+    getY?: () => number;
+  };
+  const x = typeof point.getX === 'function' ? point.getX() : point.x;
+  const y = typeof point.getY === 'function' ? point.getY() : point.y;
+  if (typeof x !== 'number' || typeof y !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y };
+}
+
 /** 高德 JS API 2.0 的最小类型声明（只用到本项目需要的部分）。 */
 interface AMapLike {
   Map: new (
@@ -110,6 +136,9 @@ interface AMapMapInstance {
   setFitView: (overlays?: unknown[]) => void;
   getZoom: () => number;
   setZoom: (zoom: number) => void;
+  on?: (event: string, handler: () => void) => void;
+  off?: (event: string, handler: () => void) => void;
+  lngLatToContainer?: (lngLat: unknown) => unknown;
   destroy: () => void;
 }
 
@@ -198,7 +227,7 @@ function loadAmap(): Promise<AMapLike | null> {
       resolve(existing);
       return;
     }
-    // 【超时兜底】与腾讯分支同一套 `settled` + `done()` 语义：脚本挂起（网络黑洞 /
+    // 【超时兜底】与腾讯分支同一套 `settled` + `done` 语义：脚本挂起（网络黑洞 /
     // CSP 拦了但不报错）时 Promise 必须能 settle，否则 `createMap` 永不返回、页面空白。
     let settled = false;
     const done = (value: AMapLike | null): void => {
@@ -260,6 +289,9 @@ export const amapAdapter: MapAdapter = {
        * 还盖住底图上的地名。圆点 + 白描边既有位置感又不挡信息。
        */
       const markerByKey = new Map<string, unknown>();
+      const placeByKey = new Map(
+        payload.places.map((place) => [place.key, place] as const),
+      );
       for (const place of payload.places) {
         if (place.lat === undefined || place.lng === undefined) continue;
         const marker = new sdk.Marker({
@@ -311,6 +343,20 @@ export const amapAdapter: MapAdapter = {
           // 空数组 = 清空筛选，回到全程总览（与腾讯适配器同一语义）。
           map.setFitView(targets.length > 0 ? targets : [...markerByKey.values()]);
         },
+        getAnchor: (key: string): MapAnchor | null => {
+          const place = placeByKey.get(key);
+          if (!place || place.lat === undefined || place.lng === undefined) return null;
+          if (typeof map.lngLatToContainer !== 'function') return null;
+          return readAnchorPoint(map.lngLatToContainer(new sdk.LngLat(place.lng, place.lat)));
+        },
+        watchView: (listener: () => void): (() => void) => {
+          const events = ['mapmove', 'zoomchange', 'resize'];
+          if (typeof map.on !== 'function') return () => undefined;
+          for (const event of events) map.on(event, listener);
+          return () => {
+            for (const event of events) map.off?.(event, listener);
+          };
+        },
         destroy: () => {
           try {
             map.destroy();
@@ -348,6 +394,9 @@ interface TMapLike {
 
 interface TMapInstance {
   fitBounds: (bounds: unknown, options?: Record<string, unknown>) => void;
+  projectToContainer?: (latLng: unknown) => unknown;
+  on?: (event: string, handler: () => void) => void;
+  off?: (event: string, handler: () => void) => void;
   destroy?: () => void;
 }
 
@@ -465,6 +514,9 @@ export const tencentAdapter: MapAdapter = {
       const markerStyles = {
         dot: new sdk.MarkerStyle({ width: 14, height: 14, anchor: { x: 7, y: 7 }, color: '#0f766e' }),
       };
+      const placeByKey = new Map(
+        payload.places.map((place) => [place.key, place] as const),
+      );
       const markerLayer = new sdk.MultiMarker({
         map,
         styles: markerStyles,
@@ -521,6 +573,20 @@ export const tencentAdapter: MapAdapter = {
           const target = boundsOf(payload, keys, sdk);
           if (target) map.fitBounds(target, { padding: keys.length === 0 ? 40 : 60 });
         },
+        getAnchor: (key: string): MapAnchor | null => {
+          const place = placeByKey.get(key);
+          if (!place || place.lat === undefined || place.lng === undefined) return null;
+          if (typeof map.projectToContainer !== 'function') return null;
+          return readAnchorPoint(map.projectToContainer(new sdk.LatLng(place.lat, place.lng)));
+        },
+        watchView: (listener: () => void): (() => void) => {
+          const events = ['pan', 'zoom', 'resize', 'bounds_changed'];
+          if (typeof map.on !== 'function') return () => undefined;
+          for (const event of events) map.on(event, listener);
+          return () => {
+            for (const event of events) map.off?.(event, listener);
+          };
+        },
         destroy: () => {
           try {
             map.destroy?.();
@@ -547,7 +613,7 @@ const registry = new Map<string, MapAdapter>([
  *
  * 高德 key 与腾讯 key 的「二选一」在构建期已强制校验；运行期仍按
  * 「高德 key 优先，否则腾讯」解析，支持测试 env 切换与代理模式（无 key 但有
- * `_TMapSecurityConfig`）。没有可用凭证时腾讯 `isConfigured()` 返回 `false`，
+ * `_TMapSecurityConfig`）。没有可用凭证时腾讯 `isConfigured` 返回 `false`，
  * `MapView` 随即退回自带示意图。
  */
 function resolveDefaultAdapterId(): string {
@@ -590,7 +656,7 @@ export function getMapAdapter(): MapAdapter {
  * 判断分散就会漂移 —— 某处认「有 key」、另一处认「有安全配置」，同一形势下
  * 一个说能出图、一个说降级，用户看到的就是「有时有图有时没图」。
  *
- * @returns 当前适配器是否已配置（= 当前适配器 `isConfigured()`）
+ * @returns 当前适配器是否已配置（= 当前适配器 `isConfigured`）
  */
 export function isMapConfigured(): boolean {
   return getMapAdapter().isConfigured();

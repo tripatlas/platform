@@ -2,14 +2,14 @@
  * 行程版本接口。
  * ---------------------------------------------------------------
  * 【服务端真实结构的三个形状】
- * - I01 `GET /itinerary` → `{ versions: 摘要[], active: 摘要|null, data, phases }`
- *   即**摘要列表 + 当前生效版本正文内联在响应顶层**（历史版本无正文）；
- * - I02 `GET /itinerary/versions/:versionId` → 版本**详情**（摘要 + `data` + `phases` + `import_report`）；
- * - I03 `POST /itinerary/versions` → 新建后的**详情**（已生效）。
+ * - `GET /itinerary` → `{ versions: 摘要[], active: 摘要|null, data, phases }`
+ * 即**摘要列表 + 当前生效版本正文内联在响应顶层**（历史版本无正文）；
+ * - `GET /itinerary/versions/:versionId` → 版本**详情**（摘要 + `data` + `phases` + `import_report`）；
+ * - `POST /itinerary/versions` → 新建后的**详情**（已生效）。
  *
- * 【导入落地口径】I03 的 `payload` 是**扁平的行载荷**（服务端在顶层做净化 +
+ * 【导入落地口径】 的 `payload` 是**扁平的行载荷**（服务端在顶层做净化 +
  * 记账域字段剥离），因此这里把 `trip` 直接作为 `payload` 发送，
- * `source / import_level / note / client_mutation_id` 是**兄弟字段**（`.strict()`，
+ * `source / import_level / note / client_mutation_id` 是**兄弟字段**（`.strict`，
  * 多一个键就 400）。阶段由服务端从 `trip` 自动派生，前端不上传 `phases`。
  */
 
@@ -70,7 +70,7 @@ function toImportLevel(value: unknown): ItineraryImportLevel | undefined {
 /**
  * 服务端版本摘要 → Web 摘要。
  *
- * @param raw 服务端 `ItineraryVersionSummary`（I01 的 `versions[]` / `active`）。
+ * @param raw 服务端 `ItineraryVersionSummary`（的 `versions[]` / `active`）。
  */
 export function fromVersionSummaryWire(raw: unknown): ItineraryVersionSummary {
   const r = asRecord(raw);
@@ -97,7 +97,7 @@ export function fromVersionSummaryWire(raw: unknown): ItineraryVersionSummary {
 /**
  * 服务端版本详情 → Web 详情（含 `data` / `phases`）。
  *
- * @param raw 服务端 `ItineraryVersionView`（I02 / I03）。
+ * @param raw 服务端 `ItineraryVersionView`。
  */
 export function fromVersionDetailWire(raw: unknown): ItineraryVersionDetail {
   const r = asRecord(raw);
@@ -128,7 +128,7 @@ export interface CreateVersionInput {
  * 新建版本的 wire 请求体（**白名单**：只含服务端 schema 认识的字段）。
  *
  * @param input Web 侧入参。
- * @returns 服务端 `.strict()` 可直接接受的体。
+ * @returns 服务端 `.strict` 可直接接受的体。
  */
 function toCreateVersionBody(input: CreateVersionInput): Record<string, unknown> {
   const body: Record<string, unknown> = {
@@ -142,7 +142,7 @@ function toCreateVersionBody(input: CreateVersionInput): Record<string, unknown>
   return body;
 }
 
-/** I01 行程读取结果（Web 侧形态）。 */
+/** 行程读取结果（Web 侧形态）。 */
 export interface ItineraryBundle {
   /** 全部版本摘要（服务端按版本号倒序）。 */
   versions: ItineraryVersionSummary[];
@@ -156,7 +156,7 @@ export interface ItineraryBundle {
 
 /** 行程接口。 */
 export const itineraryApi = {
-  /** I01：读取行程（摘要列表 + active 内联正文）。 */
+  /** 读取行程（摘要列表 + active 内联正文）。 */
   detail: (planId: string) =>
     request<unknown>(`/api/plans/${encodeURIComponent(planId)}/itinerary`).then((raw): ItineraryBundle => {
       const r = asRecord(raw);
@@ -167,24 +167,24 @@ export const itineraryApi = {
       const activePhases = Array.isArray(r['phases']) ? (r['phases'] as Phase[]) : [];
       return { versions, active, activeData, activePhases };
     }),
-  /** I02：读取指定版本详情。 */
+  /** 读取指定版本详情。 */
   version: (planId: string, versionId: string) =>
     request<unknown>(
       `/api/plans/${encodeURIComponent(planId)}/itinerary/versions/${encodeURIComponent(versionId)}`,
     ).then(fromVersionDetailWire),
-  /** I03：新建版本（返回详情，幂等键 `client_mutation_id`）。 */
+  /** 新建版本（返回详情，幂等键 `client_mutation_id`）。 */
   createVersion: (planId: string, input: CreateVersionInput) =>
     request<unknown>(`/api/plans/${encodeURIComponent(planId)}/itinerary/versions`, {
       method: 'POST',
       body: toCreateVersionBody(input),
     }).then(fromVersionDetailWire),
-  /** I05：删除版本。 */
+  /** 删除版本。 */
   removeVersion: (planId: string, versionId: string) =>
     request<void>(
       `/api/plans/${encodeURIComponent(planId)}/itinerary/versions/${encodeURIComponent(versionId)}`,
       { method: 'DELETE' },
     ),
-  /** I06：覆盖阶段（`revision` 乐观锁；`phases` 由服务端校验）。 */
+  /** 覆盖阶段（`revision` 乐观锁；`phases` 由服务端校验）。 */
   savePhases: (planId: string, phases: Phase[], revision?: number) =>
     request<unknown>(`/api/plans/${encodeURIComponent(planId)}/phases`, {
       method: 'PUT',

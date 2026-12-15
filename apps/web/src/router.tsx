@@ -9,20 +9,20 @@
  * | `/plans/:planId/profile` | 补充计划资料 | 成员 |
  * | `/plans/:planId` | 重定向到 `/plans/:planId/itinerary` | 成员 |
  * | `/plans/:planId/live` | 重定向到 `/itinerary`（书签不 404） | 成员 |
- * | `/plans/:planId/itinerary` | 行程 Tab（含「记一笔」） | C01；写需 C03，记一笔需 C05 |
- * | `/plans/:planId/expenses` | 记账 Tab | C05；团队视图需 C08/C10 |
- * | `/plans/:planId/team` | 团队与权限 | 成员管理需 C12；分享需 C13 |
- * | `/plans/:planId/import` | 导入向导 | C03 |
- * | `/plans/:planId/versions/:versionId` | 指定版本 | C01 |
- * | `/templates` | 模板生成 / 平台内 AI 生成 | 登录（平台内生成需计划 C03） |
+ * | `/plans/:planId/itinerary` | 行程 Tab（含「记一笔」） | itinerary:read；写需 itinerary:write，记一笔需 expense:create |
+ * | `/plans/:planId/expenses` | 记账 Tab | expense:create；团队视图需 expense:team_summary/settlement:view |
+ * | `/plans/:planId/team` | 团队与权限 | 成员管理需 member:manage；分享需 share:manage |
+ * | `/plans/:planId/import` | 导入向导 | itinerary:write |
+ * | `/plans/:planId/versions/:versionId` | 指定版本 | itinerary:read |
+ * | `/templates` | 模板生成 / 平台内 AI 生成 | 登录（平台内生成需计划 itinerary:write） |
  * | `/account` | 个人管理（账号信息 + 个人 AI 配置） | 登录 |
  * | `/s/:token` | 分享只读页 | 匿名 |
  * | `/admin` | 平台管理 | **仅超级管理员** |
  * | `*` | 404 | — |
  *
- * 能力码的含义见 `src/lib/capabilities.ts`：C01 查看行程 / C02 查看总览与提醒 /
- * C03 编辑行程 / C04 导出 / C05 新增账单 / C08 团队总额 / C10 全局结算 /
- * C12 成员管理 / C13 分享管理。
+ * 能力码的含义见 `src/lib/capabilities.ts`：itinerary:read 查看行程 / overview:read 查看总览与提醒 /
+ * itinerary:write 编辑行程 / itinerary:export 导出 / expense:create 新增账单 / expense:team_summary 团队总额 / settlement:view 全局结算 /
+ * member:manage 成员管理 / share:manage 分享管理。
  * 【守卫只负责体验】每一个 API 仍由服务端强制。
  */
 
@@ -48,6 +48,8 @@ import { DraftReviewPage } from './pages/DraftReviewPage';
 import { TemplatePage } from './pages/TemplatePage';
 import { SharePage } from './pages/SharePage';
 import { AdminPage } from './pages/AdminPage';
+import { AdminPlanDetailPage } from './pages/AdminPlanDetailPage';
+import { InviteAcceptPage } from './pages/InviteAcceptPage';
 import { AccountPage } from './pages/AccountPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -73,7 +75,8 @@ function RequireAuth({ children }: { children: ReactNode }): JSX.Element {
   const location = useLocation();
   if (loading) return <FullPageLoading />;
   if (!session) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    const from = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to="/login" replace state={{ from }} />;
   }
   return <>{children}</>;
 }
@@ -125,6 +128,7 @@ export const router = createBrowserRouter([
       { path: '/plans/:planId/profile', element: <PlanProfilePage /> },
       { path: '/plans/:planId/import', element: <ImportPage /> },
       { path: '/templates', element: <TemplatePage /> },
+      { path: '/invite/:token', element: <InviteAcceptPage /> },
       { path: '/account', element: <AccountPage /> },
       {
         element: (
@@ -132,7 +136,10 @@ export const router = createBrowserRouter([
             <Outlet />
           </RequireSuperAdmin>
         ),
-        children: [{ path: '/admin', element: <AdminPage /> }],
+        children: [
+          { path: '/admin', element: <AdminPage /> },
+          { path: '/admin/plans/:planId', element: <AdminPlanDetailPage /> },
+        ],
       },
     ],
   },

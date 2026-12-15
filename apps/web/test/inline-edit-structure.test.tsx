@@ -1,7 +1,7 @@
 /**
- * M3 · 结构级就地编辑（拖拽重排 / 跨天移动 / 交通方式 / 行内「+」/ 属性面板）。
+ * 结构级就地编辑（拖拽重排 / 跨天移动 / 交通方式 / 行内「+」/ 属性面板）。
  * ---------------------------------------------------------------
- * 验收口径（规格 R2 · 结构级 + 属性级）：
+ * 验收口径（规格 结构级 + 属性级）：
  * - 地点 chip 拖拽 → 当天 `place_keys` 顺序变化；
  * - 拖到另一天卡片 → 跨天移动；
  * - 点交通段的「方式」标签 → 循环切换 `mode`（`air → road → city → walk → within`）；
@@ -17,6 +17,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../src/data/repository', () => ({
   listExpenses: vi.fn(async () => []),
+  listExpensesAll: vi.fn(async () => []),
   computeShares: vi.fn(() => []),
   createExpense: vi.fn(async () => undefined),
   sharesToRecord: vi.fn(() => ({})),
@@ -33,15 +34,17 @@ vi.mock('../src/data/repository', () => ({
 const { ItineraryTab } = await import('../src/pages/ItineraryTab');
 const { ADD_PLACE_INPUT_TESTID, ADD_PLACE_TESTID } = await import('../src/lib/inlineEdit');
 const { SEGMENT_MODES } = await import('@tripatlas/shared/constants');
-const { buildEditTrip, editTextByEid, makePermissions, makePlan, makeShell, makeVersion, spotTexts } =
+const { buildEditTrip, editTextByEid, enterEditMode, makePermissions, makePlan, makeShell, makeVersion, spotTexts } =
   await import('./support/editHarness');
 
 /** 渲染行程 Tab。 */
 function renderTab(): { container: HTMLElement } {
   const shell = makeShell(makeVersion(buildEditTrip()));
-  return render(
+  const utils = render(
     <ItineraryTab planId="plan_edit" plan={makePlan()} permissions={makePermissions(true)} shell={shell} />,
   );
+  enterEditMode(utils.container);
+  return utils;
 }
 
 /** 取某天卡片里第 index 个看点 chip。 */
@@ -54,7 +57,7 @@ function spotAt(container: HTMLElement, dayNo: number, index: number): HTMLEleme
   return spot;
 }
 
-describe('M3 · 结构级就地编辑', () => {
+describe('结构级就地编辑', () => {
   it('拖拽 chip 在当天内重排 → 渲染顺序变化', () => {
     const { container } = renderTab();
     expect(spotTexts(container, 1)).toEqual(['长水机场', '听松客栈']);

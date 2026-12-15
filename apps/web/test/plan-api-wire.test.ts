@@ -1,7 +1,7 @@
 /**
  * 计划接口的传输层字段映射。
  * ---------------------------------------------------------------
- * 服务端 schema 是 `.strict()`，用本地 DTO 直接 POST 会 400（且旧实现吞掉了错误，
+ * 服务端 schema 是 `.strict`，用本地 DTO 直接 POST 会 400（且旧实现吞掉了错误，
  * 计划只留在本机，平台管理看不到）。这里钉死两套字段的换算规则。
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
@@ -94,13 +94,13 @@ describe('计划传输层映射', () => {
 });
 
 /**
- * P01 摘要新字段的**口径**必须钉死：
+ * 摘要新字段的**口径**必须钉死：
  * - `budget_estimate_yuan` = 团队合计均价 `avgOf(Σlow, Σhigh)`，**不再除人数**
- *   （与服务端 `summarizeEstimateYuan` 同口径；
- *   人数只影响 `per_person`，不影响 `avg`）；
+ * （与服务端 `summarizeEstimateYuan` 同口径；
+ * 人数只影响 `per_person`，不影响 `avg`）；
  * - `expense_total_cents` 原样映射（分）。
  */
-describe('P01 摘要：budget_estimate_yuan 与 expense_total_cents 口径', () => {
+describe('摘要：budget_estimate_yuan 与 expense_total_cents 口径', () => {
   beforeEach(() => {
     fakeServer.install();
     fakeServer.reset();

@@ -55,7 +55,7 @@ export interface RecordOverlayProps {
   trip: TripData;
   /** 节点序列。 */
   nodes: LiveNode[];
-  /** 是否授权「记一笔」（C05）；无权限时不注入按钮，只显示小计。 */
+  /** 是否授权「记一笔」（expense:create）；无权限时不注入按钮，只显示小计。 */
   canRecord: boolean;
   /** 当前节点 key（高亮「当前在哪一步」）。 */
   currentKey?: string | null;
@@ -303,6 +303,10 @@ export function RecordOverlay({
         nodeHost.appendChild(nextPanel);
       }
     }
+    // 收起或切换节点时清掉旧挂载点，避免留下空面板占位或撑开布局。
+    for (const old of host.querySelectorAll<HTMLElement>(`[data-testid="${RECORD_PANEL_TESTID}"]`)) {
+      if (old !== nextPanel) old.remove();
+    }
     setPanelHost((prev) => (prev === nextPanel ? prev : nextPanel));
   }, [host, openKey]);
 
@@ -377,23 +381,32 @@ export function RecordOverlay({
     return (
       <div className="ta-rec__form">
         <div className="ta-rec__head">
-          <span className="ta-eyebrow" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {node ? `${node.label} · ${node.text}` : `第 ${dayNo} 天`}
+          <span className="ta-rec__title" title={node ? node.text : `第 ${dayNo} 天`}>
+            {node ? node.text : `第 ${dayNo} 天`}
           </span>
-          <button
-            type="button"
-            className="ta-rec__close"
-            data-testid="record-close"
-            onClick={() => onOpenChange('')}
-          >
-            收起
-          </button>
+          <div className="ta-rec__head-actions">
+            {node?.kind === 'spot' ? (
+              <button
+                type="button"
+                className={isSkipped ? 'ta-rec__chip on' : 'ta-rec__chip'}
+                data-testid="record-skip"
+                onClick={() => onToggleSkip?.(node.key)}
+              >
+                {isSkipped ? '取消跳过' : '跳过景点'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="ta-rec__close"
+              data-testid="record-close"
+              onClick={() => onOpenChange('')}
+            >
+              收起
+            </button>
+          </div>
         </div>
         {node?.modes && node.modes.length > 0 ? (
           <div className="ta-rec__modes" data-testid="record-modes">
-            <div className="ta-eyebrow" style={{ marginBottom: 6 }}>
-              这一步怎么走
-            </div>
             <div className="ta-rec__chips">
               {node.modes.map((item) => (
                 <button
@@ -411,26 +424,14 @@ export function RecordOverlay({
               <input
                 className="ta-rec__input ta-rec__other"
                 data-testid="record-other"
-                placeholder="写一句这是什么（例：机场大巴 25 元 / 朋友来接）"
+                placeholder="补充交通方式"
                 value={others[node.key] ?? ''}
                 onChange={(event) => onOther?.(node.key, event.target.value)}
               />
             ) : null}
           </div>
         ) : null}
-        {node?.kind === 'spot' ? (
-          <div className="ta-rec__row" style={{ marginBottom: 8 }}>
-            <button
-              type="button"
-              className={isSkipped ? 'ta-rec__chip on' : 'ta-rec__chip'}
-              data-testid="record-skip"
-              onClick={() => onToggleSkip?.(node.key)}
-            >
-              {isSkipped ? '取消跳过' : '这个景点跳过'}
-            </button>
-          </div>
-        ) : null}
-        <div className="ta-rec__row">
+        <div className="ta-rec__grid">
           <label className="ta-rec__field">
             <span className="ta-rec__label">分类</span>
             <select
@@ -449,37 +450,47 @@ export function RecordOverlay({
             </select>
           </label>
           <label className="ta-rec__field">
-            <span className="ta-rec__label">金额</span>
+            <span className="ta-rec__label">金额（元）</span>
             <input
               className="ta-rec__input"
               data-testid="record-amount"
               inputMode="decimal"
-              placeholder="元"
+              placeholder="0.00"
               value={form.amount}
               onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))}
             />
           </label>
-          <label className="ta-rec__field">
-            <span className="ta-rec__label">数量</span>
-            <input
-              className="ta-rec__input ta-rec__input--qty"
-              data-testid="record-qty"
-              inputMode="numeric"
-              value={form.qty}
-              onChange={(event) => setForm((prev) => ({ ...prev, qty: event.target.value }))}
-            />
-          </label>
-          <label className="ta-rec__field">
-            <span className="ta-rec__label">单价（可选）</span>
-            <input
-              className="ta-rec__input"
-              data-testid="record-unit-price"
-              inputMode="decimal"
-              placeholder="元"
-              value={form.unitPrice}
-              onChange={(event) => setForm((prev) => ({ ...prev, unitPrice: event.target.value }))}
-            />
-          </label>
+        </div>
+        <div className="ta-rec__extra">
+          <input
+            className="ta-rec__input"
+            data-testid="record-qty"
+            aria-label="数量"
+            inputMode="numeric"
+            placeholder="数量"
+            value={form.qty}
+            onChange={(event) => setForm((prev) => ({ ...prev, qty: event.target.value }))}
+          />
+          <input
+            className="ta-rec__input"
+            data-testid="record-unit-price"
+            aria-label="单价（可选）"
+            inputMode="decimal"
+            placeholder="单价"
+            value={form.unitPrice}
+            onChange={(event) => setForm((prev) => ({ ...prev, unitPrice: event.target.value }))}
+          />
+          <input
+            className="ta-rec__input ta-rec__note"
+            data-testid="record-note"
+            aria-label="备注（可选）"
+            placeholder="备注（可选）"
+            value={form.note}
+            onChange={(event) => setForm((prev) => ({ ...prev, note: event.target.value }))}
+          />
+        </div>
+        <div className="ta-rec__actions">
+          <span className="ta-rec__hint">付款人：自己 · 参与者：全体</span>
           <Button
             size="small"
             variant="contained"
@@ -493,21 +504,11 @@ export function RecordOverlay({
             {busy ? '记录中…' : '记一笔'}
           </Button>
         </div>
-        <input
-          className="ta-rec__input ta-rec__note"
-          data-testid="record-note"
-          placeholder="备注（可选）：有额外情况就写在这里，例如「机场大巴 25 元」「临时改吃隔壁」"
-          value={form.note}
-          onChange={(event) => setForm((prev) => ({ ...prev, note: event.target.value }))}
-        />
-        <p className="ta-muted ta-small" style={{ margin: '6px 0 0' }}>
-          付款人默认自己，支付方式默认「未指定」，参与者默认全体；填了单价就按「数量 × 单价」记。
-        </p>
         {message ? (
           <p
             className="ta-small"
             data-testid="record-message"
-            style={{ margin: '4px 0 0', color: message.ok ? 'var(--accent)' : '#c62828' }}
+            style={{ margin: 0, color: message.ok ? 'var(--accent)' : '#c62828' }}
           >
             {message.text}
           </p>
@@ -518,7 +519,9 @@ export function RecordOverlay({
 
   /* 当天视角的面板（挂在当天小计下方） */
   useEffect(() => {
-    if (!host || dayOpen === null || !Number.isInteger(dayOpen)) {
+    if (!host) return;
+    for (const old of host.querySelectorAll<HTMLElement>('[data-testid="record-day-panel"]')) old.remove();
+    if (dayOpen === null || !Number.isInteger(dayOpen)) {
       setDayPanelHost(null);
       return;
     }
@@ -528,15 +531,12 @@ export function RecordOverlay({
       setDayPanelHost(null);
       return;
     }
-    let el = foot.querySelector<HTMLElement>('[data-testid="record-day-panel"]');
-    if (!el) {
-      el = document.createElement('div');
-      el.className = 'ta-rec__panel';
-      el.setAttribute('data-testid', 'record-day-panel');
-      el.setAttribute('data-ta-overlay', 'panel');
-      el.setAttribute(INJECTED_ATTRIBUTE, 'rec');
-      foot.appendChild(el);
-    }
+    const el = document.createElement('div');
+    el.className = 'ta-rec__panel';
+    el.setAttribute('data-testid', 'record-day-panel');
+    el.setAttribute('data-ta-overlay', 'panel');
+    el.setAttribute(INJECTED_ATTRIBUTE, 'rec');
+    foot.appendChild(el);
     setDayPanelHost(el);
   }, [host, dayOpen, openKey]);
 

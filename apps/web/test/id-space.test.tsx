@@ -25,6 +25,7 @@ const listMembersMock = vi.fn<() => Promise<Member[]>>();
 
 vi.mock('../src/data/repository', () => ({
   listExpenses: vi.fn(async () => []),
+  listExpensesAll: vi.fn(async () => []),
   computeShares: vi.fn(() => []),
   createExpense: vi.fn(async () => undefined),
   sharesToRecord: vi.fn(() => ({})),

@@ -172,9 +172,9 @@ describe('共享算法薄透传 · 口径一致性', () => {
     );
     const payers: Record<string, number> = {};
     for (const expense of EXPENSES) {
-      payers[expense.payer_id] = (payers[expense.payer_id] ?? 0) + expense.amount;
+      payers[expense.payer_id] = (payers[expense.payer_id] ?? 0) + (expense.amount_cny ?? expense.amount);
     }
-    expect(computeSettlement(EXPENSES, MEMBERS)).toEqual(settle(shareList, payers));
+    expect(computeSettlement(EXPENSES)).toEqual(settle(shareList, payers));
   });
 
   it('computePersonalStats 与共享包 personalStats 逐位相等', () => {

@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * - 纯函数：日期 / 费用类型命中日期集合可各自单独生效，交集为空不兜底；
  * - 集成：TripSurface 消费 `trip:filter`，把命中地点 key 交给 MapView 聚焦；
- *   筛选生效时不再回落到默认 focusKeys。
+ * 筛选生效时不再回落到默认 focusKeys。
  */
 import { describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';

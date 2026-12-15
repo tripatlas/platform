@@ -1,7 +1,7 @@
 /**
- * M3 · 文字级就地编辑（点正文 → 原地输入 → 回车 / Esc）。
+ * 文字级就地编辑（点正文 → 原地输入 → 回车 / Esc）。
  * ---------------------------------------------------------------
- * 验收口径（规格 R2 · 文字级）：
+ * 验收口径（规格 文字级）：
  * - 点时段正文 → 原地出现输入框；
  * - 输入 + `Enter` → 文本立刻更新（乐观，不等落库）；
  * - `Esc` → 不改。
@@ -17,6 +17,7 @@ vi.mock('../src/data/repository', () => {
   let seq = 0;
   return {
     listExpenses: vi.fn(async () => []),
+  listExpensesAll: vi.fn(async () => []),
     computeShares: vi.fn(() => []),
     createExpense: vi.fn(async () => undefined),
     sharesToRecord: vi.fn(() => ({})),
@@ -41,8 +42,9 @@ vi.mock('../src/data/repository', () => {
 });
 
 const { ItineraryTab } = await import('../src/pages/ItineraryTab');
+const { saveItineraryVersion } = await import('../src/data/repository');
 const { TEXT_INPUT_TESTID } = await import('../src/lib/inlineEdit');
-const { buildEditTrip, editTextByEid, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
+const { buildEditTrip, editTextByEid, enterEditMode, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
   await import('./support/editHarness');
 
 /** 渲染行程 Tab（注入手工 shell + owner 权限）。 */
@@ -53,10 +55,11 @@ function renderTab() {
   const utils = render(
     <ItineraryTab planId="plan_edit" plan={makePlan()} permissions={makePermissions(true)} shell={shell} />,
   );
+  enterEditMode(utils.container);
   return { ...utils, trip, version, shell };
 }
 
-describe('M3 · 文字级就地编辑', () => {
+describe('文字级就地编辑', () => {
   it('点时段正文 → 出现输入框 → 输入 + 回车 → 文本立刻更新', () => {
     const { container } = renderTab();
 
@@ -75,6 +78,20 @@ describe('M3 · 文字级就地编辑', () => {
     expect(textHostOfEid(container, 'day:1:slot:morning').textContent).toBe('清早飞往大理');
     // 顶部出现「未保存的改动」提示（说明只是进了本地缓冲，还没落库）。
     expect(screen.getByTestId('itinerary-edit-dirty').textContent).toContain('未保存的改动');
+  });
+
+  it('打开编辑但没改文字 → 回车提交不产生未保存改动', () => {
+    const saveMock = vi.mocked(saveItineraryVersion);
+    saveMock.mockClear();
+    const { container } = renderTab();
+
+    fireEvent.click(textHostOfEid(container, 'day:1:slot:morning'));
+    const input = screen.getByTestId(TEXT_INPUT_TESTID) as HTMLInputElement;
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(screen.queryByTestId(TEXT_INPUT_TESTID)).toBeNull();
+    expect(screen.queryByTestId('itinerary-edit-dirty')).toBeNull();
+    expect(saveMock).not.toHaveBeenCalled();
   });
 
   it('Esc 取消 → 文本保持原样', () => {

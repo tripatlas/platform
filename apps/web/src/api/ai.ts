@@ -1,14 +1,14 @@
 /**
- * 取材出口接口（R5 / R7）。
+ * 取材出口接口。
  * ---------------------------------------------------------------
  * 与服务端两个端点严格对齐：
  * - `GET /api/plans/:id/ai-channels` → 通道分级（内部字段 `l1..l4`，界面上**绝不**展示代号）；
  * - `GET /plan/:id/ai.txt` → 机器可读纯文本（`text/plain`，**不在 `/api` 前缀下**）。
  *
  * 【为什么要单独 fetch】`ai.txt` 返回的是 `text/plain`，不是 JSON；
- * `client.ts` 的 `request()` 固定按 JSON 解析响应体，直接复用会把纯文本解析成 `null`。
- * 因此这里**复用** `API_BASE_URL` 与 `getAuthToken()` 的同一套 baseUrl / 鉴权逻辑，
- * 只把「解析方式」换成 `.text()`，不新造任何 baseUrl 规则。
+ * `client.ts` 的 `request` 固定按 JSON 解析响应体，直接复用会把纯文本解析成 `null`。
+ * 因此这里**复用** `API_BASE_URL` 与 `getAuthToken` 的同一套 baseUrl / 鉴权逻辑，
+ * 只把「解析方式」换成 `.text`，不新造任何 baseUrl 规则。
  */
 
 import type {
@@ -170,6 +170,25 @@ export interface PlatformAiConfigInput extends AiConfigInput {
   max_concurrency: number;
 }
 
+/** 从供应商读取可选模型的入参（`api_key` 省略 = 复用已保存 Key）。 */
+export interface AiModelsInput {
+  protocol: AiProtocol;
+  base_url: string;
+  api_key?: string;
+}
+
+/** 供应商模型选项（同一网关可按模型返回建议协议）。 */
+export interface AiModelOption {
+  id: string;
+  label?: string;
+  protocol?: AiProtocol;
+}
+
+/** 模型列表响应。 */
+export interface AiModelsView {
+  models: AiModelOption[];
+}
+
 /** 连通测试结果。 */
 export interface AiConnectionTestView {
   ok: boolean;
@@ -223,6 +242,8 @@ export const aiApi = {
   deleteMyConfig: () => request<void>('/api/me/ai-config', { method: 'DELETE' }),
   testMyConfig: (body: AiConfigInput) =>
     request<AiConnectionTestView>('/api/me/ai-config/test', { method: 'POST', body }),
+  listMyModels: (body: AiModelsInput) =>
+    request<AiModelsView>('/api/me/ai-models', { method: 'POST', body }),
 
   adminGetConfig: () => request<PlatformAiConfigView>('/api/admin/ai-config'),
   adminSaveConfig: (body: PlatformAiConfigInput) =>
@@ -230,6 +251,8 @@ export const aiApi = {
   adminDeleteConfig: () => request<void>('/api/admin/ai-config', { method: 'DELETE' }),
   adminTestConfig: (body: AiConfigInput) =>
     request<AiConnectionTestView>('/api/admin/ai-config/test', { method: 'POST', body }),
+  adminListModels: (body: AiModelsInput) =>
+    request<AiModelsView>('/api/admin/ai-models', { method: 'POST', body }),
 
   getGenerationOptions: (planId: string) =>
     request<AiGenerationOptionsView>(`/api/plans/${encodeURIComponent(planId)}/ai-options`),

@@ -1,7 +1,7 @@
 /**
- * 「和 AI 改」抽屉 + 任务包（R5 / R7）。
+ * 「和 AI 改」抽屉 + 任务包。
  * ---------------------------------------------------------------
- * 验收口径（规格 §2.7 R5 / §2.9 R7）：
+ * 验收口径（规格 §2.7 / §2.9）：
  * 1. 场景卡 + 范围 → 开场白含「第 2 天」「太赶」；
  * 2. 取消「预算估算」→ 生成的 html 数据区 `budget_items` 为空，清单该项 `included:false`；
  * 3. 「生成材料」→ `createObjectURL` / `clipboard.writeText` 各调用 1 次；
@@ -42,7 +42,7 @@ let writeTextMock: ReturnType<typeof vi.fn>;
 let createObjectURLMock: ReturnType<typeof vi.fn>;
 let lastBlob: Blob | null;
 
-/** 取材权限：C01 + C03。 */
+/** 取材权限：itinerary:read + itinerary:write。 */
 function makeMaterialPermissions(): Permissions {
   return {
     role: 'owner',
@@ -51,8 +51,8 @@ function makeMaterialPermissions(): Permissions {
     isAdmin: false,
     isParticipant: false,
     isSuperAdmin: false,
-    capabilities: ['C01', 'C03'],
-    can: (id) => id === 'C01' || id === 'C03',
+    capabilities: ['itinerary:read', 'itinerary:write'],
+    can: (id) => id === 'itinerary:read' || id === 'itinerary:write',
     canEditExpense: () => false,
     canDeleteExpense: () => false,
     members: [],
@@ -72,7 +72,7 @@ function parseTripFromHtml(html: string): TripData {
   return parsed.trip;
 }
 
-/** 读取 Blob 文本（jsdom 的 Blob 没有 `.text()`，走 FileReader）。 */
+/** 读取 Blob 文本（jsdom 的 Blob 没有 `.text`，走 FileReader）。 */
 function blobText(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -112,7 +112,7 @@ beforeEach(() => {
   });
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURLMock });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
-  // downloadText 会 `anchor.click()` 触发下载；jsdom 不支持真实导航，桩掉避免 stderr 噪音。
+  // downloadText 会 `anchor.click` 触发下载；jsdom 不支持真实导航，桩掉避免 stderr 噪音。
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 });
 

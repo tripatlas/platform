@@ -2,11 +2,11 @@
  * QA 独立复核 · 权限（任务 F）。
  * ---------------------------------------------------------------
  * 【判定依据】「能力矩阵」：
- *   - owner：全部 15 项；唯一可删除 Plan、唯一可转移所有权；
- *   - admin：编辑行程 + 账单 + 成员（**不含**转移所有权与删除 Plan）+ 创建分享链接；
- *   - participant：查看行程 + 记账（新增 / 编辑**自己付款的**账单 / 删除自己付款的账单 /
- *     查看自己的应付/已付/净额）；
- *   - viewer（分享访客）：仅查看行程。
+ * - owner：全部 15 项；唯一可删除 Plan、唯一可转移所有权；
+ * - admin：编辑行程 + 账单 + 成员（**不含**转移所有权与删除 Plan）+ 创建分享链接；
+ * - participant：查看行程 + 记账（新增 / 编辑**自己付款的**账单 / 删除自己付款的账单 /
+ * 查看自己的应付/已付/净额）；
+ * - viewer（分享访客）：仅查看行程。
  *
  * 参与角色的可见性验收：团队总额、他人明细、结算全局清单不可见。
  * 平台角色正交要求：平台级超管与计划级角色完全正交，超管**不是**任何计划的成员。
@@ -241,27 +241,27 @@ async function renderPlanDetail(
 
 describe('QA · 15 条能力矩阵与 能力矩阵对拍', () => {
   const EXPECTED_MATRIX: Record<CapabilityId, Record<MemberRole | 'viewer', boolean>> = {
-    C01: { owner: true, admin: true, participant: true, viewer: true },
-    C02: { owner: true, admin: true, participant: true, viewer: true },
-    C03: { owner: true, admin: true, participant: false, viewer: false },
-    C04: { owner: true, admin: true, participant: true, viewer: false },
-    C05: { owner: true, admin: true, participant: true, viewer: false },
-    C06: { owner: true, admin: true, participant: true, viewer: false },
-    C07: { owner: true, admin: true, participant: true, viewer: false },
-    C08: { owner: true, admin: true, participant: false, viewer: false },
-    C09: { owner: true, admin: true, participant: false, viewer: false },
-    C10: { owner: true, admin: true, participant: false, viewer: false },
-    C11: { owner: true, admin: true, participant: true, viewer: false },
-    C12: { owner: true, admin: true, participant: false, viewer: false },
-    C13: { owner: true, admin: true, participant: false, viewer: false },
-    C14: { owner: true, admin: false, participant: false, viewer: false },
-    C15: { owner: true, admin: false, participant: false, viewer: false },
+    'itinerary:read': { owner: true, admin: true, participant: true, viewer: true },
+    'overview:read': { owner: true, admin: true, participant: true, viewer: true },
+    'itinerary:write': { owner: true, admin: true, participant: false, viewer: false },
+    'itinerary:export': { owner: true, admin: true, participant: true, viewer: false },
+    'expense:create': { owner: true, admin: true, participant: true, viewer: false },
+    'expense:update': { owner: true, admin: true, participant: true, viewer: false },
+    'expense:delete': { owner: true, admin: true, participant: true, viewer: false },
+    'expense:team_summary': { owner: true, admin: true, participant: false, viewer: false },
+    'expense:others_detail': { owner: true, admin: true, participant: false, viewer: false },
+    'settlement:view': { owner: true, admin: true, participant: false, viewer: false },
+    'settlement:self': { owner: true, admin: true, participant: true, viewer: false },
+    'member:manage': { owner: true, admin: true, participant: false, viewer: false },
+    'share:manage': { owner: true, admin: true, participant: false, viewer: false },
+    'plan:delete': { owner: true, admin: false, participant: false, viewer: false },
+    'plan:transfer': { owner: true, admin: false, participant: false, viewer: false },
   };
 
-  it('恰好 15 条能力，编号 C01..C15 连续无缺', () => {
+  it('恰好 15 条能力，编号 itinerary:read..plan:transfer 连续无缺', () => {
     expect(CAPABILITIES).toHaveLength(15);
     expect(CAPABILITIES.map((c) => c.id)).toEqual([
-      'C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15',
+      'itinerary:read', 'overview:read', 'itinerary:write', 'itinerary:export', 'expense:create', 'expense:update', 'expense:delete', 'expense:team_summary', 'expense:others_detail', 'settlement:view', 'settlement:self', 'member:manage', 'share:manage', 'plan:delete', 'plan:transfer',
     ]);
   });
 
@@ -280,14 +280,16 @@ describe('QA · 15 条能力矩阵与 能力矩阵对拍', () => {
     expect(mismatches, `能力矩阵与期望矩阵不一致：\n${mismatches.join('\n')}`).toEqual([]);
   });
 
-  it('owner 拥有全部 15 条；admin 13 条（无 C14/C15）；participant 7 条', () => {
+  it('owner 拥有全部 15 条；admin 13 条（无 plan:delete/plan:transfer）；participant 7 条', () => {
     expect(capabilitiesForRole('owner')).toHaveLength(15);
     expect([...capabilitiesForRole('admin')].sort()).toEqual([
-      'C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10', 'C11', 'C12', 'C13',
-    ]);
+      'expense:create', 'expense:delete', 'expense:others_detail', 'expense:team_summary', 'expense:update',
+      'itinerary:export', 'itinerary:read', 'itinerary:write', 'member:manage', 'overview:read',
+      'settlement:self', 'settlement:view', 'share:manage',
+    ].sort());
     expect([...capabilitiesForRole('participant')].sort()).toEqual([
-      'C01', 'C02', 'C04', 'C05', 'C06', 'C07', 'C11',
-    ]);
+      'expense:create', 'expense:delete', 'expense:update', 'itinerary:export', 'itinerary:read', 'overview:read', 'settlement:self',
+    ].sort());
     expect(capabilitiesForRole(null)).toEqual([]);
   });
 });
@@ -297,7 +299,7 @@ describe('QA · 15 条能力矩阵与 能力矩阵对拍', () => {
  * ────────────────────────────────────────────────────────────── */
 
 describe('QA · 能力矩阵逐条走 UI 行为', () => {
-  it('C01 / C02：三个角色都能看行程（含总览与提醒面板）', async () => {
+  it('itinerary:read / overview:read：三个角色都能看行程（含总览与提醒面板）', async () => {
     for (const user of ['owner', 'admin', 'participant'] as const) {
       const container = await renderPlanDetail(user, 'itinerary');
       expect(screen.getByTestId('trip-render-host'), `${user} 应能看到行程`).toBeTruthy();
@@ -307,7 +309,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     }
   });
 
-  it('C03：owner/admin 看得到「导入」入口，participant 看不到', async () => {
+  it('itinerary:write：owner/admin 看得到「导入」入口，participant 看不到', async () => {
     await renderPlanDetail('owner', 'itinerary');
     expect(screen.queryByTestId('import-button')).toBeTruthy();
     cleanup();
@@ -321,7 +323,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C04：三个角色都能看到「导出」按钮（分享访客除外，访客不在本矩阵内）', async () => {
+  it('itinerary:export：三个角色都能看到「导出」按钮（分享访客除外，访客不在本矩阵内）', async () => {
     for (const user of ['owner', 'admin', 'participant'] as const) {
       await renderPlanDetail(user, 'itinerary');
       expect(screen.queryByTestId('export-button'), `${user} 应能导出`).toBeTruthy();
@@ -329,7 +331,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     }
   });
 
-  it('C05：三个角色都能「＋ 记一笔」', async () => {
+  it('expense:create：三个角色都能「＋ 记一笔」', async () => {
     for (const user of ['owner', 'admin', 'participant'] as const) {
       await renderPlanDetail(user, 'expenses');
       expect(screen.queryByTestId('add-expense'), `${user} 应能新增账单`).toBeTruthy();
@@ -337,7 +339,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     }
   });
 
-  it('C06 / C07：账单行的「编辑 / 删除」按 self 作用域 —— participant 只能操作自己付款的', async () => {
+  it('expense:update / expense:delete：账单行的「编辑 / 删除」按 self 作用域 —— participant 只能操作自己付款的', async () => {
     const rowAction = (
       container: HTMLElement,
       expenseId: string,
@@ -359,7 +361,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C08：owner/admin 看得到「按阶段汇总」；participant 看不到', async () => {
+  it('expense:team_summary：owner/admin 看得到「按阶段汇总」；participant 看不到', async () => {
     const owner = await renderPlanDetail('owner', 'expenses');
     expect(owner.textContent ?? '').toContain('按阶段汇总');
     cleanup();
@@ -373,7 +375,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C09：owner/admin 能看到他人付款的账单；participant 只能看到自己付款的', async () => {
+  it('expense:others_detail：owner/admin 能看到他人付款的账单；participant 只能看到自己付款的', async () => {
     const expenseRowCount = (container: HTMLElement): number => {
       const table = container.querySelector('table');
       return table ? table.querySelectorAll('tbody tr').length : -1;
@@ -397,7 +399,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C10：owner/admin 的结算面板显示全员；participant 只显示自己那一行', async () => {
+  it('settlement:view：owner/admin 的结算面板显示全员；participant 只显示自己那一行', async () => {
     await renderPlanDetail('owner', 'expenses');
     const ownerPanel = screen.getByTestId('settlement-panel').textContent ?? '';
     expect(ownerPanel).toContain('张三（我）');
@@ -413,7 +415,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C11：三个角色都能看到自己的应付 / 已付 / 净额', async () => {
+  it('settlement:self：三个角色都能看到自己的应付 / 已付 / 净额', async () => {
     for (const user of ['owner', 'admin', 'participant'] as const) {
       await renderPlanDetail(user, 'expenses');
       const panel = screen.getByTestId('settlement-panel').textContent ?? '';
@@ -424,7 +426,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     }
   });
 
-  it('C12：owner/admin 能邀请 / 移除 / 改角色；participant 看不到入口', async () => {
+  it('member:manage：owner/admin 能邀请 / 移除 / 改角色；participant 看不到入口', async () => {
     await renderPlanDetail('owner', 'team');
     expect(screen.queryByTestId('invite-member')).toBeTruthy();
     expect(screen.queryByTestId('member-remove-mem_part')).toBeTruthy();
@@ -442,7 +444,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C13：owner/admin 能创建 / 撤销分享链接；participant 看不到', async () => {
+  it('share:manage：owner/admin 能创建 / 撤销分享链接；participant 看不到', async () => {
     await renderPlanDetail('owner', 'team');
     expect(screen.queryByTestId('create-share-link')).toBeTruthy();
     cleanup();
@@ -456,7 +458,7 @@ describe('QA · 能力矩阵逐条走 UI 行为', () => {
     cleanup();
   });
 
-  it('C14：只有 owner 看得到「删除计划」菜单项', async () => {
+  it('plan:delete：只有 owner 看得到「删除计划」菜单项', async () => {
     await renderPlanDetail('owner', 'itinerary');
     fireEvent.click(screen.getByTestId('detail-more'));
     await waitFor(() => expect(screen.getByRole('menu')).toBeTruthy());

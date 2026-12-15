@@ -8,7 +8,7 @@
  *
  * 【`user_id` 派生】服务端 `MemberView` **不带** `user_id`（避免扩大跨账号泄漏面），
  * 只给 `is_me`。Web 的 `Member` 需要 `user_id` 做「是不是我」的判定，因此这里
- * 用 `api/client.getCurrentUser()` 派生：`is_me === true` 的成员取当前用户真实 id，
+ * 用 `api/client.getCurrentUser` 派生：`is_me === true` 的成员取当前用户真实 id，
  * 其余一律空串（前端从不依赖他人 user_id）。
  */
 

@@ -3,11 +3,11 @@
  * ---------------------------------------------------------------
  * 【独立复现路径】
  * 1. 用共享包 `migrateLegacy` 把参考 fixture（旧格式）迁成 `TripData`；
- * 2. 分别走 **P3（JSON）** 与 **P1（完整 HTML 文档）** 两个通道跑 `parseImport`；
+ * 2. 分别走 **（JSON）** 与 **（完整 HTML 文档）** 两个通道跑 `parseImport`；
  * 3. 断言两个通道得到**同一份**问题画像；
  * 4. 把真实问题清单喂给**真实的预检面板组件**（UI 层），断言：
- *    - 进面板的 blocking **恰好 2 条**，且均为 `XREF_ORPHAN_RATING`；
- *    - `CONTENT_TRANSIT_MISSING` 一条都不进面板。
+ * - 进面板的 blocking **恰好 2 条**，且均为 `XREF_ORPHAN_RATING`；
+ * - `CONTENT_TRANSIT_MISSING` 一条都不进面板。
  *
  * 期望值不是抄来的：8 条 CONTENT_TRANSIT_MISSING 与 2 条孤儿口碑，
  * 都是由「哪些交通段缺公交明细」「哪些口碑没有对应地点」**逐条枚举**得到的。
@@ -22,10 +22,10 @@ import { describe, expect, it, vi } from 'vitest';
  *
  * 这里在**模块级**放宽到 30s —— 只影响本文件。
  * ⚠️ 两点注意：
- *  1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
- *     早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
- *  2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
- *     用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
+ * 1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
+ * 早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
+ * 2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
+ * 用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
  *
  * 配置层 `vite.config.ts` 里另有一层项目级 30s 兜底（全仓生效），两者语义一致、不冲突。
  */
@@ -68,7 +68,7 @@ const trip = migrateLegacy(legacy, {
  * ────────────────────────────────────────────────────────────── */
 
 describe('QA · 导入问题清单（独立复现）', () => {
-  it('P3（JSON）与 P1（HTML）两个通道产出完全一致的问题画像', () => {
+  it('（JSON）与 （HTML）两个通道产出完全一致的问题画像', () => {
     const viaJson = parseImport(JSON.stringify(trip));
     const viaHtml = parseImport(renderTripHtml(trip));
 

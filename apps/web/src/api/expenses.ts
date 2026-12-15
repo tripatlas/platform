@@ -8,10 +8,10 @@
  * 【wire ↔ DTO】服务端 `ExpenseView` 字段与共享 `Expense` 基本同名，但多出
  * `amount_cny` / `revision` / `deleted_at` / `receipts` 等**只读字段**。本模块
  * 只在返回方向 pick 出共享 `Expense` 认识的字段；请求方向**白名单**只发服务端
- * schema 认识的字段（`.strict()`，多一个就 400）。
+ * schema 认识的字段（`.strict`，多一个就 400）。
  */
 
-import { request, uploadMultipart } from './client';
+import { downloadBlob, request, uploadMultipart } from './client';
 import type { Expense } from '../data/types';
 import type {
   ExpenseCategory,
@@ -36,6 +36,8 @@ export interface ExpenseQuery {
   member?: string;
   /** 页码。 */
   page?: number;
+  /** 每页条数（1–200）。 */
+  pageSize?: number;
 }
 
 /** 汇总分组维度。 */
@@ -45,8 +47,14 @@ export type ExpenseSummaryGroup = 'day' | 'phase' | 'category' | 'method';
 export interface Receipt {
   /** 票据 id。 */
   id: string;
+  /** 所属计划 id。 */
+  plan_id?: string;
   /** 所属账单 id。 */
   expense_id: string;
+  /** 文件类型。 */
+  mime?: string;
+  /** 文件大小（字节）。 */
+  size_bytes?: number;
   /** 票据访问路径（**绝不进入分享页**）。 */
   url?: string;
   /** 上传时间。 */
@@ -156,6 +164,7 @@ export function fromExpenseWire(view: ExpenseView): Expense {
     payment_method: toPaymentMethod(view.payment_method),
     payer_id: view.payer_id,
     amount: view.amount,
+    amount_cny: view.amount_cny,
     currency: view.currency,
     unit_basis: toUnitBasis(view.unit_basis),
     split_mode: toSplitMode(view.split_mode),
@@ -177,7 +186,7 @@ export function fromExpenseWire(view: ExpenseView): Expense {
  *
  * 剥掉的字段：`id` / `plan_id` / `receipts` / `revision` / `deleted_at` /
  * `amount_cny` / `created_at` / `updated_at` —— 这些服务端自行管理或不认识，
- * 带上会被 `.strict()` 直接 400。
+ * 带上会被 `.strict` 直接 400。
  *
  * @param expense 账单（共享 DTO）。
  * @param clientMutationId 幂等键。
@@ -255,7 +264,7 @@ export const expenseApi = {
       `/api/plans/${encodeURIComponent(planId)}/expenses/${encodeURIComponent(expenseId)}`,
       { method: 'PATCH', body: toUpdateExpenseBody(patch) },
     ).then(fromExpenseWire),
-  /** 软删除账单（10 秒内可撤销）。 */
+  /** 软删除账单（可由有权限的成员恢复）。 */
   remove: (planId: string, expenseId: string) =>
     request<void>(
       `/api/plans/${encodeURIComponent(planId)}/expenses/${encodeURIComponent(expenseId)}`,
@@ -288,4 +297,6 @@ export const expenseApi = {
   },
   /** 读取票据二进制流（**需登录**；分享永不返回票据 URL）。 */
   receiptUrl: (receiptId: string) => `/api/receipts/${encodeURIComponent(receiptId)}`,
+  /** 下载票据（携带登录凭证）。 */
+  downloadReceipt: (receiptId: string) => downloadBlob(`/api/receipts/${encodeURIComponent(receiptId)}`),
 };

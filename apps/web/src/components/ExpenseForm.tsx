@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 【口径口径】金额计算**全部**来自 `@tripatlas/shared`：
  * - 总额：`computeTotal(basis, unitPrice, quantity)` —— 全系统唯一做
- *   「单价 × 人数」的地方，**只在录入时发生一次**；
+ * 「单价 × 人数」的地方，**只在录入时发生一次**；
  * - 份额：`splitEqual` / `splitByAmount` / `splitByRatio` / `splitExcludeAll`；
  * - `per_group`（住宿整间、整桌）**不随人数翻倍**。
  *

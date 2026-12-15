@@ -8,19 +8,19 @@
  *
  * | 粒度 | 实现 |
  * |---|---|
- * | 文字级 | 点击 `[data-eid]` 且 `describeEid().editable === true` → 原地把文本宿主换成 `<input>` |
+ * | 文字级 | 点击 `[data-eid]` 且 `describeEid.editable === true` → 原地把文本宿主换成 `<input>` |
  * | 结构级 | 地点 chip 拖拽（同天重排 / 跨天移动）、看点行尾 `+`、交通方式标签循环切换 |
  * | 属性级 | 点击地点 chip → 回调宿主打开右侧详情栏 |
  *
  * 【三条硬约束】
  * 1. **不改渲染器源码**：本模块只在挂载后的 DOM 上加属性 / 注入宿主自己的 UI，
- *    渲染产物字符串与指纹一个字节都不动；
+ * 渲染产物字符串与指纹一个字节都不动；
  * 2. **注入的辅助 UI 必须带 `data-testid`**，且样式一律用 `ti-edit-*` 前缀（不污染渲染器内容）；
  * 3. **cleanup 必须彻底**：监听器、`MutationObserver`、注入节点、`draggable` 属性全部撤掉。
  *
  * 【重渲染自愈】渲染器在筛选 / 编辑后会把 `#daylist` 的 innerHTML 整体换掉，
  * 注入的按钮会随之消失。所以本模块自带一个 `MutationObserver` 重新装饰，
- * 且回调里先 `disconnect()` 再改 DOM 后重连，避免自己触发的变更形成死循环。
+ * 且回调里先 `disconnect` 再改 DOM 后重连，避免自己触发的变更形成死循环。
  */
 
 import { describeEid, EID_ATTRIBUTE } from '@tripatlas/shared/renderer';
@@ -65,9 +65,9 @@ export interface InlineEditHandlers {
   onSelectPlace: (dayNo: number, placeKey: string) => void;
 }
 
-/** `attachInlineEdit()` 的入参。 */
+/** `attachInlineEdit` 的入参。 */
 export interface AttachInlineEditOptions extends InlineEditHandlers {
-  /** 是否启用（无 C03 时为 `false`：不挂监听、不注入任何节点）。 */
+  /** 是否启用（无 itinerary:write 时为 `false`：不挂监听、不注入任何节点）。 */
   enabled: boolean;
   /** 取当前渲染所用数据（回调里读**最新**值，禁止缓存）。 */
   getData: () => TripData | null;
@@ -253,6 +253,7 @@ export function attachInlineEdit(
 
       // 乐观更新：先让界面立刻看到新文本，再走数据层（数据一变渲染器会整体重画）。
       const previous = host.textContent ?? '';
+      if (value === previous) return;
       host.textContent = value;
       try {
         options.onTextCommit(eid, value);
@@ -263,6 +264,7 @@ export function attachInlineEdit(
     };
 
     function onKeyDown(event: KeyboardEvent): void {
+      event.stopPropagation();
       if (event.key === 'Enter') {
         event.preventDefault();
         finish(true);
@@ -303,7 +305,7 @@ export function attachInlineEdit(
     input.className = 'ti-edit-add-input';
     input.setAttribute('data-testid', ADD_PLACE_INPUT_TESTID);
     input.setAttribute(INJECTED_ATTRIBUTE, 'add-input');
-    input.style.cssText = INPUT_STYLE + 'margin-left:6px;width:120px;';
+    input.style.cssText = INPUT_STYLE + 'margin-left:0;flex:1 1 100%;width:100%;min-width:0;max-width:none;';
     addInput = input;
 
     const commit = (): void => {
@@ -312,7 +314,11 @@ export function attachInlineEdit(
       if (name !== '') options.onAddPlace(dayNo, name);
     };
 
+    for (const type of ['click', 'mousedown', 'pointerdown', 'input', 'keyup', 'keypress'] as const) {
+      input.addEventListener(type, (event) => event.stopPropagation());
+    }
     input.addEventListener('keydown', (event: KeyboardEvent) => {
+      event.stopPropagation();
       if (event.key === 'Enter') {
         event.preventDefault();
         commit();
@@ -375,7 +381,7 @@ export function attachInlineEdit(
       return;
     }
 
-    // 文字级：只有 `describeEid().editable === true` 的锚点才进输入框
+    // 文字级：只有 `describeEid.editable === true` 的锚点才进输入框
     //（地点 chip / 交通段是结构·属性级，不许当文本改）。
     const anchor = target.closest(`[${EID_ATTRIBUTE}]`);
     if (!anchor) return;

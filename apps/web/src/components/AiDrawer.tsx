@@ -1,5 +1,5 @@
 /**
- * 「和 AI 改」抽屉（R5 / R7）。
+ * 「和 AI 改」抽屉。
  * ---------------------------------------------------------------
  * 行程页常驻抽屉，两个选择（改哪儿 / 想干什么），其余自动：
  * 1. 点「生成材料」 → 立刻下载单文件 HTML + 自动复制开场白 + 展示「这次会带走什么」；
@@ -44,7 +44,7 @@ export interface AiDrawerProps {
   trip: TripData;
   /** 计划 id。 */
   planId: string;
-  /** 权限（取材需 C01）。 */
+  /** 权限（取材需 itinerary:read）。 */
   permissions: Permissions;
 }
 
@@ -154,7 +154,7 @@ export function AiDrawer({ open, onClose, trip, planId, permissions }: AiDrawerP
   }, [planId, trip.title]);
 
   const directLineVisible = channels?.l1 === true;
-  const canPick = permissions.can('C01');
+  const canPick = permissions.can('itinerary:read');
 
   return (
     <Drawer anchor="right" open={open} onClose={onClose} data-testid="ai-drawer">

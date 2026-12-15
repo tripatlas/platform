@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe('平台管理接口映射', () => {
-  it('分页参数 page_size → pageSize，计划字段 server DTO → web DTO', async () => {
+  it('分页参数直接使用 pageSize，计划字段 server DTO → web DTO', async () => {
     const spy = mockFetch({
       items: [
         {
@@ -41,7 +41,7 @@ describe('平台管理接口映射', () => {
       pageSize: 20,
     });
 
-    const page = await adminApi.listPlans({ page: 1, page_size: 20 });
+    const page = await adminApi.listPlans({ page: 1, pageSize: 20 });
     const url = String(spy.mock.calls[0]?.[0]);
     expect(url).toContain('pageSize=20');
     expect(url).not.toContain('page_size=');
@@ -69,7 +69,7 @@ describe('平台管理接口映射', () => {
       page: 1,
       pageSize: 20,
     });
-    const users = await adminApi.listUsers({ page: 1, page_size: 20 });
+    const users = await adminApi.listUsers({ page: 1, pageSize: 20 });
     expect(users.items[0]?.platform_role).toBe('super_admin');
     expect(users.items[0]?.has_plans).toBe(true);
 
@@ -90,7 +90,7 @@ describe('平台管理接口映射', () => {
       page: 1,
       pageSize: 20,
     });
-    const audits = await adminApi.listAuditLogs({ page: 1, page_size: 20 });
+    const audits = await adminApi.listAuditLogs({ page: 1, pageSize: 20 });
     expect(audits.items[0]?.actor_display_name).toBe('管理员');
     expect(audits.items[0]?.target_id).toBe('');
   });

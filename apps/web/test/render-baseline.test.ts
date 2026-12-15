@@ -11,15 +11,15 @@
  *
  * 【基线的生成路径】
  * 基线由 `scripts/generate-render-baseline.ts` 产出，它**直接复用**
- * `src/data/referenceTrip.ts` 导出的 `buildReferenceTrip()` ——
+ * `src/data/referenceTrip.ts` 导出的 `buildReferenceTrip` ——
  * 与本测试同一条构造路径，因此基线与测试对拍的数据不可能漂移。
  *
  * 【基线过期了怎么办】若本文件变红而你并没有改过前端代码，
  * 多半是**共享包的渲染器或金额引擎变了**（金额引擎的代码会被内联进渲染器运行时，
  * 所以金额引擎一改，渲染产物与骨架指纹都会变）。此时按顺序做：
- *   1. 在 `packages/shared` 下 `npm run build`（前端测试**不会**自动重建共享包）；
- *   2. `npx vite-node scripts/generate-render-baseline.ts` 重新生成基线；
- *   3. 把本文件里的 `BASELINE_SHA256` / `BASELINE_BYTES` 同步为新值。
+ * 1. 在 `packages/shared` 下 `npm run build`（前端测试**不会**自动重建共享包）；
+ * 2. `npx vite-node scripts/generate-render-baseline.ts` 重新生成基线；
+ * 3. 把本文件里的 `BASELINE_SHA256` / `BASELINE_BYTES` 同步为新值。
  */
 
 import { createHash } from 'node:crypto';
@@ -31,10 +31,10 @@ import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
 
 /** 基线快照的固定 sha256（与共享包基线同值）。 */
-const BASELINE_SHA256 = '82c3313d04d60363fb6b7b4d284bc8c8153080c00259f18d132dc0c974328b9c';
+const BASELINE_SHA256 = 'ceb360206df69755d2e69eed47e13527f9ac7cf15c2b088f31f6bb3167eb5a79';
 
 /** 基线快照的固定字节数。 */
-const BASELINE_BYTES = 268623;
+const BASELINE_BYTES = 275146;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 

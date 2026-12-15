@@ -3,10 +3,10 @@
  * ---------------------------------------------------------------
  * 【职责边界】
  * - 本 hook 只做**前端体验层**的判定（隐藏按钮 / 禁用操作）；
- *   **每一个 API 仍由服务端强制**（路由守卫只负责体验）。
+ * **每一个 API 仍由服务端强制**（路由守卫只负责体验）。
  * - 平台级超管能力（平台管理入口）与计划级能力**完全正交**：
- *   超管在普通用户界面里看到的旅行页面与普通用户**完全一致**，
- *   不出现任何超管专属按钮。
+ * 超管在普通用户界面里看到的旅行页面与普通用户**完全一致**，
+ * 不出现任何超管专属按钮。
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -155,12 +155,12 @@ export function usePermissions(planId: string | null, ownerUserId?: string): Per
   );
 
   const canEditExpense = useCallback(
-    (expense: Expense): boolean => can('C06') && ownsExpense(expense),
+    (expense: Expense): boolean => can('expense:update') && ownsExpense(expense),
     [can, ownsExpense],
   );
 
   const canDeleteExpense = useCallback(
-    (expense: Expense): boolean => can('C07') && ownsExpense(expense),
+    (expense: Expense): boolean => can('expense:delete') && ownsExpense(expense),
     [can, ownsExpense],
   );
 

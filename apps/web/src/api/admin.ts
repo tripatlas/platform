@@ -14,18 +14,33 @@
 import { request } from './client';
 import type { AdminPlanListItem, AdminUserListItem, AuditLog, PagedResponse } from '../data/types';
 
-/** 平台计划列表项。 */
+/** 计划治理标记。 */
+export interface AdminPlanFlag {
+  flag: string;
+  reason: string;
+  created_by: string;
+  created_at: string;
+}
+
+/** 平台计划只读详情（不含账单明细与成员联系方式）。 */
 export interface AdminPlanDetail {
   id: string;
   title: string;
+  origin: string;
+  destinations: string[];
+  start_date: string;
+  end_date: string;
   owner_user_id: string;
   owner_display_name: string;
+  owner_email_masked: string;
   created_at: string;
+  updated_at: string;
   member_count: number;
   itinerary_version_count: number;
+  has_expenses: boolean;
   status: 'active' | 'archived' | 'banned_owner';
-  /** 只读详情摘要（**不含**账单明细与成员联系方式）。 */
-  summary?: Record<string, unknown>;
+  notes: string | null;
+  flags: AdminPlanFlag[];
 }
 
 /** 平台查询公共参数（分页必填，`pageSize` ≤ 100）。 */
@@ -33,7 +48,7 @@ export interface AdminQuery {
   /** 页码（必填）。 */
   page?: number;
   /** 每页条数（必填，≤ 100）。 */
-  page_size?: number;
+  pageSize?: number;
   /** 关键词。 */
   q?: string;
   /** 排序字段（白名单）。 */
@@ -44,11 +59,8 @@ export interface AdminQuery {
   [key: string]: string | number | undefined;
 }
 
-/* ── 传输层归一化 ─────────────────────────────────────────────────
- * 服务端 `parsePagination` 只读 `page` / `pageSize`，而本地调用方统一传
- * `page_size`（见 `data/repository.ts`）。这里只在传输层改名，
- * `AdminQuery.page_size` 字段保持不变（其它地方仍在使用）。
- * 服务端列表项的字段名也与前端 DTO 不同，逐字段挑选映射，避免 undefined。
+/* ── 响应映射 ─────────────────────────────────────────────────────
+ * 服务端列表项的字段名与前端 DTO 不同，逐字段挑选映射，避免 undefined。
  * 全部用 `unknown` + 类型守卫解析，不使用 `any`。
  * --------------------------------------------------------------- */
 
@@ -77,13 +89,9 @@ function toNumber(value: unknown, fallback = 0): number {
   return fallback;
 }
 
-/** 查询参数归一化：`page_size` → `pageSize`，其余原样透传。 */
+/** 查询参数直接透传（入参与服务端分页字段统一为 `pageSize`）。 */
 function toWireQuery(query: AdminQuery): Record<string, string | number | undefined> {
-  const wire: Record<string, string | number | undefined> = {};
-  for (const [key, value] of Object.entries(query)) {
-    wire[key === 'page_size' ? 'pageSize' : key] = value;
-  }
-  return wire;
+  return { ...query };
 }
 
 /** 计划列表项：server DTO → web DTO。 */
@@ -144,6 +152,48 @@ function mapAudit(raw: unknown): AuditLog {
   return item;
 }
 
+/** 计划治理标记：server DTO → web DTO。 */
+function mapPlanFlag(raw: unknown): AdminPlanFlag {
+  const r = asRecord(raw);
+  return {
+    flag: str(r['flag']),
+    reason: str(r['reason']),
+    created_by: str(r['created_by']),
+    created_at: str(r['created_at']),
+  };
+}
+
+/** 计划只读详情：server DTO → web DTO。 */
+function mapPlanDetail(raw: unknown): AdminPlanDetail {
+  const r = asRecord(raw);
+  const owner = asRecord(r['owner']);
+  const destinations = Array.isArray(r['destinations'])
+    ? r['destinations'].filter((item): item is string => typeof item === 'string')
+    : [];
+  const flags = Array.isArray(r['flags']) ? r['flags'].map(mapPlanFlag) : [];
+  const status = r['status'];
+  return {
+    id: str(r['id']),
+    title: str(r['name']),
+    origin: str(r['origin']),
+    destinations,
+    start_date: str(r['start_date']),
+    end_date: str(r['end_date']),
+    owner_user_id: str(owner['id']),
+    owner_display_name: str(owner['display_name']),
+    owner_email_masked: str(owner['email_masked']),
+    created_at: str(r['created_at']),
+    updated_at: str(r['updated_at']),
+    member_count: toNumber(r['member_count']),
+    itinerary_version_count: toNumber(r['itinerary_version_count']),
+    has_expenses: r['has_expenses'] === true,
+    status:
+      status === 'archived' || status === 'banned_owner' ? status : 'active',
+    notes: typeof r['notes'] === 'string' ? r['notes'] : null,
+    flags,
+  };
+}
+
 /** 分页外壳：server 响应 → web `PagedResponse<T>`。 */
 function mapPaged<T>(raw: unknown, mapItem: (raw: unknown) => T): PagedResponse<T> {
   const r = asRecord(raw);
@@ -152,7 +202,7 @@ function mapPaged<T>(raw: unknown, mapItem: (raw: unknown) => T): PagedResponse<
     items,
     total: toNumber(r['total']),
     page: toNumber(r['page'], 1),
-    page_size: toNumber(r['pageSize'] ?? r['page_size'], 20),
+    page_size: toNumber(r['pageSize'], 20),
   };
 }
 
@@ -205,7 +255,7 @@ export const adminApi = {
     ),
   /** 任意计划只读详情。 */
   planDetail: (planId: string) =>
-    request<AdminPlanDetail>(`/api/admin/plans/${encodeURIComponent(planId)}`),
+    request<unknown>(`/api/admin/plans/${encodeURIComponent(planId)}`).then(mapPlanDetail),
   /** 新增治理标记（**不改原数据**）。 */
   flagPlan: (planId: string, body: { flag: string; reason: string }) =>
     request<{ plan_id: string; flag: string }>(

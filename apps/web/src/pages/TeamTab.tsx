@@ -108,6 +108,8 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
     to_receive: number;
   } | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeBalanceLoading, setRemoveBalanceLoading] = useState(false);
+  const [removeBalanceError, setRemoveBalanceError] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   /** 余额请求序号 + 目标：每次打开 / 关闭弹窗递增，过期请求回来时据此丢弃。 */
   const removeRequestRef = useRef<{ seq: number; memberId: string | null }>({
@@ -158,16 +160,18 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
     setRemoveTarget(null);
   };
 
-  /** 打开移除确认弹窗，并尝试拉取目标成员的结算余额。 */
+  /** 打开移除确认弹窗并读取目标成员余额；余额未知时禁止强制移除。 */
   const openRemove = async (member: Member): Promise<void> => {
     const seq = removeRequestRef.current.seq + 1;
     removeRequestRef.current = { seq, memberId: member.id };
     setRemoveTarget(member);
     setRemoveBalance(null);
+    setRemoveBalanceLoading(true);
+    setRemoveBalanceError(null);
     setRemoveError(null);
     try {
       const balances = await getSettlementBalances(planId);
-      // 目标已切换 / 弹窗已关闭时丢弃过期请求，避免把 A 的余额显示到 B 的弹窗上。
+      // 目标已切换或弹窗已关闭时丢弃过期响应，避免把 A 的余额显示到 B 的弹窗上。
       if (removeRequestRef.current.seq !== seq || removeRequestRef.current.memberId !== member.id) {
         return;
       }
@@ -179,14 +183,21 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
           to_receive: targetBalance.net > 0 ? targetBalance.net : 0,
         });
       }
-    } catch {
-      // 余额拉取失败不阻塞确认；服务端仍会拦未确认的未结清移除。
+    } catch (cause) {
+      if (removeRequestRef.current.seq !== seq || removeRequestRef.current.memberId !== member.id) {
+        return;
+      }
+      setRemoveBalanceError(cause instanceof Error ? cause.message : '读取成员余额失败');
+    } finally {
+      if (removeRequestRef.current.seq === seq && removeRequestRef.current.memberId === member.id) {
+        setRemoveBalanceLoading(false);
+      }
     }
   };
 
-  /** 确认移除成员（始终带 confirm=true，未结清余额已二次确认）。 */
+  /** 确认移除成员（仅在已读取余额后允许带 confirm=true 提交）。 */
   const handleRemoveConfirm = async (): Promise<void> => {
-    if (!removeTarget) return;
+    if (!removeTarget || removeBalanceLoading || removeBalanceError) return;
     setRemoveBusy(true);
     setRemoveError(null);
     try {
@@ -280,7 +291,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
           <b style={{ fontSize: 14 }}>团队与权限</b>
           <Chip size="small" label={`成员 (${rows.filter((m) => m.status === 'active').length})`} />
           <div style={{ flex: 1 }} />
-          {permissions.can('C12') ? (
+          {permissions.can('member:manage') ? (
             <Button
               size="small"
               variant="contained"
@@ -293,7 +304,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
               ＋ 邀请成员
             </Button>
           ) : null}
-          {permissions.can('C13') ? (
+          {permissions.can('share:manage') ? (
             <Button
               size="small"
               variant="outlined"
@@ -303,7 +314,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
               🔗 分享链接
             </Button>
           ) : null}
-          {permissions.can('C15') ? (
+          {permissions.can('plan:transfer') ? (
             <Button
               size="small"
               variant="outlined"
@@ -333,7 +344,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
               ) : null}
               <div style={{ flex: 1 }} />
               {/* 拥有者不能被「改角色」（那是转移所有权）；自己也不能改自己的角色 */}
-              {permissions.can('C12') &&
+              {permissions.can('member:manage') &&
               member.id !== permissions.myMemberId &&
               member.role !== 'owner' ? (
                 <>
@@ -430,7 +441,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                     令牌未存密文，无法恢复；撤销后重新创建即可获得可复制链接。
                   </span>
                 )}
-                {permissions.can('C13') ? (
+                {permissions.can('share:manage') ? (
                   <Button
                     size="small"
                     color="error"
@@ -513,7 +524,30 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
       >
         <DialogTitle>移除成员</DialogTitle>
         <DialogContent>
-          {removeBalance ? (
+          {removeBalanceLoading ? (
+            <div data-testid="remove-balance-loading" style={{ marginTop: 8 }}>
+              正在核对成员账目…
+            </div>
+          ) : removeBalanceError ? (
+            <div
+              className="ta-notice ta-notice--danger"
+              data-testid="remove-balance-error"
+              style={{ marginTop: 8 }}
+            >
+              <div>无法核对成员账目：{removeBalanceError}</div>
+              <Button
+                size="small"
+                variant="outlined"
+                sx={{ mt: 1 }}
+                onClick={() => {
+                  if (removeTarget) void openRemove(removeTarget);
+                }}
+                data-testid="remove-balance-retry"
+              >
+                重试
+              </Button>
+            </div>
+          ) : removeBalance ? (
             <div
               className="ta-notice ta-notice--danger"
               data-testid="remove-balance-warning"
@@ -552,7 +586,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
             variant="contained"
             color="error"
             onClick={() => void handleRemoveConfirm()}
-            disabled={removeBusy}
+            disabled={removeBusy || removeBalanceLoading || removeBalanceError !== null}
             data-testid="remove-confirm"
           >
             {removeBusy ? '移除中…' : '确认移除'}
@@ -637,9 +671,8 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
               label="包含备注"
             />
             {/*
-              「链接内容」：这是**快照语义**开关（R8）。
-              跟随最新 = 每次打开都看当前生效版本；冻结 = 永久显示创建这一刻的版本。
-              缺省跟随最新 —— 用户改行程后不会因为分享链接还停在旧版而困惑。
+              「链接内容」决定分享页展示哪份行程：跟随最新表示每次打开都看当前生效版本，
+              冻结表示固定为创建链接时的快照。缺省跟随最新，避免用户修改行程后分享页仍停在旧版。
             */}
             <FormControl>
               <FormLabel sx={{ fontSize: 12.5 }}>链接内容</FormLabel>

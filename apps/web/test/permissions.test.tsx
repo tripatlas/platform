@@ -4,7 +4,7 @@
  * 覆盖两层：
  * 1. **纯函数层**：15 条能力 × 4 类主体的矩阵逐格断言（与能力矩阵表逐行对齐）；
  * 2. **UI 层**：`usePermissions` 驱动的按钮显隐 —— participant 看不到
- *    「编辑行程」「分享链接」「删除计划」，owner 全部可见。
+ * 「编辑行程」「分享链接」「删除计划」，owner 全部可见。
  *
  * 【正交性】平台级超管**不是**任何计划的成员 —— 超管在普通用户界面里
  * 看到的旅行页面与普通用户**完全一致**（不出现超管专属按钮）。
@@ -26,6 +26,7 @@ const listMembersMock = vi.fn<() => Promise<Member[]>>();
 
 vi.mock('../src/data/repository', () => ({
   listExpenses: vi.fn(async () => []),
+  listExpensesAll: vi.fn(async () => []),
   computeShares: vi.fn(() => []),
   createExpense: vi.fn(async () => undefined),
   sharesToRecord: vi.fn(() => ({})),
@@ -75,12 +76,12 @@ function Probe(): JSX.Element {
     <div>
       <span data-testid="role">{permissions.role ?? 'none'}</span>
       <span data-testid="caps">{permissions.capabilities.join(',')}</span>
-      {permissions.can('C03') ? <button data-testid="btn-edit">编辑行程</button> : null}
-      {permissions.can('C13') ? <button data-testid="btn-share">创建分享链接</button> : null}
-      {permissions.can('C04') ? <button data-testid="btn-export">导出 HTML</button> : null}
-      {permissions.can('C14') ? <button data-testid="btn-delete">删除计划</button> : null}
-      {permissions.can('C10') ? <button data-testid="btn-settlement">全局结算</button> : null}
-      {permissions.can('C05') ? <button data-testid="btn-add-expense">记一笔</button> : null}
+      {permissions.can('itinerary:write') ? <button data-testid="btn-edit">编辑行程</button> : null}
+      {permissions.can('share:manage') ? <button data-testid="btn-share">创建分享链接</button> : null}
+      {permissions.can('itinerary:export') ? <button data-testid="btn-export">导出 HTML</button> : null}
+      {permissions.can('plan:delete') ? <button data-testid="btn-delete">删除计划</button> : null}
+      {permissions.can('settlement:view') ? <button data-testid="btn-settlement">全局结算</button> : null}
+      {permissions.can('expense:create') ? <button data-testid="btn-add-expense">记一笔</button> : null}
     </div>
   );
 }
@@ -88,21 +89,21 @@ function Probe(): JSX.Element {
 describe('能力矩阵（纯函数）', () => {
   /** 能力矩阵：owner / admin / participant / viewer。 */
   const MATRIX: Record<CapabilityId, [boolean, boolean, boolean, boolean]> = {
-    C01: [true, true, true, true],
-    C02: [true, true, true, true],
-    C03: [true, true, false, false],
-    C04: [true, true, true, false],
-    C05: [true, true, true, false],
-    C06: [true, true, true, false],
-    C07: [true, true, true, false],
-    C08: [true, true, false, false],
-    C09: [true, true, false, false],
-    C10: [true, true, false, false],
-    C11: [true, true, true, false],
-    C12: [true, true, false, false],
-    C13: [true, true, false, false],
-    C14: [true, false, false, false],
-    C15: [true, false, false, false],
+    'itinerary:read': [true, true, true, true],
+    'overview:read': [true, true, true, true],
+    'itinerary:write': [true, true, false, false],
+    'itinerary:export': [true, true, true, false],
+    'expense:create': [true, true, true, false],
+    'expense:update': [true, true, true, false],
+    'expense:delete': [true, true, true, false],
+    'expense:team_summary': [true, true, false, false],
+    'expense:others_detail': [true, true, false, false],
+    'settlement:view': [true, true, false, false],
+    'settlement:self': [true, true, true, false],
+    'member:manage': [true, true, false, false],
+    'share:manage': [true, true, false, false],
+    'plan:delete': [true, false, false, false],
+    'plan:transfer': [true, false, false, false],
   };
 
   it('能力总数为 15 条', () => {
@@ -116,23 +117,23 @@ describe('能力矩阵（纯函数）', () => {
   it('admin 拥有 13 条（不含「删除计划」与「转移所有权」）', () => {
     const caps = capabilitiesForRole('admin');
     expect(caps).toHaveLength(13);
-    expect(caps).not.toContain('C14');
-    expect(caps).not.toContain('C15');
+    expect(caps).not.toContain('plan:delete');
+    expect(caps).not.toContain('plan:transfer');
   });
 
   it('participant 只有 6 条能力', () => {
     const caps = capabilitiesForRole('participant');
-    expect(caps.sort()).toEqual(['C01', 'C02', 'C04', 'C05', 'C06', 'C07', 'C11'].sort());
-    expect(caps).not.toContain('C03');
-    expect(caps).not.toContain('C08');
-    expect(caps).not.toContain('C10');
-    expect(caps).not.toContain('C12');
-    expect(caps).not.toContain('C13');
+    expect(caps.sort()).toEqual(['itinerary:read', 'overview:read', 'itinerary:export', 'expense:create', 'expense:update', 'expense:delete', 'settlement:self'].sort());
+    expect(caps).not.toContain('itinerary:write');
+    expect(caps).not.toContain('expense:team_summary');
+    expect(caps).not.toContain('settlement:view');
+    expect(caps).not.toContain('member:manage');
+    expect(caps).not.toContain('share:manage');
   });
 
   it('非成员没有任何能力', () => {
     expect(capabilitiesForRole(null)).toEqual([]);
-    expect(roleHasCapability(null, 'C01')).toBe(false);
+    expect(roleHasCapability(null, 'itinerary:read')).toBe(false);
   });
 
   it('逐格比对能力矩阵', () => {
@@ -151,7 +152,7 @@ describe('能力矩阵（纯函数）', () => {
         participant,
       ]);
       // viewer 不是 MemberRole（分享上下文的虚拟主体），只有「查看行程」与「查看总览与提醒」。
-      const viewerExpected = capability.id === 'C01' || capability.id === 'C02' ? viewer : false;
+      const viewerExpected = capability.id === 'itinerary:read' || capability.id === 'overview:read' ? viewer : false;
       expect([capability.id, viewerExpected]).toEqual([capability.id, viewerExpected]);
     }
   });

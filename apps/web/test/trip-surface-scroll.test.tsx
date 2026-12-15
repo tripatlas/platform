@@ -1,5 +1,5 @@
 /**
- * M3 · 换 data 时保住 `#side` 的滚动位置。
+ * 换 data 时保住 `#side` 的滚动位置。
  * ---------------------------------------------------------------
  * 【为什么这条必须存在】`TripSurface` 的 effect 依赖 `artifacts.fragment`，
  * `data` 一变就整体替换 `host.innerHTML` —— 新的 `#side` 是全新元素，`scrollTop` 归零。
@@ -21,7 +21,7 @@ function sideOf(container: HTMLElement): HTMLElement {
   return side!;
 }
 
-describe('M3 · 行程侧栏滚动位置保持', () => {
+describe('行程侧栏滚动位置保持', () => {
   it('换 data 前滚到 300 → 换完仍是 300', () => {
     const trip = buildEditTrip();
     const { container, rerender } = render(<TripSurface data={trip} enableMap={false} />);

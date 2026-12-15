@@ -1,23 +1,23 @@
 /**
  * 就地编辑缓冲（**乐观更新 + 30 秒窗口合并 + 撤销**）。
  * ---------------------------------------------------------------
- * 【它解决的问题】R2 要求「失焦即存」「连续编辑 30 秒内只产生 1 个版本」。
+ * 【它解决的问题】 要求「失焦即存」「连续编辑 30 秒内只产生 1 个版本」。
  * 如果每次失焦都直接落版本，改 5 处就产生 5 个版本，版本列表立刻变成噪音；
  * 如果等用户点「保存」又违背「失焦即存」。所以中间放一层**编辑缓冲**：
  *
  * | 时机 | 行为 |
  * |---|---|
- * | 提交点（失焦 / Enter） | `apply()` → 只改本地 `pending`，立刻反映到界面（乐观） |
- * | 第一次改动起 30 秒 | 期间所有 `apply()` 合并到同一个窗口，不落库 |
- * | 窗口到期 / `flush()` | 落库一次（`source = 'manual'`），成功后清 `pending` |
+ * | 提交点（失焦 / Enter） | `apply` → 只改本地 `pending`，立刻反映到界面（乐观） |
+ * | 第一次改动起 30 秒 | 期间所有 `apply` 合并到同一个窗口，不落库 |
+ * | 窗口到期 / `flush` | 落库一次（`source = 'manual'`），成功后清 `pending` |
  * | 落库失败 | `pending` 回滚为 `null`（界面回到真源版本）+ 交 `onError` |
- * | 撤销 | 用 `restoreItineraryVersion()` 把**保存前那版**重新落成新版本 |
+ * | 撤销 | 用 `restoreItineraryVersion` 把**保存前那版**重新落成新版本 |
  *
- * 【为什么撤销走 restore 而不是删版本】R1：删版本会让「当前 = 版本号最大」失效，
+ * 【为什么撤销走 restore 而不是删版本】：删版本会让「当前 = 版本号最大」失效，
  * 且用户看不到「我撤回过」。落新版本既保留痕迹，又让真源单调前进。
  *
  * 【计时器可注入】`timers` 缺省用 `globalThis.setTimeout`（运行时取，所以
- * `vi.useFakeTimers()` 可直接控制）；测试也可以直接传假计时器，两种方式都行。
+ * `vi.useFakeTimers` 可直接控制）；测试也可以直接传假计时器，两种方式都行。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -45,7 +45,7 @@ export interface EditTimers {
   clearTimeout: (handle: unknown) => void;
 }
 
-/** 缺省计时器：运行时才取全局实现，`vi.useFakeTimers()` 能直接接管。 */
+/** 缺省计时器：运行时才取全局实现，`vi.useFakeTimers` 能直接接管。 */
 const DEFAULT_TIMERS: EditTimers = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
   clearTimeout: (handle) => {
@@ -61,7 +61,7 @@ export interface UseItineraryEditingOptions {
   planId: string;
   /** 当前查看的版本（= 真源）。 */
   version: ItineraryVersion | null;
-  /** 是否拥有编辑能力（`permissions.can('C03')`）。为 `false` 时一切 `apply` 为 no-op。 */
+  /** 是否拥有编辑能力（`itinerary:write`）。为 `false` 时一切 `apply` 为 no-op。 */
   enabled: boolean;
   /** 合并窗口（毫秒，缺省 30000）。 */
   mergeWindowMs?: number;
@@ -136,7 +136,7 @@ export function useItineraryEditing(options: UseItineraryEditingOptions): Itiner
    * 最近一次**已成功落库**的数据。
    *
    * 【为什么它也要参与渲染】落库成功后 `pending` 立刻清空，而新版本要等页面的
-   * `onSaved → reload()` 把版本列表拉回来才成为 `version`。这段空档里如果只看
+   * `onSaved → reload` 把版本列表拉回来才成为 `version`。这段空档里如果只看
    * `version.data`，刚改好的文字会**闪回旧值**再跳回来。所以保存结果先顶在这里，
    * 等 `version.id` 追上新版本（或页面换了版本）时再撤掉。
    */
@@ -175,7 +175,7 @@ export function useItineraryEditing(options: UseItineraryEditingOptions): Itiner
   }, []);
 
   /**
-   * 落库当前 `pending`（窗口到期 / `flush()` 共用同一条路径）。
+   * 落库当前 `pending`（窗口到期 / `flush` 共用同一条路径）。
    *
    * 【状态机】先清 `pending` 再发请求：中途再来的改动会开新窗口、下一轮再落，
    * 不会被这一轮的成功回调覆盖成旧值。
@@ -306,7 +306,7 @@ export function useItineraryEditing(options: UseItineraryEditingOptions): Itiner
     await commit();
   }, [commit, enabled]);
 
-  // 卸载时清掉窗口定时器（不落库：宿主会在卸载前自己 `flush()`）。
+  // 卸载时清掉窗口定时器（不落库：宿主会在卸载前自己 `flush`）。
   useEffect(() => clearTimer, [clearTimer]);
 
   // 没有 `pending` 时清空「已保存」提示不归这里管：页面按 `canUndo` 展示撤销入口。

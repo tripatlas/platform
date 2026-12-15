@@ -1,7 +1,7 @@
 /**
- * M3 · 保存失败 → 回滚 + 提示。
+ * 保存失败 → 回滚 + 提示。
  * ---------------------------------------------------------------
- * 验收口径（规格 R2 · 保存时机）：乐观更新失败必须**回滚**，并明确告知用户，
+ * 验收口径（规格 保存时机）：乐观更新失败必须**回滚**，并明确告知用户，
  * 不允许界面停留在「看起来改成功了、其实没落库」的状态。
  */
 
@@ -15,6 +15,7 @@ vi.mock('../src/data/repository', () => {
   let seq = 0;
   return {
     listExpenses: vi.fn(async () => []),
+    listExpensesAll: vi.fn(async () => []),
     computeShares: vi.fn(() => []),
     createExpense: vi.fn(async () => undefined),
     sharesToRecord: vi.fn(() => ({})),
@@ -48,7 +49,7 @@ const { ItineraryTab } = await import('../src/pages/ItineraryTab');
 const { saveItineraryVersion } = await import('../src/data/repository');
 const { DEFAULT_MERGE_WINDOW_MS } = await import('../src/hooks/useItineraryEditing');
 const { TEXT_INPUT_TESTID } = await import('../src/lib/inlineEdit');
-const { buildEditTrip, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
+const { buildEditTrip, enterEditMode, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
   await import('./support/editHarness');
 
 const saveMock = vi.mocked(saveItineraryVersion);
@@ -56,9 +57,11 @@ const saveMock = vi.mocked(saveItineraryVersion);
 /** 渲染行程 Tab。 */
 function renderTab(): { container: HTMLElement } {
   const shell = makeShell(makeVersion(buildEditTrip()));
-  return render(
+  const utils = render(
     <ItineraryTab planId="plan_edit" plan={makePlan()} permissions={makePermissions(true)} shell={shell} />,
   );
+  enterEditMode(utils.container);
+  return utils;
 }
 
 afterEach(() => {
@@ -66,7 +69,7 @@ afterEach(() => {
   failNext = true;
 });
 
-describe('M3 · 保存失败回滚', () => {
+describe('保存失败回滚', () => {
   it('落库抛错 → 文本回到原值 + 出现「保存失败，已还原」+ 可重试', async () => {
     vi.useFakeTimers();
     saveMock.mockClear();

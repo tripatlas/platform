@@ -4,10 +4,10 @@
  * 【红线 · 地图可降级】
  * - 首选：高德 / 腾讯在线地图（由 `src/lib/mapAdapter.ts` 的适配器决定，靠凭证启用）；
  * - 降级形态**唯一**：凭证缺失 / 引擎没起来 / 5s 未就绪 / 离线 一律渲染
- *   **自带示意图**（`SketchMap`：公开瓦片 + SVG 点线），**不白屏、不报错**；
- *   瓦片也拉不到时只剩 SVG 点线，仍可看行程。
+ * **自带示意图**（`SketchMap`：公开瓦片 + SVG 点线），**不白屏、不报错**；
+ * 瓦片也拉不到时只剩 SVG 点线，仍可看行程。
  * - 用户可见文案只有两档：`地图` / `示意图`，失败统一为「在线地图暂不可用，显示示意图」——
- *   不向用户解释凭证、供应商、坐标系这些他们既改不了也不关心的事。
+ * 不向用户解释凭证、供应商、坐标系这些他们既改不了也不关心的事。
  * - 供应商可替换：实际渲染委托给 `src/lib/mapAdapter.ts` 的适配器。
  *
  * 【为什么降级只留示意图】只给一串「地点 · 坐标」时，用户看到的是清单而不是地图，
@@ -18,16 +18,54 @@
  * （`#trip-map-data`），**不是**前端另算的一份。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 import type { PlaceCard } from '@tripatlas/shared/renderer';
 import {
   getMapAdapter,
   isMapConfigured,
+  type MapAnchor,
   type MapFilter,
   type MapInstance,
 } from '../lib/mapAdapter';
 import { SketchMap } from './SketchMap';
+
+/** 看板相对落点标记的摆放结果（坐标均相对地图容器）。 */
+export interface PopupPosition {
+  left: number;
+  top: number;
+  /** 箭头相对看板左边缘的像素位置，始终指向标记。 */
+  arrowX: number;
+  placement: 'top' | 'bottom';
+}
+
+/**
+ * 计算信息卡坐标：默认放在标记正上方并水平居中，超出容器时贴边；
+ * 上方空间不足则翻到标记下方，仍放不下时夹在容器内。
+ */
+export function positionMapPopup(
+  anchor: MapAnchor,
+  root: { width: number; height: number },
+  popup: { width: number; height: number },
+  margin = 8,
+  gap = 16,
+): PopupPosition {
+  const width = popup.width > 0 ? popup.width : Math.min(300, Math.max(0, root.width - margin * 2));
+  const height = popup.height;
+  const maxLeft = Math.max(margin, root.width - width - margin);
+  const left = Math.min(Math.max(margin, anchor.x - width / 2), maxLeft);
+  let placement: 'top' | 'bottom' = 'top';
+  let top = anchor.y - height - gap;
+  if (top < margin) {
+    placement = 'bottom';
+    top = anchor.y + gap;
+  }
+  const maxTop = Math.max(margin, root.height - height - margin);
+  top = Math.min(Math.max(margin, top), maxTop);
+  const arrowX = Math.min(Math.max(12, anchor.x - left), Math.max(12, width - 12));
+  return { left, top, arrowX, placement };
+}
 
 /** 地图视图属性。 */
 export interface MapViewProps {
@@ -66,7 +104,9 @@ export function MapView({
   enableMap = true,
   onSelectPlace,
 }: MapViewProps): JSX.Element {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<MapInstance | null>(null);
   /** 最新聚焦参数：建图完成时 effect 不会重跑，需要从这里取当前值。 */
   const focusRef = useRef<{
@@ -76,6 +116,21 @@ export function MapView({
   }>({ focusKeys, spotKey, segmentKeys });
   const filterRef = useRef<MapFilter | undefined>(filter);
   filterRef.current = filter;
+  /** 用户主动关闭看板时置位：仅清除聚焦，不把镜头拉回全览。 */
+  const closeIntentRef = useRef(false);
+  const [anchor, setAnchor] = useState<MapAnchor | null>(null);
+  const [rootSize, setRootSize] = useState({ width: 0, height: 0 });
+  const [popupSize, setPopupSize] = useState({ width: 0, height: 0 });
+  /** 建图完成/销毁后递增，驱动依赖实例的锚点计算重新执行。 */
+  const [instanceNonce, setInstanceNonce] = useState(0);
+
+  const handleAnchorChange = useCallback((next: MapAnchor | null): void => {
+    setAnchor((prev) => {
+      if (prev === next) return prev;
+      if (prev && next && prev.x === next.x && prev.y === next.y) return prev;
+      return next;
+    });
+  }, []);
 
   /** 点落点 → 单点聚焦 + 看板（点击回调由宿主保存筛选状态）。 */
   const selectPlace = (key: string): void => {
@@ -96,7 +151,7 @@ export function MapView({
    * 适配器本身支持失败后重试（`createMap` 返回 `null` 时会清掉加载缓存，
    * 下次调用重新加载 SDK），但渲染层过去没有入口能触发第二次调用。
    * 这里只负责**递增**，真正的建图依旧由下方 effect 统一负责
-   * （这样 cleanup 的 `instance.destroy()` 一定会先跑，不会造出两个实例）。
+   * （这样 cleanup 的 `instance.destroy` 一定会先跑，不会造出两个实例）。
    */
   const [retryNonce, setRetryNonce] = useState(0);
   /** 本次重试的 `createMap` 是否还没 settle（settle 前按钮置灰、文案改口）。 */
@@ -154,6 +209,7 @@ export function MapView({
         );
         setDegraded(false);
         setRetrying(false);
+        setInstanceNonce((nonce) => nonce + 1);
       })
       .catch(() => {
         // 适配器内部一般自己兜住了；万一漏了也不能让页面白屏
@@ -175,7 +231,7 @@ export function MapView({
    * 重新加载在线地图。
    *
    * 【为什么只递增 nonce 而不直接 `createMap`】建图的生命周期（含 cleanup 的
-   * `destroy()`）统归上面的 effect；在 onClick 里直接调会绕过 cleanup，
+   * `destroy`）统归上面的 effect；在 onClick 里直接调会绕过 cleanup，
    * React 严格模式的双次挂载很容易留下两个地图实例。
    */
   const retryMap = (): void => {
@@ -192,9 +248,16 @@ export function MapView({
    */
   const canRetry = enableMap && isMapConfigured();
 
-  /** 聚焦请求（空数组 = 回到全程视野；单点看点优先于筛选）。 */
+  /**
+   * 聚焦请求（空数组 = 回到全程视野；单点看点优先于筛选）。
+   * 用户点关闭按钮清掉看点时保留当前视野；筛选/日期变化仍会重新聚焦。
+   */
   useEffect(() => {
     focusRef.current = { focusKeys, spotKey, segmentKeys };
+    if (closeIntentRef.current) {
+      closeIntentRef.current = false;
+      if (!spotKey) return;
+    }
     instanceRef.current?.focus(focusTarget());
   }, [focusKeys, spotKey, segmentKeys]);
 
@@ -203,13 +266,98 @@ export function MapView({
     instanceRef.current?.applyFilter?.(filter ?? null);
   }, [filter, degraded]);
 
+  /** 记录地图容器尺寸，供看板贴边与翻转判断。 */
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const update = (): void => {
+      const width = root.clientWidth || root.getBoundingClientRect().width;
+      const height = root.clientHeight || root.getBoundingClientRect().height;
+      setRootSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    update();
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update);
+      observer.observe(root);
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [payload, empty, degraded]);
+
+  /** 在线地图：读取标记的投影坐标，并跟随拖动/缩放更新。 */
+  useEffect(() => {
+    if (!spotKey) {
+      setAnchor(null);
+      return undefined;
+    }
+    if (degraded) return undefined;
+    const instance = instanceRef.current;
+    if (!instance?.getAnchor) {
+      setAnchor(null);
+      return undefined;
+    }
+    const update = (): void => {
+      handleAnchorChange(instance.getAnchor?.(spotKey) ?? null);
+    };
+    update();
+    const stopWatch = instance.watchView?.(update);
+    window.addEventListener('resize', update);
+    return () => {
+      stopWatch?.();
+      window.removeEventListener('resize', update);
+    };
+  }, [degraded, spotKey, instanceNonce, payload, handleAnchorChange]);
+
+  /** 信息卡渲染后测量实际尺寸，用于首次摆放即贴边不溢出。 */
+  useLayoutEffect(() => {
+    const card = popupRef.current;
+    if (!card) {
+      setPopupSize((prev) => (prev.width === 0 && prev.height === 0 ? prev : { width: 0, height: 0 }));
+      return;
+    }
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    setPopupSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+  });
+
+  const handleClosePopup = (): void => {
+    closeIntentRef.current = true;
+    setAnchor(null);
+    onClearSpot?.();
+  };
+
+  const popupPosition =
+    spotKey && anchor && rootSize.width > 0 && rootSize.height > 0
+      ? positionMapPopup(anchor, rootSize, popupSize)
+      : null;
+
   /** 地图点击看板：文案由共享渲染器 buildPlaceCard 产出，这里只摆纯文本节点。 */
   const infoCard = spotKey && placeCard?.title ? (
-    <div className="ta-map-popup" data-testid="map-info-card" role="dialog" aria-label={`${placeCard.title} 看板`}>
+    <div
+      ref={popupRef}
+      className={`ta-map-popup${popupPosition ? '' : ' ta-map-popup--docked'}`}
+      data-testid="map-info-card"
+      data-placement={popupPosition?.placement}
+      role="dialog"
+      aria-label={`${placeCard.title} 看板`}
+      style={
+        popupPosition
+          ? ({
+              left: popupPosition.left,
+              top: popupPosition.top,
+              '--ta-popup-arrow': `${popupPosition.arrowX}px`,
+            } as CSSProperties)
+          : undefined
+      }
+    >
       <div className="ta-map-popup__head">
         <b>{placeCard.title}</b>
         {onClearSpot ? (
-          <button type="button" onClick={onClearSpot} aria-label="关闭看板">
+          <button type="button" onClick={handleClosePopup} aria-label="关闭看板">
             ✕
           </button>
         ) : null}
@@ -260,7 +408,7 @@ export function MapView({
   ) : null;
 
   return (
-    <>
+    <div className="ta-mapview" ref={rootRef}>
       {/*
         【建图容器**始终挂载**，降级时仅隐藏】重试要能复用同一个 DOM 节点：
         若容器随降级分支一起卸载，重试成功后的实例会落在已被移除的节点上（底图空白）。
@@ -302,10 +450,11 @@ export function MapView({
             {...(spotKey ? { spotKey } : {})}
             {...(onClearSpot ? { onClearSpot } : {})}
             onSelectPlace={selectPlace}
+            onAnchorChange={handleAnchorChange}
           />
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
 

@@ -1,7 +1,7 @@
 /**
- * QA 独立复核 · 启动健壮性（BUG-08 回归基线）。
+ * QA 独立复核 · 启动健壮性。
  * ---------------------------------------------------------------
- * 缺陷 BUG-08：数据层初始化失败时，App **永久卡在转圈**，既无错误提示也无重试入口。
+ * 数据层初始化失败时，App **永久卡在转圈**，既无错误提示也无重试入口。
  *
  * 修复后语义：有本地会话 + 服务端不可达 → **应用级错误页（错误提示 + 重试）**；
  * 网络恢复后点「重试」重新校验会话并进入 `/plans`。
@@ -22,43 +22,43 @@ const { SessionProvider } = await import('../../src/hooks/useSession');
 const { persistSession } = await import('../../src/data/session');
 const { fakeServer } = await import('../support/fakeServer');
 
-describe('缺陷 BUG-08 · 服务端不可达时给出错误态 + 重试（不再永久转圈）', () => {
-  beforeEach(() => {
-    fakeServer.install();
-    fakeServer.reset();
-    localStorage.clear();
-    const { token, user } = fakeServer.loginAs('qa@example.com');
-    persistSession({ token, user });
-  });
+describe('服务端不可达时给出错误态 + 重试（不再永久转圈）', () => {
+ beforeEach(() => {
+ fakeServer.install();
+ fakeServer.reset();
+ localStorage.clear();
+ const { token, user } = fakeServer.loginAs('qa@example.com');
+ persistSession({ token, user });
+ });
 
-  afterEach(() => {
-    cleanup();
-    fakeServer.uninstall();
-  });
+ afterEach(() => {
+ cleanup();
+ fakeServer.uninstall();
+ });
 
-  it('有会话 + 网络错误 → 错误提示 + 重试；恢复后点重试进入 /plans', { timeout: 30000 }, async () => {
-    fakeServer.setOffline(true);
-    render(
-      <MemoryRouter initialEntries={['/login']}>
-        <SessionProvider>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/plans" element={<PlanListPage />} />
-          </Routes>
-        </SessionProvider>
-      </MemoryRouter>,
-    );
+ it('有会话 + 网络错误 → 错误提示 + 重试；恢复后点重试进入 /plans', { timeout: 30000 }, async () => {
+ fakeServer.setOffline(true);
+ render(
+ <MemoryRouter initialEntries={['/login']}>
+ <SessionProvider>
+ <Routes>
+ <Route path="/login" element={<LoginPage />} />
+ <Route path="/plans" element={<PlanListPage />} />
+ </Routes>
+ </SessionProvider>
+ </MemoryRouter>,
+ );
 
-    // 不再是「正在准备本地数据…」转圈：应出现错误 + 重试。
-    const errorPage = await screen.findByTestId('bootstrap-error', {}, { timeout: 8000 });
-    const body = document.body.textContent ?? '';
-    expect(body.includes('正在准备本地数据')).toBe(false);
-    expect(errorPage.textContent).toContain('无法连接服务器');
-    expect(screen.getByTestId('bootstrap-retry')).toBeTruthy();
+ // 不再是「正在准备本地数据…」转圈：应出现错误 + 重试。
+ const errorPage = await screen.findByTestId('bootstrap-error', {}, { timeout: 8000 });
+ const body = document.body.textContent ?? '';
+ expect(body.includes('正在准备本地数据')).toBe(false);
+ expect(errorPage.textContent).toContain('无法连接服务器');
+ expect(screen.getByTestId('bootstrap-retry')).toBeTruthy();
 
-    // 网络恢复 → 重试 → 进入计划列表。
-    fakeServer.setOffline(false);
-    fireEvent.click(screen.getByTestId('bootstrap-retry'));
-    await waitFor(() => expect(screen.getByText('我的旅行计划')).toBeTruthy(), { timeout: 10000 });
-  });
+ // 网络恢复 → 重试 → 进入计划列表。
+ fakeServer.setOffline(false);
+ fireEvent.click(screen.getByTestId('bootstrap-retry'));
+ await waitFor(() => expect(screen.getByText('我的旅行计划')).toBeTruthy(), { timeout: 10000 });
+ });
 });

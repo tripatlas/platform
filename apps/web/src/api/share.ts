@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 【红线】分享内容**只含行程域**：
  * - 公开分享的响应是 `PublicPlanDTO`，顶层字段集固定为
- *   `{plan_public, itinerary, budget_items, public_meta}`；
+ * `{plan_public, itinerary, budget_items, public_meta}`；
  * - 账单、结算、票据、成员联系方式**一律不出现**；
  * - 分享页**只读**，不提供分享按钮（避免二次分享）。
  *
@@ -116,7 +116,7 @@ function fromShareLinkWire(raw: unknown): ShareLinkMeta {
 /**
  * 创建选项 → 服务端请求体（**显式白名单**）。
  *
- * 【为什么单独抽一个纯函数】服务端 schema 是 `.strict()`：多一个键直接 400。
+ * 【为什么单独抽一个纯函数】服务端 schema 是 `.strict`：多一个键直接 400。
  * 这里做白名单映射，保证「不认识的字段不会被顺手发上去」。
  *
  * @param options 数据层选项。

@@ -5,7 +5,7 @@
  * 这里只做两件事：
  * 1. 把平台的 `Plan` 实体适配成共享包的 `PlanBasics`；
  * 2. **入口坐标纠偏一次** —— 对合并后的行程调用 `normalizeTripCrs`，把入口处
- *    标了 `wgs84` 的地点转成 GCJ-02（之后全链路零转换）。
+ * 标了 `wgs84` 的地点转成 GCJ-02（之后全链路零转换）。
  */
 
 import { mergeImportedTrip as mergeShared, type ImportMergeResult } from '@tripatlas/shared/merge';

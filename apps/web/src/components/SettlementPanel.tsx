@@ -1,7 +1,7 @@
 /**
  * 结算面板（净额表 + 最少转账清单）。
  * ---------------------------------------------------------------
- * 【口径来源】全部数值来自 `@tripatlas/shared/split` 的 `settle()`，
+ * 【口径来源】全部数值来自 `@tripatlas/shared/split` 的 `settle`，
  * 本组件**不做任何金额计算**，只负责展示。
  *
  * 【角色可见性】participant 只有「查看自己的应付/已付/净额」这一条能力，
@@ -13,7 +13,7 @@ import { money } from '../lib/format';
 
 /** 结算面板属性。 */
 export interface SettlementPanelProps {
-  /** 结算结果（`settle()` 的产物）。 */
+  /** 结算结果（`settle` 的产物）。 */
   settlement: Settlement;
   /** 成员列表（用于显示昵称）。 */
   members: readonly Member[];

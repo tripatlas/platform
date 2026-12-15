@@ -25,6 +25,7 @@ import { summarizeBudget } from '@tripatlas/shared/budget';
 import { avgOf, yuanToCents } from '@tripatlas/shared/money';
 import { SPLIT_MODE_LABELS } from '@tripatlas/shared/constants';
 import { ExpenseForm } from '../components/ExpenseForm';
+import { ReceiptDialog } from '../components/ReceiptDialog';
 import { SettlementPanel } from '../components/SettlementPanel';
 import { EmptyState } from '../components/EmptyState';
 import { useAsyncData } from '../hooks/useAsyncData';
@@ -35,7 +36,7 @@ import {
   createExpense,
   deleteExpense,
   getActiveItinerary,
-  listExpenses,
+  listExpensesAll,
   listMembers,
   restoreExpense,
   safeTravelers,
@@ -64,12 +65,13 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
   const [categoryFilter, setCategoryFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
+  const [receiptExpense, setReceiptExpense] = useState<Expense | null>(null);
   const [undoExpenseId, setUndoExpenseId] = useState<string | null>(null);
   /** 写操作失败提示（Snackbar）。 */
   const [actionError, setActionError] = useState<string | null>(null);
 
   const { data: expenses, reload, error: expensesError } = useAsyncData<Expense[]>(
-    () => listExpenses(planId),
+    () => listExpensesAll(planId),
     [planId],
   );
   const { data: members, error: membersError } = useAsyncData<Member[]>(
@@ -88,7 +90,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
   /** 双人均口径统计。 */
   const stats = useMemo(() => computePersonalStats(rows, teamMembers), [rows, teamMembers]);
   /** 结算。 */
-  const settlement = useMemo(() => computeSettlement(rows, teamMembers), [rows, teamMembers]);
+  const settlement = useMemo(() => computeSettlement(rows), [rows]);
   /** 我自己的净额（参与角色唯一可见的结算口径）。 */
   const myNet = useMemo(() => {
     const id = permissions.myMemberId;
@@ -122,7 +124,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
         buckets.set(key, { name: '行程外', actual: 0, estimated: 0 });
       }
       const bucket = buckets.get(key);
-      if (bucket) bucket.actual += expense.amount;
+      if (bucket) bucket.actual += expense.amount_cny ?? expense.amount;
     }
     for (const [key, bucket] of buckets) {
       if (key === '__outside__') outside = bucket.actual;
@@ -133,7 +135,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
   /** 当前视图可见的账单。 */
   const visibleExpenses = useMemo(() => {
     let list = rows;
-    if (!permissions.can('C09')) {
+    if (!permissions.can('expense:others_detail')) {
       // 参与角色看不到他人分摊明细 → 只看自己付款的。
       list = list.filter((expense) => expense.payer_id === permissions.myMemberId);
     }
@@ -142,7 +144,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
     return list;
   }, [rows, permissions, phaseFilter, categoryFilter]);
 
-  const canSeeTeam = permissions.can('C08') && permissions.can('C10');
+  const canSeeTeam = permissions.can('expense:team_summary') && permissions.can('settlement:view');
   const effectiveView = canSeeTeam ? view : 'personal';
 
   /** 打开「记一笔」（新增）。 */
@@ -173,7 +175,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
     }
   };
 
-  /** 删除账单（软删除，10 秒内可撤销）。 */
+  /** 删除账单（软删除，可在提示条消失前撤销）。 */
   const handleDelete = async (expenseId: string): Promise<void> => {
     try {
       await deleteExpense(planId, expenseId);
@@ -226,7 +228,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
           <SettlementPanel
             settlement={settlement}
             members={teamMembers}
-            selfOnly={!permissions.can('C10')}
+            selfOnly={!permissions.can('settlement:view')}
             currentMemberId={permissions.myMemberId}
           />
         </Paper>
@@ -239,7 +241,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             <Tab label="个人账单" value="personal" />
           </Tabs>
           <div style={{ flex: 1 }} />
-          {permissions.can('C05') ? (
+          {permissions.can('expense:create') ? (
             <Button
               variant="contained"
               size="small"
@@ -289,8 +291,6 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             compact
             title="还没有账单"
             description="记录第一笔支出，App 会按均分 / 指定金额 / 比例 / 排除成员自动分摊。"
-            actionLabel={permissions.can('C05') ? '＋ 记一笔' : undefined}
-            onAction={handleOpenCreate}
           />
         ) : (
           <Paper variant="outlined" sx={{ p: 2 }}>
@@ -327,6 +327,13 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
                           justifyContent: 'flex-end',
                         }}
                       >
+                        <Button
+                          size="small"
+                          onClick={() => setReceiptExpense(expense)}
+                          data-testid={`receipt-expense-${expense.id}`}
+                        >
+                          票据{expense.receipts && expense.receipts.length > 0 ? `(${expense.receipts.length})` : ''}
+                        </Button>
                         {permissions.canEditExpense(expense) ? (
                           <Button
                             size="small"
@@ -364,7 +371,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
           只有拥有该能力的角色可见；参与角色只看自己的应付/已付/净额，
           以及**不含金额**的团队账单数。
         */}
-        {permissions.can('C08') ? (
+        {permissions.can('expense:team_summary') ? (
           <Paper variant="outlined" sx={{ p: 2 }}>
             <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>团队总支出</div>
             <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent)' }}>
@@ -495,7 +502,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
           「结算建议」（全局最少转账清单）属于**全局结算**，
           只有拥有该能力的角色可见；参与角色只看到自己的净额。
         */}
-        {permissions.can('C10') ? (
+        {permissions.can('settlement:view') ? (
           <Paper variant="outlined" sx={{ p: 2 }}>
             <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>结算建议</div>
             {settlement.transfers.length === 0 ? (
@@ -540,6 +547,17 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             关闭
           </Button>
         }
+      />
+
+      <ReceiptDialog
+        open={receiptExpense !== null}
+        planId={planId}
+        expense={receiptExpense}
+        canUpload={permissions.can('expense:create')}
+        onClose={() => setReceiptExpense(null)}
+        onUploaded={async () => {
+          await reload();
+        }}
       />
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} maxWidth="sm" fullWidth>

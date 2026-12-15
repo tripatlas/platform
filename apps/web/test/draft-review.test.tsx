@@ -1,5 +1,5 @@
 /**
- * 草稿评审与预览（R6）测试。
+ * 草稿评审与预览测试。
  * ---------------------------------------------------------------
  * 要证明的事：
  * 1. 影响范围**按天分组**，只列改过的天；
@@ -7,7 +7,7 @@
  * 3. 点改过的天 → 对应 `article.daycard` 被加高亮类；
  * 4. 打回生成**可直接粘贴**的回话（含被拒的部分 / 基准版本），复制走 clipboard；
  * 5. 过期草稿顶部提示「已过期」且禁用采纳；
- * 6. 页面文本不出现内部术语（P1/P2/P3、L0–L3、JSON Patch、ops、MCP、连接器）。
+ * 6. 页面文本不出现内部术语（、L0–L3、JSON Patch、ops、MCP、连接器）。
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -139,7 +139,7 @@ beforeEach(() => {
   vi.mocked(draftsApi.get).mockResolvedValue(makeDraft());
   // 基准 v5 存在；当前最新 v7。
   vi.mocked(listVersions).mockResolvedValue([makeVersion(7), makeVersion(6), makeVersion(5)]);
-  // 基准版本详情（页面由摘要命中 v5 后再取 I02）。
+  // 基准版本详情（页面由摘要命中 v5 后再取）。
   vi.mocked(getVersionDetail).mockResolvedValue(makeVersion(5));
 });
 
@@ -147,7 +147,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('R6 · 影响范围按天分组', () => {
+describe('影响范围按天分组', () => {
   it('只列改过的天（第 3、4 天），没改的第 1 天不出现', async () => {
     renderPage();
     const card = await screen.findByTestId('draft-review-impact');
@@ -163,7 +163,7 @@ describe('R6 · 影响范围按天分组', () => {
   });
 });
 
-describe('R6 · 三视图预览', () => {
+describe('三视图预览', () => {
   it('改后 / 改前 / 滑动对照都能渲染（都用平台原生渲染）', async () => {
     renderPage();
     await screen.findByTestId('preview-pane');
@@ -183,7 +183,7 @@ describe('R6 · 三视图预览', () => {
   });
 });
 
-describe('R6 · 变更高亮', () => {
+describe('变更高亮', () => {
   it('点「第 3 天」→ 对应 daycard 被加高亮类', async () => {
     const scrollSpy = vi.fn();
     // jsdom 通常没有 scrollIntoView，先打桩。
@@ -200,7 +200,7 @@ describe('R6 · 变更高亮', () => {
   });
 });
 
-describe('R6 · 打回话术', () => {
+describe('打回话术', () => {
   it('生成可直接粘贴的回话，并调用打回接口、复制走 clipboard', async () => {
     renderPage();
     await screen.findByTestId('draft-review-reject');
@@ -229,7 +229,7 @@ describe('R6 · 打回话术', () => {
   });
 });
 
-describe('R6 · 过期草稿', () => {
+describe('过期草稿', () => {
   it('顶部提示已过期，仍可查看改后但禁用采纳', async () => {
     vi.mocked(draftsApi.get).mockResolvedValue(makeDraft({ expired: true }));
     renderPage();
@@ -242,7 +242,7 @@ describe('R6 · 过期草稿', () => {
   });
 });
 
-describe('R6 · 文案门禁', () => {
+describe('文案门禁', () => {
   it('页面文本不出现内部术语', async () => {
     const { container } = renderPage();
     await screen.findByTestId('draft-review-impact');

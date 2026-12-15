@@ -2,12 +2,12 @@
  * API 传输层（唯一一处直接接触 `fetch` 的地方）。
  * ---------------------------------------------------------------
  * - 路径 / 方法 / 入参 / 出参 **严格对齐服务端接口清单**；
- *   前端不自行发明接口约定；若后端实现与此不一致，应当由后端改，
- *   而不是前端私改。
+ * 前端不自行发明接口约定；若后端实现与此不一致，应当由后端改，
+ * 而不是前端私改。
  * - 鉴权令牌通过 `Authorization: Bearer <token>` 传递；
- *   分享页口令通过 `x-share-password` 头传递（**绝不放进 URL**）。
+ * 分享页口令通过 `x-share-password` 头传递（**绝不放进 URL**）。
  * - 本模块只负责把失败翻译成 `ApiError`，不做任何降级判断
- *   （Web 端唯一数据源 = 服务端数据库，服务端不可达即报错，由页面呈现重试）。
+ * （Web 端唯一数据源 = 服务端数据库，服务端不可达即报错，由页面呈现重试）。
  */
 
 import type { User } from '../data/types';
@@ -42,10 +42,10 @@ export class ApiError extends Error {
  *
  * 三档优先级：
  * 1. 显式绝对地址（`https://api.example.com`）→ 原样使用（跨源部署，需服务端
- *    `CORS_ORIGINS` 白名单放行本前端来源）；
+ * `CORS_ORIGINS` 白名单放行本前端来源）；
  * 2. 显式相对路径（`/api-proxy`）→ 拼到当前 `origin`（同源反代）；
  * 3. **未配置** → 生产取 `window.location.origin`（同源托管：镜像里的 server
- *    同时提供 UI 与 API），开发态退回 `http://localhost:8080`（`vite dev` 在 5173）。
+ * 同时提供 UI 与 API），开发态退回 `http://localhost:8080`（`vite dev` 在 5173）。
  *
  * 【为什么不能简单回退到 `http://localhost:8080`】生产同源部署时，那会让**远端用户**
  * 把请求打到自己的机器（页面能开、接口全挂，且表现为「本地模式」而不是报错）。
@@ -195,7 +195,7 @@ function extractMessage(payload: unknown): string | undefined {
 /**
  * 上传 multipart 表单（票据上传）。
  *
- * 不能复用 `request()` —— 它固定以 JSON 序列化请求体。
+ * 不能复用 `request` —— 它固定以 JSON 序列化请求体。
  *
  * @param path 路径
  * @param form 表单数据
@@ -218,6 +218,33 @@ export async function uploadMultipart<T>(path: string, form: FormData): Promise<
     throw new ApiError(response.status, extractMessage(safeJsonParse(text)) ?? '上传失败');
   }
   return (text ? safeJsonParse(text) : null) as T;
+}
+
+/**
+ * 下载需要登录鉴权的二进制资源（例如票据文件）。
+ *
+ * @param path 接口路径
+ * @returns 文件内容
+ */
+export async function downloadBlob(path: string): Promise<Blob> {
+  const url = new URL(path.startsWith('/') ? path : `/${path}`, API_BASE_URL);
+  const headers: Record<string, string> = {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), { headers });
+  } catch (error) {
+    throw new ApiError(0, `网络不可用：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    throw new ApiError(
+      response.status,
+      extractMessage(safeJsonParse(text)) ?? `下载失败（HTTP ${response.status}）`,
+      extractCode(safeJsonParse(text)),
+    );
+  }
+  return response.blob();
 }
 
 /* ── 认证 ─────────────────────────────────────────────────────────── */

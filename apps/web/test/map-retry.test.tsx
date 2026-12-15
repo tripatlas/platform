@@ -8,7 +8,7 @@
  * 本文件只验证四件事：
  * 1. 已配置凭证但建图失败 → 出现 `map-retry`；
  * 2. 点它 → `createMap` 被**再次调用**（1 → 2），而不是只换个文案；
- * 3. 压根没配 key（`isMapConfigured()` 为 false）→ **不出现**按钮（重试没有意义）；
+ * 3. 压根没配 key（`isMapConfigured` 为 false）→ **不出现**按钮（重试没有意义）；
  * 4. 点击后到该次 `createMap` settle 之前，按钮 `disabled` + 文案「重新加载中…」。
  */
 
@@ -115,7 +115,7 @@ describe('降级条的「重新加载地图」按钮', () => {
     expect(screen.getByTestId('map-sketch')).toBeTruthy();
   });
 
-  it('压根没配 key（isMapConfigured() 为 false）→ 不出现 map-retry', async () => {
+  it('压根没配 key（isMapConfigured 为 false）→ 不出现 map-retry', async () => {
     // 默认适配器（腾讯）在 jsdom 里没有安全配置 → 未配置
     expect(isMapConfigured()).toBe(false);
 

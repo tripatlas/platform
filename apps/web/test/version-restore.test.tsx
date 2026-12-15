@@ -1,8 +1,8 @@
 /**
- * R1 · 版本语义（Web 侧，服务端直读）。
+ * 版本语义（Web 侧，服务端直读）。
  * ---------------------------------------------------------------
  * - 切到历史版本 → 页头常驻横幅；「设为当前」→ 版本列表多一条「回退自 vN」并自动切到新版本；
- * - 没有 C03 的用户看不到「设为当前」。
+ * - 没有 itinerary:write 的用户看不到「设为当前」。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -42,7 +42,7 @@ function fakeVersion(versionNo: number, source: ItineraryVersion['source'] = 'im
   };
 }
 
-describe('R1 · 版本横幅与「设为当前」（服务端直读）', () => {
+describe('版本横幅与「设为当前」（服务端直读）', () => {
   beforeEach(() => {
     fakeServer.install();
     fakeServer.reset();
@@ -101,8 +101,8 @@ describe('R1 · 版本横幅与「设为当前」（服务端直读）', () => {
   });
 });
 
-describe('R1 · 入口按权限显隐', () => {
-  it('没有 onRestore（无 C03）时不渲染「设为当前」', () => {
+describe('入口按权限显隐', () => {
+  it('没有 onRestore（无 itinerary:write）时不渲染「设为当前」', () => {
     render(
       <VersionSwitcher
         versions={[fakeVersion(2), fakeVersion(1)]}

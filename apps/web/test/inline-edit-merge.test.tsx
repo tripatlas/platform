@@ -1,13 +1,13 @@
 /**
- * M3 · 30 秒窗口合并（连续改 5 处 → 只落 1 个版本）。
+ * 30 秒窗口合并（连续改 5 处 → 只落 1 个版本）。
  * ---------------------------------------------------------------
- * 验收口径（规格 R2 · 版本合并）：
+ * 验收口径（规格 版本合并）：
  * - 从**第一次**改动开始计时；
  * - 窗口内的连续改动合并成**一个**版本（`source = 'manual'`）；
  * - 窗口到期才落库，落库前一直是本地缓冲（界面已有改动，但版本列表没变）。
  *
  * 【为什么用假计时器】30 秒不能真等。`useItineraryEditing` 的缺省计时器是
- * 运行时取 `globalThis.setTimeout`，因此 `vi.useFakeTimers()` 能精确接管。
+ * 运行时取 `globalThis.setTimeout`，因此 `vi.useFakeTimers` 能精确接管。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ vi.mock('../src/data/repository', () => {
   let seq = 0;
   return {
     listExpenses: vi.fn(async () => []),
+    listExpensesAll: vi.fn(async () => []),
     computeShares: vi.fn(() => []),
     createExpense: vi.fn(async () => undefined),
     sharesToRecord: vi.fn(() => ({})),
@@ -47,7 +48,7 @@ const { ItineraryTab } = await import('../src/pages/ItineraryTab');
 const { saveItineraryVersion } = await import('../src/data/repository');
 const { DEFAULT_MERGE_WINDOW_MS, EDIT_SAVE_NOTE } = await import('../src/hooks/useItineraryEditing');
 const { TEXT_INPUT_TESTID } = await import('../src/lib/inlineEdit');
-const { buildEditTrip, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
+const { buildEditTrip, enterEditMode, makePermissions, makePlan, makeShell, makeVersion, textHostOfEid } =
   await import('./support/editHarness');
 
 const saveMock = vi.mocked(saveItineraryVersion);
@@ -59,6 +60,7 @@ function renderTab(): { container: HTMLElement } {
   const utils = render(
     <ItineraryTab planId="plan_edit" plan={makePlan()} permissions={makePermissions(true)} shell={shell} />,
   );
+  enterEditMode(utils.container);
   return utils;
 }
 
@@ -80,7 +82,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('M3 · 30 秒窗口合并为一个版本', () => {
+describe('30 秒窗口合并为一个版本', () => {
   it('连续改 5 处（总计不到 30 秒）→ saveItineraryVersion 只被调用 1 次，source = manual', async () => {
     vi.useFakeTimers();
     saveMock.mockClear();

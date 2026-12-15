@@ -483,7 +483,7 @@ p {
 }
 
 /* ══════════ 响应式布局工具类（全站唯一口径） ══════════
- * 断点只有两档：≤900px 单列 / 收紧，≤420px 进一步收紧（375px 是硬指标）。
+ * 断点只有两档：≤768px 单列 / 收紧，≤420px 进一步收紧（375px 是硬指标）。
  * 页面里不再写内联固定 gridTemplateColumns；表格统一包 `.ta-tablewrap`。
  */
 
@@ -638,8 +638,7 @@ p {
 }
 
 .ta-rec__node--current {
-  box-shadow: inset 3px 0 0 var(--accent);
-  padding-left: 6px;
+  /* 当前节点只作为记账定位，不改变行程节点排版。 */
 }
 
 .ta-rec__node--skipped .spot,
@@ -648,11 +647,19 @@ p {
 }
 
 .ta-rec__panel {
-  margin-top: 8px;
-  padding: 10px;
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(78vh, 560px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--card);
+  box-shadow: var(--shadow-lg);
   box-sizing: border-box;
 }
 
@@ -666,6 +673,58 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.ta-rec__title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ta-rec__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.ta-rec__modes {
+  display: grid;
+  gap: 6px;
+}
+
+.ta-rec__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.ta-rec__extra {
+  display: grid;
+  grid-template-columns: 64px 72px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.ta-rec__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ta-rec__hint {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ta-rec__close {
@@ -721,7 +780,7 @@ p {
 }
 
 .ta-rec__note {
-  margin-top: 2px;
+  min-width: 0;
 }
 
 .ta-rec__chips {
@@ -768,13 +827,19 @@ p {
   position: relative;
 }
 
-/* 地图点击看板（落点 / 看点）：与参考设计 InfoWindow 同口径，内容来自行程数据 */
+.ta-mapview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 地图点击看板（落点 / 看点）：默认锚定在标记上方，贴边时翻转并夹在容器内 */
 .ta-map-popup {
   position: absolute;
-  left: 12px;
-  bottom: 52px;
   z-index: 6;
-  max-width: min(300px, calc(100% - 24px));
+  max-width: min(300px, calc(100% - 16px));
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -783,6 +848,29 @@ p {
   font-size: 12px;
   line-height: 1.65;
   color: var(--body-ink, var(--ink));
+}
+.ta-map-popup--docked {
+  left: 12px;
+  bottom: 52px;
+}
+.ta-map-popup[data-placement]::after {
+  content: '';
+  position: absolute;
+  left: var(--ta-popup-arrow, 50%);
+  width: 10px;
+  height: 10px;
+  background: var(--card);
+  transform: translateX(-50%) rotate(45deg);
+}
+.ta-map-popup[data-placement='top']::after {
+  bottom: -6px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.ta-map-popup[data-placement='bottom']::after {
+  top: -6px;
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .ta-map-popup__head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .ta-map-popup__head b { flex: 1; min-width: 0; }
@@ -973,7 +1061,7 @@ p {
 
 /* ══════════ 窄屏 ══════════ */
 
-@media (max-width: 900px) {
+@media (max-width: 768px) {
   :root {
     --ta-gutter: 14px;
     --ta-header-h: 56px;
@@ -1134,6 +1222,21 @@ p {
   .ta-user span.ta-user__name {
     display: none;
   }
+
+  .ta-rec__panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--ta-tabbar-h) + env(safe-area-inset-bottom));
+    z-index: 50;
+    margin: 0;
+    width: auto;
+    max-height: min(70vh, 560px);
+    overflow-y: auto;
+    border-radius: 14px 14px 0 0;
+    padding: 12px 14px;
+    box-shadow: var(--shadow-lg);
+  }
 }
 
 @media (max-width: 420px) {
@@ -1150,20 +1253,6 @@ p {
 
   .ta-user {
     padding: 2px;
-  }
-
-  .ta-rec__panel {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: calc(var(--ta-tabbar-h) + env(safe-area-inset-bottom));
-    z-index: 50;
-    margin: 0;
-    max-height: 70vh;
-    overflow-y: auto;
-    border-radius: 14px 14px 0 0;
-    padding: 12px 14px;
-    box-shadow: var(--shadow-lg);
   }
 
   .ta-chipgrid {

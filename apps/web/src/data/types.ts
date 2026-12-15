@@ -104,11 +104,11 @@ export type ItineraryVersionSource = 'manual' | 'import' | 'legacy' | 'ai' | 're
 export type ItineraryImportLevel = 'L0' | 'L1' | 'L2' | 'L3';
 
 /**
- * 行程版本**摘要**（服务端 I01 的 `versions[]` / `active` 形状 —— 不含正文）。
+ * 行程版本**摘要**（服务端 的 `versions[]` / `active` 形状 —— 不含正文）。
  *
- * 【为什么分「摘要 / 详情」】服务端 I01 的 `versions[]` 只给摘要，
+ * 【为什么分「摘要 / 详情」】服务端 的 `versions[]` 只给摘要，
  * 只有 `active` 版本的正文内联在响应顶层 `data/phases`；历史版本要正文必须再走
- * I02。因此 Web 侧也区分这两种形状：列表 / 切换器只需要摘要，渲染才需要详情。
+ *。因此 Web 侧也区分这两种形状：列表 / 切换器只需要摘要，渲染才需要详情。
  */
 export interface ItineraryVersionSummary {
   id: string;
@@ -128,7 +128,7 @@ export interface ItineraryVersionSummary {
   created_by?: string | null;
 }
 
-/** 行程版本**详情**（I02 / I03 形状 —— 带正文 `data` 与 `phases`）。 */
+/** 行程版本**详情**（形状 —— 带正文 `data` 与 `phases`）。 */
 export interface ItineraryVersionDetail extends ItineraryVersionSummary {
   /** 所属计划 id（服务端版本视图不含该字段，故可选，消费方不依赖）。 */
   plan_id?: string;
@@ -191,7 +191,7 @@ export interface ShareLinkCreated extends ShareLinkMeta {
  * 【红线 · 分享数据的物理隔离】顶层字段集**固定**为
  * `{plan_public, itinerary, budget_items, public_meta}`：
  * - `plan_public` —— 标题 / 副标题 / 基础信息（+ 可选的成员**昵称**列表）；
- * - `itinerary`   —— 行程域实体（不含预算估算）；
+ * - `itinerary` —— 行程域实体（不含预算估算）；
  * - `budget_items`—— **仅当** `include_budget = true` 时出现，否则整个键不存在；
  * - `public_meta` —— 分享元信息（含 `read_only: true`）。
  *

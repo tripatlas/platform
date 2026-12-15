@@ -1,7 +1,7 @@
 /**
- * M3 · 权限：没有 C03 就完全无感。
+ * 权限：没有 itinerary:write 就完全无感。
  * ---------------------------------------------------------------
- * 验收口径（规格 R2 · 可编辑判定）：participant / 匿名访客**看不到任何编辑入口** ——
+ * 验收口径（规格 可编辑判定）：participant / 匿名访客**看不到任何编辑入口** ——
  * 不出现输入框、不出现行内「+」、不出现顶部编辑状态条与「撤销」。
  *
  * 【为什么要专门测"连 hover 提示都不该出现"】注入的按钮是 DOM 里的真实节点，
@@ -14,6 +14,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../src/data/repository', () => ({
   listExpenses: vi.fn(async () => []),
+  listExpensesAll: vi.fn(async () => []),
   computeShares: vi.fn(() => []),
   createExpense: vi.fn(async () => undefined),
   sharesToRecord: vi.fn(() => ({})),
@@ -41,7 +42,7 @@ function renderTab(allowed: boolean, role: 'owner' | 'participant' | null): HTML
   return container;
 }
 
-describe('M3 · 编辑权限（C03）', () => {
+describe('编辑权限（itinerary:write）', () => {
   it('participant：点正文不出输入框，也没有「+」与撤销条', () => {
     const container = renderTab(false, 'participant');
 
@@ -68,8 +69,14 @@ describe('M3 · 编辑权限（C03）', () => {
     expect(screen.queryAllByTestId(ADD_PLACE_TESTID)).toHaveLength(0);
   });
 
-  it('owner：同样的点击就会出现输入框与「+」（对照组）', () => {
+  it('owner：默认只读，点「编辑行程」后才会出现输入框与「+」', () => {
     const container = renderTab(true, 'owner');
+    fireEvent.click(textHostOfEid(container, 'day:1:slot:morning'));
+    expect(screen.queryByTestId(TEXT_INPUT_TESTID)).toBeNull();
+    expect(screen.queryAllByTestId(ADD_PLACE_TESTID)).toHaveLength(0);
+    expect(screen.getByTestId('itinerary-readonly-hint')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('itinerary-edit-toggle'));
     fireEvent.click(textHostOfEid(container, 'day:1:slot:morning'));
     expect(screen.getByTestId(TEXT_INPUT_TESTID)).toBeTruthy();
     expect(screen.queryAllByTestId(ADD_PLACE_TESTID).length).toBeGreaterThan(0);

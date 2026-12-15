@@ -42,13 +42,13 @@ describe('响应式结构约定', () => {
     }
   });
 
-  it('全局 CSS 断点只有 900 / 420 两档，并定义统一工具类', () => {
+  it('全局 CSS 断点只有 768 / 420 两档，并定义统一工具类', () => {
     const css = cssFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
     const breakpoints = [...css.matchAll(/@media\s*\(\s*max-width\s*:\s*([^)]+)\)/g)].map(
       (match) => match[1]!.trim(),
     );
     expect(breakpoints.length).toBeGreaterThanOrEqual(2);
-    expect([...new Set(breakpoints)].sort()).toEqual(['420px', '900px']);
+    expect([...new Set(breakpoints)].sort()).toEqual(['420px', '768px']);
 
     for (const className of [
       '.ta-grid2',
@@ -62,8 +62,8 @@ describe('响应式结构约定', () => {
     ]) {
       expect(css, `global.css 缺少 ${className}`).toContain(className);
     }
-    // 窄屏单列：.ta-grid2 / .ta-pair 在 900 断点内改为单列
-    const mobile = css.slice(css.indexOf('@media (max-width: 900px)'));
+    // 窄屏单列：.ta-grid2 / .ta-pair 在 768 断点内改为单列
+    const mobile = css.slice(css.indexOf('@media (max-width: 768px)'));
     expect(mobile).toContain('.ta-grid2');
     expect(mobile).toContain('.ta-pair');
   });

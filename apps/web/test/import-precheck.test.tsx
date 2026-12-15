@@ -31,7 +31,7 @@ function makeIssue(overrides: Partial<ImportIssue>): ImportIssue {
   };
 }
 
-/** 参考数据的解析结果（迁移 → P3 通道解析）。 */
+/** 参考数据的解析结果（迁移 → 通道解析）。 */
 function parseReference(): ReturnType<typeof parseImport> {
   const trip = migrateLegacy(rawLegacy as never, {
     travelers: 3,

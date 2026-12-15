@@ -6,10 +6,10 @@
  * 这一份 `TripData`，改完之后仍然是渲染器自己把新数据画出来。
  *
  * 【本文件负责三件事】
- * 1. 把权限（`C03`）翻译成 `enabled`，交给编辑缓冲 hook 与 DOM 交互层
- *    —— 无权限时**一个监听器都不挂、一个按钮都不注入**；
+ * 1. 把权限（`itinerary:write`）翻译成 `enabled`，交给编辑缓冲 hook 与 DOM 交互层
+ * —— 无权限时**一个监听器都不挂、一个按钮都不注入**；
  * 2. 把 DOM 事件（文字提交 / 拖拽 / 「+」/ 方式标签 / 点 chip）
- *    翻译成 `@tripatlas/shared/edit` 的纯函数变换；
+ * 翻译成 `@tripatlas/shared/edit` 的纯函数变换；
  * 3. 顶部一条轻量状态条（未保存 / 已保存 / 失败重试 / 撤销）。
  *
  * 【版本与筛选】版本切换、导入、导出都在页头（`PlanDetailPage`）；
@@ -37,6 +37,7 @@ import { TripSurface, type TripNodeDetail } from '../components/TripSurface';
 import { RecordOverlay } from '../components/RecordOverlay';
 import { PlaceDetailPanel } from '../components/PlaceDetailPanel';
 import { AiDrawer } from '../components/AiDrawer';
+import { Icon } from '../components/Icon';
 import { useTripShell, type TripShell } from '../hooks/useTripShell';
 import { useItineraryEditing } from '../hooks/useItineraryEditing';
 import { useLiveRecord } from '../hooks/useLiveRecord';
@@ -83,8 +84,11 @@ export function ItineraryTab({
   const shell = injected ?? fallback;
   const version = shell.state.version;
 
-  /** 只有拿到 `C03` 才出现编辑能力（participant / 匿名访客完全无感）。 */
-  const enabled = permissions.can('C03');
+  /** 只有拿到 `itinerary:write` 才显示编辑入口（participant / 匿名访客完全无感）。 */
+  const canWrite = permissions.can('itinerary:write');
+  /** 默认只读；点铅笔进入编辑模式后才挂载就地编辑，避免查看/定位时误改并产生版本。 */
+  const [editMode, setEditMode] = useState(false);
+  const enabled = canWrite && editMode;
 
   /** 落库成功后刷新版本列表，再切到新版本（顺序不能反，否则会被自动纠偏弹回）。 */
   const reload = shell.reload;
@@ -114,7 +118,7 @@ export function ItineraryTab({
    * 写的是**同一份账单**（`createExpense`），不新开第二套数据。
    */
   const tripData = editing.data ?? version?.data ?? null;
-  const canRecord = permissions.can('C05');
+  const canRecord = permissions.can('expense:create');
   /** 空行程占位：hook 必须无条件调用，`tripData` 为空时它只产出空节点序列。 */
   const emptyTrip = useMemo(() => buildEmptyTrip(), []);
   const live = useLiveRecord({
@@ -130,7 +134,7 @@ export function ItineraryTab({
     [tripData, live.expenses],
   );
 
-  /** 「和 AI 改」抽屉开合（取材需 C01，不跳页）。 */
+  /** 「和 AI 改」抽屉开合（取材需 itinerary:read，不跳页）。 */
   const [aiOpen, setAiOpen] = useState(false);
 
   /**
@@ -258,7 +262,7 @@ export function ItineraryTab({
           这个计划还没有行程。可以让平台内 AI 生成一版，也可以导入已有行程，或到「生成行程」页拿提示词与空白模板。
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {permissions.can('C03') ? (
+          {permissions.can('itinerary:write') ? (
             <>
               <Button
                 variant="contained"
@@ -289,13 +293,21 @@ export function ItineraryTab({
   /** 保存成功后的版本号（用于「已保存 vN」）。 */
   const savedNo = editing.lastSaved?.version_no;
 
+  const handleToggleEdit = (): void => {
+    if (editMode) {
+      void editingRef.current.flush().finally(() => setEditMode(false));
+      return;
+    }
+    setEditMode(true);
+  };
+
   /**
-   * 「和 AI 改」入口按钮（取材需 C01，编辑需 C03）。
+   * 「和 AI 改」入口按钮（取材需 itinerary:read，编辑需 itinerary:write）。
    *
-   * 同一个按钮只渲染一处：有 C03 时放进编辑工具条；只有 C01 时
+   * 同一个按钮只渲染一处：有 itinerary:write 时放进编辑工具条；只有 itinerary:read 时
    * 单独给一条轻量工具条 —— 这样所有成员都能取材，且不会出现两个同 testid 的按钮。
    */
-  const canMakeMaterial = permissions.can('C01');
+  const canMakeMaterial = permissions.can('itinerary:read');
   const aiButton = canMakeMaterial ? (
     <Button
       size="small"
@@ -309,7 +321,7 @@ export function ItineraryTab({
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {enabled ? (
+      {canWrite ? (
         <div
           data-testid="itinerary-edit-bar"
           style={{
@@ -322,6 +334,23 @@ export function ItineraryTab({
             borderBottom: '1px solid rgba(0,0,0,0.08)',
           }}
         >
+          <Button
+            size="small"
+            variant={editMode ? 'contained' : 'outlined'}
+            startIcon={<Icon name={editMode ? 'check' : 'pencil'} size={15} />}
+            data-testid="itinerary-edit-toggle"
+            aria-pressed={editMode}
+            onClick={handleToggleEdit}
+            disabled={editing.saving}
+            sx={{ minHeight: 30, py: 0.25, px: 1.25, fontSize: 12 }}
+          >
+            {editMode ? '完成编辑' : '编辑行程'}
+          </Button>
+          {!editMode ? (
+            <span className="ta-muted" data-testid="itinerary-readonly-hint">
+              只读查看 · 点击「编辑行程」后可修改
+            </span>
+          ) : null}
           {editing.dirty ? (
             <span data-testid="itinerary-edit-dirty" style={{ opacity: 0.75 }}>
               未保存的改动 · 30 秒后合并为一个版本
@@ -372,8 +401,8 @@ export function ItineraryTab({
         </div>
       ) : null}
 
-      {/* 只有 C01、没有 C03 的成员：单独一条轻量工具条，保证取材入口可见。 */}
-      {!enabled && aiButton ? (
+      {/* 只读成员（无 itinerary:write）仍需要单独一条工具条，保证取材入口可见。 */}
+      {!canWrite && aiButton ? (
         <div
           data-testid="itinerary-ai-bar"
           style={{

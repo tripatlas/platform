@@ -7,9 +7,9 @@
  *
  * 1. **先判断「真正该比的节点」**，再比 —— 判断依据见下方长注释；
  * 2. 用**递归节点级结构比对**（元素标签 / 属性集 / 文本节点），
- *    而不是字符串相等，因此不受属性顺序、空白、注释影响；
+ * 而不是字符串相等，因此不受属性顺序、空白、注释影响；
  * 3. **反证检查**：在 `src/` 全量检索「用 React 组件重画行程内容」的代码路径，
- *    给出文件:行号级证据，而不是只看 `TripSurface.tsx`。
+ * 给出文件:行号级证据，而不是只看 `TripSurface.tsx`。
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -95,7 +95,7 @@ function diffStructure(a: Node | null, b: Node | null, path: string): string[] {
     diffs.push(`${path}: 标签不同（A=${ea.tagName} B=${eb.tagName}）`);
   }
 
-  // M2：挂载后会给 DOM 追加稳定锚点 `data-eid`（DOM 侧投影层，不是渲染内容、
+  // 挂载后会给 DOM 追加稳定锚点 `data-eid`（DOM 侧投影层，不是渲染内容、
   // 也不改变任何文本/可见性）。比对结构时忽略这一个属性，其余属性/文本仍严格对齐。
   const attrsA = new Map(
     [...ea.attributes].filter((attr) => attr.name !== 'data-eid').map((attr) => [attr.name, attr.value]),
@@ -219,15 +219,15 @@ function rel(file: string): string {
  *
  * 判据设计说明（这里是踩过坑才定下来的）：
  * - ❌ 第一版判据是「扫 `src/` 全量看有没有 `trip.days.map` 这类集合遍历」。
- *   两个问题：① **假阳性** —— 数据层的白名单 DTO 构造器（例如遍历 `trip.days`
- *   剥掉 `note`）是**正当的数据变换**，不是「React 重画」；
- *   ② **可绕过** —— 把 `.map` 换成 `for...of` 就躲过去了，于是规则形同虚设，
- *   反而把人逼向更别扭的写法。
+ * 两个问题：① **假阳性** —— 数据层的白名单 DTO 构造器（例如遍历 `trip.days`
+ * 剥掉 `note`）是**正当的数据变换**，不是「React 重画」；
+ * ② **可绕过** —— 把 `.map` 换成 `for...of` 就躲过去了，于是规则形同虚设，
+ * 反而把人逼向更别扭的写法。
  * - ✅ 现在的判据：只查**渲染层**（`src/components/**` + `src/pages/**` 的 `.tsx`）
- *   是否引用了下列正文**字段**。数据层的 `.ts` 不在扫描范围 —— `.ts` 不产出 JSX，
- *   遍历行程集合是数据变换，不是渲染。
+ * 是否引用了下列正文**字段**。数据层的 `.ts` 不在扫描范围 —— `.ts` 不产出 JSX，
+ * 遍历行程集合是数据变换，不是渲染。
  * - ✅ 再配一条**运行时**校验（见「运行时：行程日标题的文本节点全部落在
- *   trip-render-host 之内」），那条**无法被写法绕过**。
+ * trip-render-host 之内」），那条**无法被写法绕过**。
  */
 const RENDER_CONTENT_FIELDS: Array<{ name: string; regex: RegExp }> = [
   { name: '行程日三段安排 day.slots', regex: /\.slots\b/ },
@@ -316,16 +316,16 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
   /**
    * 【该比哪个节点？判断依据】
    *
-   * 共享包 `renderTripHtml()` 产出的是一个**完整 HTML 文档**，其 body 内依次是：
-   *   `<style id="trip-tokens">` → `<style id="trip-css">` → `<div id="app">`
-   *   → `<script id="trip-data">` → `<script id="trip-map-data">` → `<script id="trip-renderer">`
+   * 共享包 `renderTripHtml` 产出的是一个**完整 HTML 文档**，其 body 内依次是：
+   * `<style id="trip-tokens">` → `<style id="trip-css">` → `<div id="app">`
+   * → `<script id="trip-data">` → `<script id="trip-map-data">` → `<script id="trip-renderer">`
    *
    * App 侧 `TripSurface` 的挂载行为对上述序列做了三处**刻意**的加工：
-   *   a) `<style id="trip-css">` 被抽出并加作用域后单独注入 → 不在宿主内；
-   *   b) `<script id="trip-renderer">` 被显式执行一次 → 会**重写** `#daylist` /
-   *      `#costsum` / `#costdetail` / `#costtypesum` 的 innerHTML；
-   *   c) `#app > #map` 的占位内容被清空，改由 `MapView` 接管（地图不属于渲染器职责，
-   *      渲染器只输出容器 + 序列化数据）。
+   * a) `<style id="trip-css">` 被抽出并加作用域后单独注入 → 不在宿主内；
+   * b) `<script id="trip-renderer">` 被显式执行一次 → 会**重写** `#daylist` /
+   * `#costsum` / `#costdetail` / `#costtypesum` 的 innerHTML；
+   * c) `#app > #map` 的占位内容被清空，改由 `MapView` 接管（地图不属于渲染器职责，
+   * 渲染器只输出容器 + 序列化数据）。
    *
    * 而 `<script id="trip-data">` / `#trip-map-data` 是**数据载体**而非「行程内容」。
    *
@@ -333,7 +333,7 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
    * - 比整个 body → 必然不等（a/b/c 三处加工）；
    * - 比整个 `#app` → 必然不等（c：地图占位被替换）；
    * - 比 `#side` → 正确：它是**行程内容的完整容器**（三个 Tab 的全部面板都在其中），
-   *   既不含数据载体，也不含被委派给 MapView 的地图容器，且 App 侧对它**不做任何改写**。
+   * 既不含数据载体，也不含被委派给 MapView 的地图容器，且 App 侧对它**不做任何改写**。
    *
    * 所以本文件的结论性断言是：**`#side` 子树结构等价** + **`#app` 根属性等价**。
    */
@@ -499,8 +499,8 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
 
     // 只给渲染层用到的能力；不给任何写能力，避免引入额外 UI 干扰。
     const permissions = {
-      can: (id: string) => id === 'C01' || id === 'C02',
-      capabilities: ['C01', 'C02'],
+      can: (id: string) => id === 'itinerary:read' || id === 'overview:read',
+      capabilities: ['itinerary:read', 'overview:read'],
       isMember: true,
       isOwner: false,
       isAdmin: false,
