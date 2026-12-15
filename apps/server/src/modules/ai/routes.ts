@@ -4,7 +4,7 @@
  * | 方法 | 路径 | 鉴权 | 说明 |
  * | --- | --- | --- | --- |
  * | GET | `/plan/:planId/ai.txt` | 登录 itinerary:read **或** `?share=<token>` | 机器可读纯文本（不在 `/api` 前缀下） |
- * | GET | `/api/plans/:planId/ai-channels` | 登录 itinerary:read | 通道分级（内部字段 `l1..l4`） |
+ * | GET | `/api/plans/:planId/ai-channels` | 登录 itinerary:read | 当前用户可见的接入方式状态（MCP / HTML / 只读文本） |
  *
  * 【`ai.txt` 的鉴权顺序】Bearer 优先（已登录成员），其次 `?share=`（只读分享令牌），
  * 都没有 → `401`。分享令牌失效 / 不属于该计划 / 带密码时统一 `404` ——
@@ -17,7 +17,6 @@ import { Router, type Request, type Response } from 'express';
 
 import type { Phase, TripData } from '@tripatlas/shared';
 
-import type { Config } from '../../config.js';
 import { sha256 } from '../../lib/crypto.js';
 import { hasCapability } from '../../lib/capabilities.js';
 import { AppError } from '../../lib/errors.js';
@@ -30,11 +29,12 @@ import { getItinerary } from '../itinerary/service.js';
 import type { PlanRepository } from '../plans/repository.js';
 import type { ShareRepository } from '../share/repository.js';
 import { renderAiTxt } from './txt.js';
+import { buildMcpEndpoint, getMcpConfig, getMcpAccess } from './mcpConfig.js';
 
 /** 取材路由依赖（含成员域 / 行程域 / 分享域，全部只读）。 */
 export interface AiDeps extends RbacDeps {
-  /** 应用配置（通道分级读 `mcpToken` 等可选项）。 */
-  config: Config;
+  /** 应用密钥（解密用户 MCP 令牌状态）。 */
+  secretKey: string;
   /** 日志器。 */
   logger: Logger;
   /** 计划仓储。 */
@@ -43,65 +43,37 @@ export interface AiDeps extends RbacDeps {
   share: ShareRepository;
   /** 行程仓储。 */
   itinerary: ItineraryRepository;
-  /** 草稿仓储（最小取材端点写 / 读草稿用；`ai.txt` 与分级不读它）。 */
+  /** 草稿仓储（最小取材端点写 / 读草稿用）。 */
   drafts: DraftRepository;
 }
 
-/** 通道分级响应（`GET /api/plans/:planId/ai-channels`）。 */
+/** 对外 AI 接入方式状态（`GET /api/plans/:planId/ai-channels`）。 */
 export interface AiChannels {
-  /** 是否已配置免复制的取材方式（配置了令牌且端点已挂载）。 */
-  l1: boolean;
-  /** 单文件 HTML 取材（恒可用）。 */
-  l2: boolean;
-  /** 只读 URL 取材（恒可用）。 */
-  l3: boolean;
-  /** 纯文本材料取材（恒可用）。 */
-  l4: boolean;
-  /** 免复制取材的端点地址；未配置时为 `null`。 */
-  mcp_endpoint: string | null;
-  /** 中文说明（面向实现者；不含界面禁用词）。 */
-  notes: string[];
+  mcp: {
+    enabled: boolean;
+    endpoint: string;
+    token_ready: boolean;
+  };
+  html: boolean;
+  readonly_text: boolean;
 }
 
-/** 端点地址：有公开基地址时拼绝对地址，否则给同源相对路径。 */
-function buildEndpoint(base: string | null): string {
-  if (!base) return '/api/mcp';
-  return `${base.replace(/\/+$/, '')}/api/mcp`;
-}
-
-/**
- * 通道分级说明文案。
- *
- * 【界面红线】这些字符串会原样展示 / 传给前端，因此**不出现**实现名词：
- * 不提具体协议名、不提「连接器 / Action / 分级代号 / 降级」等词。
- */
-function buildChannelNotes(l1: boolean, rangeBound: boolean): string[] {
-  const notes = ['按你常用的 AI 自动选择最合适的取材方式，不需要手动切换'];
-  notes.push(
-    l1
-      ? '已开启免复制的取材方式：你的 AI 可以直接读取当前行程并提交草稿'
-      : '当前未开启免复制的取材方式：材料会以文件或链接的形式提供',
-  );
-  if (l1 && !rangeBound) notes.push('取材范围尚未绑定到具体旅行，读取与提交前需先完成绑定');
-  notes.push('任务包里的预算项可以勾除，不需要带走也可以');
-  return notes;
-}
-
-/**
- * 读取通道分级。
- *
- * @param config 应用配置。
- * @returns 分级响应。
- */
-export function buildAiChannels(config: Config): AiChannels {
-  const l1 = Boolean(config.mcpToken);
+/** 读取当前用户可见的接入方式状态。 */
+export async function buildAiChannels(
+  deps: AiDeps,
+  userId: string,
+  origin: string,
+): Promise<AiChannels> {
+  const config = await getMcpConfig(deps.db);
+  const access = await getMcpAccess(deps.db, deps.secretKey, userId, origin);
   return {
-    l1,
-    l2: true,
-    l3: true,
-    l4: true,
-    mcp_endpoint: l1 ? buildEndpoint(config.mcpPublicBaseUrl) : null,
-    notes: buildChannelNotes(l1, Boolean(config.mcpPlanId)),
+    mcp: {
+      enabled: config.enabled,
+      endpoint: buildMcpEndpoint(config.public_base_url, origin),
+      token_ready: access.has_token,
+    },
+    html: true,
+    readonly_text: true,
   };
 }
 
@@ -243,8 +215,9 @@ export function createAiChannelsRouter(deps: AiDeps, rbac: RbacDeps): Router {
     '/:planId/ai-channels',
     requireAuth(rbac),
     requireCapability(rbac, 'itinerary:read'),
-    (_req: Request, res: Response) => {
-      res.status(200).json(buildAiChannels(deps.config));
+    async (req: Request, res: Response) => {
+      const origin = `${req.protocol}://${req.get('host') ?? 'localhost'}`;
+      res.status(200).json(await buildAiChannels(deps, req.user!.id, origin));
     },
   );
 

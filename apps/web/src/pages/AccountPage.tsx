@@ -15,6 +15,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
 import { AI_PROTOCOL_LABELS, type AiProtocol } from '@tripatlas/shared/ai';
 import { AiConfigFields, type AiFormValue } from '../components/AiConfigFields';
+import { McpAccessCard } from '../components/McpAccessCard';
 import { useSession } from '../hooks/useSession';
 import {
   getMyAiConfig,
@@ -296,6 +297,8 @@ export function AccountPage(): JSX.Element {
           </>
         )}
       </Paper>
+
+      <McpAccessCard />
 
       <Dialog open={confirmRemove} onClose={() => setConfirmRemove(false)}>
         <DialogTitle>清除个人 AI 配置？</DialogTitle>

@@ -11,6 +11,8 @@
  * | PUT | `/api/admin/ai-config` | 超管 | 保存平台配置（写审计） |
  * | DELETE | `/api/admin/ai-config` | 超管 | 清除平台配置（写审计） |
  * | POST | `/api/admin/ai-config/test` | 超管 | 测试平台配置（写审计） |
+ * | GET/POST/DELETE | `/api/me/mcp-access`、`/api/me/mcp-token` | 登录 | 个人 MCP 状态与连接令牌管理 |
+ * | GET/PUT | `/api/admin/mcp-config` | 超管 | MCP 接入总开关、公开地址与限流配置 |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -21,6 +23,13 @@ import { requireAuth } from '../../middleware/auth.js';
 import { requireSuperAdmin } from '../../middleware/superAdmin.js';
 import { validateBody } from '../../middleware/validate.js';
 import type { RbacDeps } from '../../middleware/rbac.js';
+import {
+  getMcpAccess,
+  getMcpConfig,
+  revokeMcpToken,
+  rotateMcpToken,
+  saveMcpConfig,
+} from './mcpConfig.js';
 import {
   deletePlatformConfig,
   deleteUserConfig,
@@ -61,6 +70,20 @@ const platformAiConfigSchema = aiConfigSchema.extend({
   daily_limit: z.number().int().min(1, '每日次数至少 1').max(100, '每日次数最多 100'),
   max_concurrency: z.number().int().min(1, '并发至少 1').max(5, '并发最多 5'),
 });
+
+/** MCP 平台配置 schema。 */
+const mcpConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    public_base_url: z.string().trim().max(500).nullable(),
+    rate_limit_per_minute: z.number().int().min(1, '每分钟至少 1 次').max(600, '每分钟最多 600 次'),
+  })
+  .strict();
+
+/** 请求来源的对外基地址（管理员未填公开地址时作为端点回退）。 */
+function requestOrigin(req: Request): string {
+  return `${req.protocol}://${req.get('host') ?? 'localhost'}`;
+}
 
 /** 路由依赖。 */
 export interface AiSettingsRouteDeps extends AiSettingsDeps, RbacDeps {}
@@ -153,6 +176,41 @@ export function createAiSettingsRouter(deps: AiSettingsRouteDeps): Router {
     async (req: Request, res: Response) => {
       const body = req.body as z.infer<typeof aiModelsSchema>;
       res.status(200).json(await listPlatformModels(deps, body));
+    },
+  );
+
+  /* ── MCP 接入配置与个人连接令牌 ───────────────────────── */
+
+  router.get('/me/mcp-access', auth, async (req: Request, res: Response) => {
+    res.status(200).json(
+      await getMcpAccess(deps.db, deps.secretKey, req.user!.id, requestOrigin(req)),
+    );
+  });
+
+  router.post('/me/mcp-token', auth, async (req: Request, res: Response) => {
+    res.status(201).json(
+      await rotateMcpToken(deps.db, deps.secretKey, req.user!.id, requestOrigin(req)),
+    );
+  });
+
+  router.delete('/me/mcp-token', auth, async (req: Request, res: Response) => {
+    res.status(200).json(
+      await revokeMcpToken(deps.db, deps.secretKey, req.user!.id, requestOrigin(req)),
+    );
+  });
+
+  router.get('/admin/mcp-config', auth, guard, async (_req: Request, res: Response) => {
+    res.status(200).json(await getMcpConfig(deps.db));
+  });
+
+  router.put(
+    '/admin/mcp-config',
+    auth,
+    guard,
+    validateBody(mcpConfigSchema),
+    async (req: Request, res: Response) => {
+      const body = req.body as z.infer<typeof mcpConfigSchema>;
+      res.status(200).json(await saveMcpConfig(deps.db, actorOf(req), body));
     },
   );
 

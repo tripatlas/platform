@@ -29,6 +29,8 @@ import {
 const createGenerationSchema = z
   .object({
     source: z.enum(AI_GENERATION_SOURCES),
+    mode: z.enum(['create', 'edit']).optional(),
+    base_version_no: z.number().int().min(0).optional(),
     extra_requirements: z
       .string()
       .trim()

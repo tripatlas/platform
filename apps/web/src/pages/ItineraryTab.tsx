@@ -37,6 +37,7 @@ import { TripSurface, type TripNodeDetail } from '../components/TripSurface';
 import { RecordOverlay } from '../components/RecordOverlay';
 import { PlaceDetailPanel } from '../components/PlaceDetailPanel';
 import { AiDrawer } from '../components/AiDrawer';
+import { PendingDrafts } from '../components/PendingDrafts';
 import { Icon } from '../components/Icon';
 import { useTripShell, type TripShell } from '../hooks/useTripShell';
 import { useItineraryEditing } from '../hooks/useItineraryEditing';
@@ -417,6 +418,8 @@ export function ItineraryTab({
         </div>
       ) : null}
 
+      <PendingDrafts planId={planId} refreshKey={version?.id ?? ''} />
+
       <div style={{ flex: 1, minHeight: 0 }}>
         <TripSurface
           data={editing.data ?? version.data}
@@ -469,6 +472,7 @@ export function ItineraryTab({
           onClose={() => setAiOpen(false)}
           trip={editing.data ?? version.data}
           planId={planId}
+          baseVersionNo={version.version_no}
           permissions={permissions}
         />
       ) : null}

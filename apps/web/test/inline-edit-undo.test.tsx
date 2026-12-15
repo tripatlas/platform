@@ -14,6 +14,7 @@ vi.mock('../src/data/repository', () => {
   return {
     listExpenses: vi.fn(async () => []),
     listExpensesAll: vi.fn(async () => []),
+  listDrafts: vi.fn(async () => []),
     computeShares: vi.fn(() => []),
     createExpense: vi.fn(async () => undefined),
     sharesToRecord: vi.fn(() => ({})),

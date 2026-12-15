@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRenderContext,
   renderCostDetail,
+  renderCostOverviewMeta,
   renderCostTypeSummary,
 } from '@tripatlas/shared/renderer';
 import type { Expense } from '@tripatlas/shared/types';
@@ -91,9 +92,11 @@ describe('buildCostActuals / buildCostActualsForTrip', () => {
     const detail = renderCostDetail(ctx, trip, { day_no: day1.day_no, category: '餐饮' }, actuals);
     expect(detail).toContain('<td class="act">¥123.45</td>');
     expect(detail).toContain('当天实际 ¥123.45');
-    // 机票没有同名账单类别 → 不显示 ¥0
-    const air = renderCostDetail(ctx, trip, { day_no: day1.day_no, category: '机票' }, actuals);
-    expect(air).toContain('—（无对应账单类别）');
+    // 机票没有同名账单类别 → 概览合计不显示 ¥0，而是明确提示无对应类别
+    const airMeta = renderCostOverviewMeta(ctx, trip, { day_no: day1.day_no, category: '机票' }, actuals);
+    expect(airMeta).toContain('—（无对应账单类别）');
+    const overview = renderCostOverviewMeta(ctx, trip, { day_no: day1.day_no }, actuals);
+    expect(overview).toContain('¥123.45');
 
     const summary = renderCostTypeSummary(ctx, trip, { day_no: day1.day_no }, actuals);
     const foodRow = summary.match(/<tr><td>餐饮<\/td>[\s\S]*?<\/tr>/)?.[0] ?? '';

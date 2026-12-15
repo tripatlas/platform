@@ -40,10 +40,14 @@ import {
   type AiGenerationJob,
   type AiGenerationOptionsView,
   type CreateAiGenerationInput,
+  type McpAccessView,
+  type McpConfigInput,
+  type McpConfigView,
   type PlatformAiConfigInput,
   type PlatformAiConfigView,
   type UserAiConfigView,
 } from '../api/ai';
+import { draftsApi, type DraftSummary } from '../api/drafts';
 import { expenseApi, type Receipt } from '../api/expenses';
 import { itineraryApi } from '../api/itinerary';
 import { memberApi, type InvitationResult } from '../api/members';
@@ -685,4 +689,45 @@ export async function getAiGeneration(jobId: string): Promise<AiGenerationJob> {
 /** 取消生成任务。 */
 export async function cancelAiGeneration(jobId: string): Promise<AiGenerationJob> {
   return aiApi.cancelGeneration(jobId);
+}
+
+/** 读取当前用户的 MCP 访问状态（含可复制的个人令牌）。 */
+export async function getMcpAccess(): Promise<McpAccessView> {
+  return aiApi.getMcpAccess();
+}
+
+/** 生成或重置当前用户的 MCP 连接令牌。 */
+export async function rotateMcpToken(): Promise<McpAccessView> {
+  return aiApi.rotateMcpToken();
+}
+
+/** 吊销当前用户的 MCP 连接令牌。 */
+export async function revokeMcpToken(): Promise<McpAccessView> {
+  return aiApi.revokeMcpToken();
+}
+
+/** 读取平台 MCP 配置（超管）。 */
+export async function adminGetMcpConfig(): Promise<McpConfigView> {
+  try {
+    return await aiApi.adminGetMcpConfig();
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 保存平台 MCP 配置（超管）。 */
+export async function adminSaveMcpConfig(input: McpConfigInput): Promise<McpConfigView> {
+  try {
+    return await aiApi.adminSaveMcpConfig(input);
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 列出计划的草稿（默认待处理）。 */
+export async function listDrafts(
+  planId: string,
+  status?: 'pending' | 'adopted' | 'rejected' | 'expired' | 'all',
+): Promise<DraftSummary[]> {
+  return draftsApi.list(planId, status);
 }

@@ -15,6 +15,7 @@
 
 import type { TripData } from '@tripatlas/shared/types';
 import { renderTripHtml } from '@tripatlas/shared/renderer';
+import { exportContractPackage } from '@tripatlas/shared/export';
 
 /** 「想干什么」场景卡（不是输入框）。 */
 export type ScenarioId = 'plan' | 'tired' | 'rain' | 'budget' | 'restyle' | 'recolor';
@@ -36,6 +37,8 @@ export interface TaskPackageInput {
   includeBudget: boolean;
   /** 成员姓名（默认不带，需显式勾选）。 */
   includeMembers: boolean;
+  /** 精简模式：压缩数据区、省略附录与地图坐标，省 AI 上下文。 */
+  compact?: boolean;
 }
 
 /** 每项勾选状态。 */
@@ -71,7 +74,7 @@ export const SCENARIO_LABELS: Readonly<Record<ScenarioId, string>> = {
 };
 
 /** 场景卡在开场白里的诉求句（含测试断言要命中的关键词）。 */
-const SCENARIO_GUIDE: Readonly<Record<ScenarioId, string>> = {
+export const SCENARIO_GUIDE: Readonly<Record<ScenarioId, string>> = {
   plan: '帮我重新排一版更省心的安排',
   tired: '这一天太赶了，帮我安排得宽松顺路一些',
   rain: '帮我准备一个下雨时的备选方案',
@@ -284,10 +287,12 @@ export function buildChecklist(
  * @returns 任务包（`html` 由同源渲染器产出）
  */
 export function buildTaskPackage(input: TaskPackageInput): TaskPackage {
-  const { trip, scope, dayNo, scenario, includeBudget, includeMembers } = input;
+  const { trip, scope, dayNo, scenario, includeBudget, includeMembers, compact = false } = input;
 
   const clipped = clipTripForScope(trip, scope, dayNo, includeBudget);
-  const html = renderTripHtml(clipped);
+  const html = compact
+    ? exportContractPackage(clipped, { compact: true })
+    : renderTripHtml(clipped);
   const fileName = buildFileName(trip, scope, dayNo);
   const opening = buildOpening(trip, scope, dayNo, scenario);
   const checklist = buildChecklist(scope, includeBudget, includeMembers);

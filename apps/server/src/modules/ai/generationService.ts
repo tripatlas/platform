@@ -9,6 +9,7 @@
  */
 import {
   AI_GENERATION_LIMITS,
+  buildPlatformEditPrompt,
   buildPlatformGenerationPrompt,
   parseGenerationOutput,
   type AiGenerationSource,
@@ -70,6 +71,8 @@ export interface AiGenerationOptionsView {
 /** 创建任务入参。 */
 export interface CreateGenerationInput {
   source: string;
+  mode?: 'create' | 'edit';
+  base_version_no?: number;
   extra_requirements?: string;
   days?: number;
   client_mutation_id: string;
@@ -79,6 +82,9 @@ export interface CreateGenerationInput {
 interface RequestSnapshot {
   plan: PlatformPromptPlan;
   extra_requirements: string;
+  mode?: 'create' | 'edit';
+  base_version_no?: number;
+  base_trip?: Record<string, unknown>;
 }
 
 /** 安全解析 JSON。 */
@@ -260,6 +266,10 @@ export async function createGenerationJob(
   if (!mutationId || mutationId.length > 128) {
     throw AppError.validation({ client_mutation_id: '长度 1–128' }, '幂等键不合法');
   }
+  const mode = input.mode ?? 'create';
+  if (mode !== 'create' && mode !== 'edit') {
+    throw AppError.validation({ mode: '可选值：create / edit' }, '生成模式不合法');
+  }
 
   const existing = await deps.ai.findJobByMutation(userId, mutationId);
   if (existing) return { job: toJobView(existing), created: false };
@@ -269,6 +279,30 @@ export async function createGenerationJob(
   if (plan.deleted_at) throw new AppError(410, 'PLAN_DELETED', { plan_id: planId }, '该旅行在回收站中');
   const snapshotPlan = buildPlanSnapshot(plan, input.days);
   const snapshot: RequestSnapshot = { plan: snapshotPlan, extra_requirements: extra };
+  if (mode === 'edit') {
+    const active = await deps.itinerary.findActive(planId);
+    if (!active) {
+      throw AppError.conflict({ reason: 'no_itinerary' }, '该旅行还没有可修改的行程版本');
+    }
+    const baseVersionNo = Number(active.version_no);
+    if (input.base_version_no !== undefined && input.base_version_no !== baseVersionNo) {
+      throw AppError.conflict(
+        { reason: 'version_mismatch', base_version_no: input.base_version_no, current_version_no: baseVersionNo },
+        '行程已更新，请刷新后重试',
+      );
+    }
+    let baseTrip: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(active.data_json) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+      baseTrip = parsed as Record<string, unknown>;
+    } catch {
+      throw new AppError(500, 'INTERNAL_ERROR', {}, '当前行程数据损坏，无法发起改写');
+    }
+    snapshot.mode = 'edit';
+    snapshot.base_version_no = baseVersionNo;
+    snapshot.base_trip = baseTrip;
+  }
 
   const jobId = newId('aigen');
   const createdAt = nowIso();
@@ -485,10 +519,18 @@ export class AiGenerationRunner {
       if (!snapshot?.plan) {
         throw new AppError(500, 'AI_OUTPUT_INVALID', {}, '生成任务内容损坏，请重新发起');
       }
-      const prompt = buildPlatformGenerationPrompt({
-        plan: snapshot.plan,
-        extra_requirements: snapshot.extra_requirements ?? '',
-      });
+      const prompt =
+        snapshot.mode === 'edit' && snapshot.base_trip && typeof snapshot.base_version_no === 'number'
+          ? buildPlatformEditPrompt({
+              plan: snapshot.plan,
+              base_version_no: snapshot.base_version_no,
+              current_trip: snapshot.base_trip,
+              extra_requirements: snapshot.extra_requirements ?? '',
+            })
+          : buildPlatformGenerationPrompt({
+              plan: snapshot.plan,
+              extra_requirements: snapshot.extra_requirements ?? '',
+            });
       const result = await this.deps.provider.generate(config, prompt, {
         signal,
         maxOutputChars: AI_GENERATION_LIMITS.maxOutputChars,
@@ -525,6 +567,9 @@ export class AiGenerationRunner {
           payload: validation.payload as unknown as Record<string, unknown>,
           source_channel: 'platform_ai',
           issues: validation.issues,
+          ...(snapshot.mode === 'edit' && typeof snapshot.base_version_no === 'number'
+            ? { base_version_no: snapshot.base_version_no }
+            : {}),
         });
         draftId = draft.id;
       } catch (error) {

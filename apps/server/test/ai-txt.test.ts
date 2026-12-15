@@ -9,7 +9,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createHarness, createPlan, registerUser, type Harness } from './helpers/harness.js';
+import { createHarness, createPlan, promoteToSuperAdmin, registerUser, type Harness } from './helpers/harness.js';
 import { renderAiTxt } from '../src/modules/ai/txt.js';
 import type { Phase, TripData } from '@tripatlas/shared';
 
@@ -70,9 +70,6 @@ function buildTrip(): Record<string, unknown> {
     budget_items: [{ day_no: 1, category: '机票', item: '往返', low: 12400, high: 18600 }],
   };
 }
-
-/** 通道文案的界面红线（禁用词）。 */
-const FORBIDDEN_WORDS = ['MCP', '连接器', 'Action', 'L0', 'L1', 'L2', 'L3', 'P1', 'P2', 'P3', '契约包', '降级通道'];
 
 describe('机器可读纯文本视图（纯函数）', () => {
   it('三天 fixture → 标题 / 每天 / 餐食 / 交通 / 预算 / 提醒齐全', () => {
@@ -210,12 +207,16 @@ describe('GET /plan/:planId/ai.txt', () => {
 describe('GET /api/plans/:planId/ai-channels', () => {
   let harness: Harness;
   let ownerToken: string;
+  let adminToken: string;
   let planId: string;
 
   beforeAll(async () => {
     harness = await createHarness();
     const owner = await registerUser(harness, 'owner@example.com', 'password-123', '拥有者');
     ownerToken = owner.token;
+    const admin = await registerUser(harness, 'admin@example.com', 'password-123', '管理员');
+    adminToken = admin.token;
+    await promoteToSuperAdmin(harness, admin.userId);
     const plan = await createPlan(harness, ownerToken, '通道分级');
     planId = plan.planId;
   });
@@ -224,53 +225,67 @@ describe('GET /api/plans/:planId/ai-channels', () => {
     await harness?.cleanup();
   });
 
-  it('未配置取材令牌 → 最低档为 false，其余恒为 true', async () => {
+  it('默认关闭 MCP，HTML 与只读文本可用', async () => {
     const response = await harness
       .request()
       .get(`/api/plans/${planId}/ai-channels`)
       .set('Authorization', `Bearer ${ownerToken}`);
 
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ l1: false, l2: true, l3: true, l4: true, mcp_endpoint: null });
-    expect(Array.isArray(response.body['notes'])).toBe(true);
-
-    const notes = (response.body['notes'] as string[]).join('');
-    for (const word of FORBIDDEN_WORDS) expect(notes).not.toContain(word);
+    expect(response.body['mcp']).toMatchObject({ enabled: false, token_ready: false });
+    expect(response.body['html']).toBe(true);
+    expect(response.body['readonly_text']).toBe(true);
+    expect(String(response.body['mcp']['endpoint'])).toContain('/api/mcp');
+    // 旧版内部分级字段不再暴露给前端。
+    expect(response.body['l1']).toBeUndefined();
   });
 
-  it('临时配置令牌 → 最低档为 true，测完还原环境变量', async () => {
-    const previous = process.env['MCP_TOKEN'];
-    process.env['MCP_TOKEN'] = 'mcp-token-for-test';
-    try {
-      harness.config.mcpToken = process.env['MCP_TOKEN'] ?? null;
-      const response = await harness
-        .request()
-        .get(`/api/plans/${planId}/ai-channels`)
-        .set('Authorization', `Bearer ${ownerToken}`);
+  it('管理员开启并配置公开地址后，端点使用公开地址；用户令牌状态同步', async () => {
+    const saved = await harness
+      .request()
+      .put('/api/admin/mcp-config')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ enabled: true, public_base_url: 'https://tripatlas.example.test/', rate_limit_per_minute: 30 });
+    expect(saved.status).toBe(200);
+    expect(saved.body['public_base_url']).toBe('https://tripatlas.example.test');
+    expect(saved.body['enabled']).toBe(true);
 
-      expect(response.status).toBe(200);
-      expect(response.body['l1']).toBe(true);
-      expect(response.body['mcp_endpoint']).toBe('/api/mcp');
-    } finally {
-      harness.config.mcpToken = null;
-      if (previous === undefined) delete process.env['MCP_TOKEN'];
-      else process.env['MCP_TOKEN'] = previous;
-    }
-  });
+    const before = await harness
+      .request()
+      .get(`/api/plans/${planId}/ai-channels`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(before.body['mcp']).toMatchObject({
+      enabled: true,
+      endpoint: 'https://tripatlas.example.test/api/mcp',
+      token_ready: false,
+    });
 
-  it('配置了公开基地址 → 端点给绝对地址', async () => {
-    harness.config.mcpToken = 'mcp-token-for-test';
-    harness.config.mcpPublicBaseUrl = 'https://tripatlas.example.test';
-    try {
-      const response = await harness
-        .request()
-        .get(`/api/plans/${planId}/ai-channels`)
-        .set('Authorization', `Bearer ${ownerToken}`);
-      expect(response.body['mcp_endpoint']).toBe('https://tripatlas.example.test/api/mcp');
-    } finally {
-      harness.config.mcpToken = null;
-      harness.config.mcpPublicBaseUrl = null;
-    }
+    const token = await harness
+      .request()
+      .post('/api/me/mcp-token')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(token.status).toBe(201);
+    expect(String(token.body['token'])).toMatch(/^tmcp_/);
+
+    const after = await harness
+      .request()
+      .get(`/api/admin/mcp-config`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(after.status).toBe(200);
+    expect(after.body['rate_limit_per_minute']).toBe(30);
+
+    const channels = await harness
+      .request()
+      .get(`/api/plans/${planId}/ai-channels`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(channels.body['mcp']['token_ready']).toBe(true);
+
+    // 还原全局开关，避免影响其他用例。
+    await harness
+      .request()
+      .put('/api/admin/mcp-config')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ enabled: false, public_base_url: null, rate_limit_per_minute: 60 });
   });
 
   it('未登录 → 401', async () => {

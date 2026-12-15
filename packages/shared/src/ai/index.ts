@@ -71,6 +71,14 @@ export interface PlatformPromptInput {
   extra_requirements: string;
 }
 
+/** 基于当前行程整份改写的提示词入参。 */
+export interface PlatformEditPromptInput {
+  plan: PlatformPromptPlan;
+  base_version_no: number;
+  current_trip: Record<string, unknown>;
+  extra_requirements: string;
+}
+
 /** 生成输出中的提示项（形状与草稿 issues 对齐）。 */
 export interface AiOutputIssue {
   code: string;
@@ -137,6 +145,51 @@ export function buildPlatformGenerationPrompt(input: PlatformPromptInput): strin
   lines.push('- transit_details{}：ref 形如 `{day_no}|{from_key}>{to_key}`，值含 line / first_last / ticket_channel。');
   lines.push('- budget_items[]：day_no、category（机票|住宿|当地交通|门票|餐饮）、item、low、high（单位元，非负整数且 low <= high）、note、count_basis（per_person|per_group|per_item）；住宿按 per_group，其余通常按 per_person。');
   lines.push('- 班次、票价、开放时间等不确定信息写入 note 或 alert 标注「需现场确认」，不要编造精确到分的价格。');
+  return lines.join('\n');
+}
+
+/**
+ * 基于当前行程的整份改写提示词。
+ *
+ * 以当前版本为基准，要求模型返回完整同结构 TripData；未要求改动的天数尽量保留，
+ * 避免模型只返回局部片段导致整份草稿缺少行程日。
+ */
+export function buildPlatformEditPrompt(input: PlatformEditPromptInput): string {
+  const { plan } = input;
+  const base = buildPlatformGenerationPrompt({ plan, extra_requirements: '' });
+  const formatIndex = base.indexOf('【输出格式】');
+  const formatSpec = formatIndex >= 0 ? base.slice(formatIndex) : '';
+  const dates =
+    plan.date_from && plan.date_to
+      ? `${plan.date_from} 至 ${plan.date_to}`
+      : `日期待定（共 ${plan.days} 天）`;
+  const requirement = input.extra_requirements.trim() || '在不改变整体结构的前提下优化行程安排。';
+  const lines: string[] = [];
+  lines.push(
+    '你是资深旅行规划师，正在修改一份已有行程。请以【当前行程】为基准，按【修改要求】调整，未要求修改的内容尽量保持原样。只输出完整的 JSON 行程数据，不要输出 HTML、Markdown 代码围栏或解释。',
+  );
+  lines.push('');
+  lines.push('【计划资料】');
+  lines.push(`- 计划名称：${plan.title}`);
+  lines.push(`- 出发地：${plan.origin || '（未填）'}`);
+  lines.push(`- 目的地：${plan.destinations.join('、') || '（未填）'}`);
+  lines.push(`- 行程日期：${dates}`);
+  lines.push(`- 行程天数：${plan.days} 天`);
+  lines.push(`- 出行人数：${plan.travelers} 人`);
+  lines.push('');
+  lines.push(`【当前行程（基准版本 v${input.base_version_no}）】`);
+  lines.push(JSON.stringify(input.current_trip));
+  lines.push('');
+  lines.push('【修改要求】');
+  lines.push(requirement);
+  lines.push('');
+  lines.push('【改写约束】');
+  lines.push(`- 必须以基准版本为基础整份返回完整 TripData，包含全部 ${plan.days} 个行程日（day_no 1 到 ${plan.days}），不得只返回改动部分。`);
+  lines.push('- 未在修改要求中提及的行程日、地点、交通、餐食、住宿、预算与提醒尽量保留原内容与 key。');
+  lines.push('- 如果修改导致地点或交通引用变化，必须同步维护 days / places / segments / meals / ratings / transit_details 的引用完整性。');
+  lines.push('- 不要包含任何账单、费用流水、结算、成员名单或账目字段。');
+  lines.push('');
+  if (formatSpec) lines.push(formatSpec);
   return lines.join('\n');
 }
 

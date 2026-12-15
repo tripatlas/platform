@@ -1,96 +1,107 @@
 /**
- * 最小取材端点（`POST /api/mcp`， · 第一档）。
+ * 公开 MCP 端点（`POST /api/mcp`）。
  *
- * 【协议】JSON-RPC 2.0，单次请求单次响应（不做 SSE、不做 OAuth 授权码流程）。
- * 方法：`initialize` / `ping` / `tools/list` / `tools/call`。
- *
- * 【鉴权】`Authorization: Bearer <MCP_TOKEN>`：
- * - 未配置令牌 → `503` + 「取材通道未配置」；
- * - 令牌不匹配 → `401`。
- *
- * 【工具集】只有四个 —— `list_trips` / `get_trip` / `create_draft` / `check_draft`。
- * **绝不暴露「采纳 / 发布 / 打回」**：AI 永远不能直接改写真源，
- * 草稿必须由人在平台上确认后才落版本（规格 §2.1 不变量 2）。
- *
- * 【审计】每次工具调用写一条 `mcp.tool_call`。
+ * 鉴权：每个用户在账户页生成自己的连接令牌，通过 `Authorization: Bearer <token>` 认证。
+ * 权限：令牌只标识用户；每次工具调用按计划成员关系与能力校验，不绑定单一计划。
+ * 安全不变量：只暴露读取与创建草稿工具，绝不暴露采纳 / 打回等写正式版本的入口。
  */
-import { timingSafeEqual } from 'node:crypto';
-
 import { Router, type Request, type Response } from 'express';
 
+import { parseImport } from '@tripatlas/shared/parser';
+
 import { writeAudit } from '../../lib/audit.js';
+import { hasCapability } from '../../lib/capabilities.js';
+import { AppError } from '../../lib/errors.js';
 import { extractBearer } from '../../middleware/auth.js';
-import {
-  DRAFT_SOURCE_CHANNELS,
-  createDraft,
-  getDraft,
-  type DraftActor,
-  type DraftCreateInput,
-  type DraftSourceChannel,
-} from '../drafts/service.js';
+import { loadMembership } from '../../middleware/rbac.js';
+import { createDraft, getDraft, type DraftActor, type DraftSourceChannel, type DraftView } from '../drafts/service.js';
 import { getItinerary } from '../itinerary/service.js';
 import type { AiDeps } from './routes.js';
+import {
+  isMcpEnabled,
+  mcpDisabledError,
+  mcpUnauthorizedError,
+  resolveMcpToken,
+  type McpTokenUser,
+} from './mcpConfig.js';
 
-/** 工具调用在审计里的虚拟操作者（端点没有登录用户）。 */
-export const MCP_ACTOR_USER_ID = 'mcp_client';
-
-/** 服务端自报名称（进 `initialize` 的 `serverInfo`）。 */
+/** 服务端自报名称。 */
 const MCP_SERVER_NAME = 'tripatlas-itinerary';
 
-/** 服务端自报版本 —— **与 `app.ts` 的 `SERVER_VERSION` 同步**（不 import，避免循环依赖）。 */
-const MCP_SERVER_VERSION = '0.3.0';
+/** 服务端自报版本（与 app 的版本保持同步，不直接 import 以避免循环依赖）。 */
+const MCP_SERVER_VERSION = '0.3.1';
 
-/** JSON-RPC 协议版本（初始化应答用）。 */
-const MCP_PROTOCOL_VERSION = '2024-11-05';
+/** 支持的 MCP 协议版本（按客户端请求回退到默认）。 */
+const SUPPORTED_PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
+const MCP_PROTOCOL_VERSION = '2025-03-26';
 
-/** 工具名白名单（顺序即 `tools/list` 的返回顺序）。 */
+/** 给模型的简短使用指引。 */
+const MCP_INSTRUCTIONS = [
+  'TripAtlas 行程助手：只读写行程数据，不读取或修改账单、结算与成员隐私。',
+  '推荐流程：先调用 list_trips 找到目标旅行，再用 get_trip 读取当前生效版本；',
+  '根据用户要求修改完整 TripData，然后调用 create_draft 提交草稿（带上 base_version_no），',
+  '最后把返回的 review_path 告诉用户，请用户在 TripAtlas 平台上确认采纳。',
+  '不要声称草稿已经生效；只有用户在平台上采纳后才会成为新版本。',
+].join('');
+
+/** 工具清单。 */
 export const MCP_TOOL_NAMES = ['list_trips', 'get_trip', 'create_draft', 'check_draft'] as const;
 
-/** 工具清单（`tools/list` 的返回体）。 */
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const WRITE_DRAFT = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
 export const MCP_TOOLS = [
   {
     name: 'list_trips',
-    description: '列出取材范围内的旅行（标题与当前版本号）。',
+    title: '列出我的旅行',
+    description: '列出当前账号可访问的有效旅行（计划 id、标题、当前版本号与我的角色）。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY,
   },
   {
     name: 'get_trip',
-    description: '读取当前生效版本的行程数据。',
+    title: '读取当前行程',
+    description: '读取指定旅行当前生效版本的完整行程数据与版本号；只有一个可访问旅行时可省略 plan_id。',
     inputSchema: {
       type: 'object',
-      properties: { plan_id: { type: 'string', description: '旅行 id（可省略，省略即为取材范围内的那一份）' } },
+      properties: { plan_id: { type: 'string', description: '旅行 id（可省略，仅在只有一个可访问旅行时生效）' } },
       additionalProperties: false,
     },
+    annotations: READ_ONLY,
   },
   {
     name: 'create_draft',
-    description: '提交一份行程草稿供人确认；不会直接改动正式行程。',
+    title: '提交行程草稿',
+    description: '提交一份与当前版本同结构的完整行程草稿供用户在平台确认；不会直接修改正式行程。',
     inputSchema: {
       type: 'object',
       properties: {
-        plan_id: { type: 'string', description: '旅行 id（可省略，省略即为取材范围内的那一份）' },
-        payload: { type: 'object', description: '完整行程数据（与当前生效版本同构）' },
+        plan_id: { type: 'string', description: '旅行 id（只有一个可访问旅行时可省略）' },
+        payload: { type: 'object', description: '完整 TripData（与 get_trip 返回的 data 同构，包含全部行程日）' },
+        base_version_no: { type: 'number', description: '草稿基于的版本号（建议使用 get_trip 返回的 version_no）' },
         source_channel: { type: 'string', description: '来源标记，默认 ai_mcp' },
-        base_version_no: { type: 'number', description: '草稿基于的版本号，缺省为当前最新版本' },
-        client_mutation_id: { type: 'string', description: '幂等键' },
+        client_mutation_id: { type: 'string', description: '幂等键，重复提交同一键返回同一草稿' },
       },
       required: ['payload'],
       additionalProperties: false,
     },
+    annotations: WRITE_DRAFT,
   },
   {
     name: 'check_draft',
-    description: '查看草稿状态与影响范围摘要。',
+    title: '查看草稿状态',
+    description: '查看草稿状态、版本冲突与影响范围摘要，返回供用户打开的评审地址。',
     inputSchema: {
       type: 'object',
       properties: { draft_id: { type: 'string', description: '草稿 id' } },
       required: ['draft_id'],
       additionalProperties: false,
     },
+    annotations: READ_ONLY,
   },
 ] as const;
 
-/** 工具级失败（返回 `isError: true`，不是协议错误）。 */
+/** 工具级失败。 */
 class ToolFault extends Error {
   constructor(message: string) {
     super(message);
@@ -98,7 +109,7 @@ class ToolFault extends Error {
   }
 }
 
-/** 协议级错误（返回 JSON-RPC `error`）。 */
+/** JSON-RPC 协议级错误。 */
 class JsonRpcFault extends Error {
   constructor(
     readonly code: number,
@@ -109,49 +120,24 @@ class JsonRpcFault extends Error {
   }
 }
 
-/** 判断是否为普通对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** 读字符串（去空白）。 */
 function readString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** 读整数（非法 / 负数 → `undefined`）。 */
 function readOptionalInt(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   const rounded = Math.trunc(value);
   return rounded >= 0 ? rounded : undefined;
 }
 
-/** 定长比较令牌（避免逐字符短路带来的时序差异）。 */
-function tokenMatches(provided: string | null, expected: string): boolean {
-  if (!provided) return false;
-  const actual = Buffer.from(provided, 'utf8');
-  const wanted = Buffer.from(expected, 'utf8');
-  if (actual.length !== wanted.length) return false;
-  return timingSafeEqual(actual, wanted);
-}
-
-/** 审计所需的虚拟操作者。 */
-function mcpActor(req: Request): DraftActor {
-  return {
-    userId: MCP_ACTOR_USER_ID,
-    platformRole: 'mcp',
-    ip: req.ip ?? 'unknown',
-    userAgent: req.header('user-agent') ?? null,
-    requestId: req.requestId,
-  };
-}
-
-/** JSON-RPC 错误响应体。 */
 function jsonRpcError(id: unknown, code: number, message: string): Record<string, unknown> {
   return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
 }
 
-/** 工具成功结果（同时给文本与结构化两份，兼容不同客户端）。 */
 function toolResult(payload: Record<string, unknown>): Record<string, unknown> {
   return {
     content: [{ type: 'text', text: JSON.stringify(payload) }],
@@ -160,76 +146,193 @@ function toolResult(payload: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-/** 工具失败结果。 */
 function toolError(message: string): Record<string, unknown> {
   return { content: [{ type: 'text', text: message }], isError: true };
 }
 
-/**
- * 解析目标计划：必须落在取材范围内。
- *
- * 【为什么不做「未绑定时可读全部计划」】那等于把整个平台的计划暴露给一个静态令牌。
- * 未绑定时直接给出可操作的中文提示，比含糊地全量放行更安全。
- */
-function resolvePlanId(deps: AiDeps, requested: unknown): string {
-  const bound = deps.config.mcpPlanId;
-  if (!bound) throw new ToolFault('取材范围未绑定：请先在服务端配置旅行 id');
+function actorOf(user: McpTokenUser, req: Request): DraftActor {
+  return {
+    userId: user.userId,
+    platformRole: user.platformRole,
+    ip: req.ip ?? 'unknown',
+    userAgent: req.header('user-agent') ?? null,
+    requestId: req.requestId,
+  };
+}
+
+/** 校验计划成员关系与能力。 */
+async function requirePlanAccess(
+  deps: AiDeps,
+  user: McpTokenUser,
+  planId: string,
+  capability: 'itinerary:read' | 'itinerary:write',
+): Promise<void> {
+  const loaded = await loadMembership(deps, planId, user.userId);
+  if (!loaded || loaded.plan.deleted_at) {
+    throw new ToolFault('旅行不存在，或你不是该旅行的成员');
+  }
+  if (!hasCapability(loaded.member.role, capability)) {
+    throw new ToolFault('当前账号在该旅行中没有执行此操作的权限');
+  }
+}
+
+/** 解析工具目标计划：显式指定，或在仅有一个可访问旅行时自动选中。 */
+async function resolvePlanId(
+  deps: AiDeps,
+  user: McpTokenUser,
+  requested: unknown,
+  capability: 'itinerary:read' | 'itinerary:write',
+): Promise<string> {
   const asked = readString(requested);
-  if (asked && asked !== bound) throw new ToolFault('超出取材范围：只能访问已绑定的旅行');
-  return bound;
+  if (asked) {
+    await requirePlanAccess(deps, user, asked, capability);
+    return asked;
+  }
+  const plans = await deps.plans.listForUser(user.userId);
+  if (plans.length === 1) {
+    await requirePlanAccess(deps, user, plans[0]!.id, capability);
+    return plans[0]!.id;
+  }
+  throw new ToolFault(
+    plans.length === 0
+      ? '当前账号还没有可访问的旅行'
+      : '请传入 plan_id（可先调用 list_trips 查看可用旅行）',
+  );
+}
+
+function reviewPath(planId: string, draftId: string): string {
+  return `/plans/${encodeURIComponent(planId)}/drafts/${encodeURIComponent(draftId)}`;
 }
 
 /** `list_trips` 实现。 */
-async function toolListTrips(deps: AiDeps): Promise<Record<string, unknown>> {
-  const planId = resolvePlanId(deps, null);
-  const plan = await deps.plans.findById(planId);
-  if (!plan || plan.deleted_at) throw new ToolFault('旅行不存在或已删除');
-  const versionNo = await deps.itinerary.currentVersionNo(planId);
-  return { trips: [{ plan_id: plan.id, title: plan.name, version_no: versionNo }] };
+async function toolListTrips(deps: AiDeps, user: McpTokenUser): Promise<Record<string, unknown>> {
+  const plans = await deps.plans.listForUser(user.userId);
+  const roles = new Map((await deps.members.listByUser(user.userId)).map((row) => [row.plan_id, row.role]));
+  const trips: Array<Record<string, unknown>> = [];
+  for (const plan of plans) {
+    const role = roles.get(plan.id);
+    if (!role) continue;
+    const versionNo = await deps.itinerary.currentVersionNo(plan.id);
+    trips.push({
+      plan_id: plan.id,
+      title: plan.name,
+      role,
+      version_no: versionNo,
+      start_date: plan.start_date,
+      end_date: plan.end_date,
+    });
+  }
+  return { trips };
 }
 
 /** `get_trip` 实现。 */
-async function toolGetTrip(deps: AiDeps, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const planId = resolvePlanId(deps, args['plan_id']);
+async function toolGetTrip(
+  deps: AiDeps,
+  user: McpTokenUser,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const planId = await resolvePlanId(deps, user, args['plan_id'], 'itinerary:read');
   const view = await getItinerary(deps, planId);
   if (!view.active || !view.data) throw new ToolFault('该旅行还没有可读取的行程版本');
-  return { plan_id: planId, version_no: view.active.version_no, data: view.data };
+  const plan = await deps.plans.findById(planId);
+  return {
+    plan_id: planId,
+    title: plan?.name ?? '',
+    version_no: view.active.version_no,
+    data: view.data,
+  };
+}
+
+/** 校验草稿载荷并补出问题清单。 */
+function validateDraftPayload(
+  payload: Record<string, unknown>,
+  currentDayCount: number | null,
+): { payload: Record<string, unknown>; issues: Array<{ code: string; message: string; fields?: string[] }> } {
+  if (Object.keys(payload).length === 0) throw new ToolFault('草稿载荷不能为空');
+  const parsed = parseImport(JSON.stringify({ trip: payload }));
+  const firstBlocking = parsed.issues.find((issue) => issue.severity === 'blocking');
+  if (!parsed.recognizable || parsed.level === 'L3' || parsed.level === 'L2' || !parsed.payload?.trip) {
+    throw new ToolFault(firstBlocking?.message ?? '行程数据不完整或格式不正确，未创建草稿');
+  }
+  const trip = parsed.payload.trip as unknown as Record<string, unknown>;
+  const days = Array.isArray(trip['days']) ? trip['days'] : [];
+  if (days.length === 0) throw new ToolFault('行程数据缺少行程日，未创建草稿');
+  if (currentDayCount !== null && days.length !== currentDayCount) {
+    throw new ToolFault(
+      `行程天数为 ${days.length} 天，与当前版本的 ${currentDayCount} 天不一致；请返回完整行程`,
+    );
+  }
+  const issues = parsed.issues.map((issue) => ({
+    code: issue.code,
+    message: issue.message,
+  }));
+  return { payload: trip, issues };
 }
 
 /** `create_draft` 实现（只写草稿，不落版本）。 */
 async function toolCreateDraft(
   deps: AiDeps,
+  user: McpTokenUser,
   req: Request,
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const planId = resolvePlanId(deps, args['plan_id']);
-  const payload = isRecord(args['payload']) ? args['payload'] : null;
-  if (!payload || Object.keys(payload).length === 0) throw new ToolFault('草稿载荷不能为空');
+  const planId = await resolvePlanId(deps, user, args['plan_id'], 'itinerary:write');
+  const rawPayload = isRecord(args['payload']) ? args['payload'] : null;
+  if (!rawPayload) throw new ToolFault('草稿载荷不能为空');
 
-  const requestedChannel = readString(args['source_channel']);
-  const sourceChannel: DraftSourceChannel = (DRAFT_SOURCE_CHANNELS as readonly string[]).includes(requestedChannel)
-    ? (requestedChannel as DraftSourceChannel)
-    : 'ai_mcp';
+  const current = await deps.itinerary.findActive(planId);
+  const currentDayCount = current
+    ? (() => {
+        try {
+          const parsed = JSON.parse(current.data_json) as { days?: unknown };
+          return Array.isArray(parsed.days) ? parsed.days.length : null;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+  const validated = validateDraftPayload(rawPayload, currentDayCount);
 
-  const input: DraftCreateInput = { payload, source_channel: sourceChannel };
+  const sourceChannel: DraftSourceChannel = 'ai_mcp';
+  const input = {
+    payload: validated.payload,
+    source_channel: sourceChannel,
+    issues: validated.issues,
+  } as {
+    payload: Record<string, unknown>;
+    source_channel: DraftSourceChannel;
+    issues: Array<{ code: string; message: string; fields?: string[] }>;
+    base_version_no?: number;
+    client_mutation_id?: string;
+  };
   const baseVersionNo = readOptionalInt(args['base_version_no']);
   if (baseVersionNo !== undefined) input.base_version_no = baseVersionNo;
   const mutationId = readString(args['client_mutation_id']);
   if (mutationId) input.client_mutation_id = mutationId;
 
-  const created = await createDraft(deps, planId, mcpActor(req), input);
-  return { draft_id: created.id, base_version_no: created.base_version_no, status: created.status };
+  const created = await createDraft(deps, planId, actorOf(user, req), input);
+  const view: DraftView = await getDraft(deps, created.id);
+  return {
+    draft_id: created.id,
+    plan_id: planId,
+    base_version_no: created.base_version_no,
+    status: created.status,
+    review_path: reviewPath(planId, created.id),
+    conflict: created.conflict,
+    impact_summary: view.impact?.summary ?? null,
+  };
 }
 
 /** `check_draft` 实现（只读状态与影响摘要，不回传完整载荷）。 */
-async function toolCheckDraft(deps: AiDeps, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function toolCheckDraft(
+  deps: AiDeps,
+  user: McpTokenUser,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const draftId = readString(args['draft_id']);
   if (!draftId) throw new ToolFault('缺少草稿 id');
-
   const draft = await getDraft(deps, draftId);
-  if (deps.config.mcpPlanId && draft.plan_id !== deps.config.mcpPlanId) {
-    throw new ToolFault('超出取材范围：只能查看已绑定旅行的草稿');
-  }
+  await requirePlanAccess(deps, user, draft.plan_id, 'itinerary:read');
   return {
     draft_id: draft.id,
     plan_id: draft.plan_id,
@@ -237,21 +340,30 @@ async function toolCheckDraft(deps: AiDeps, args: Record<string, unknown>): Prom
     base_version_no: draft.base_version_no,
     expires_at: draft.expires_at,
     conflict: draft.conflict,
+    impact_summary: draft.impact?.summary ?? null,
     impact: draft.impact,
+    review_path: reviewPath(draft.plan_id, draft.id),
   };
 }
 
-/** 写一条 `mcp.tool_call` 审计（失败只记日志，不阻断工具结果）。 */
-async function auditToolCall(deps: AiDeps, req: Request, tool: string, result: 'success' | 'failed'): Promise<void> {
+/** 写一条工具调用审计（失败只记日志，不阻断工具结果）。 */
+async function auditToolCall(
+  deps: AiDeps,
+  req: Request,
+  user: McpTokenUser,
+  tool: string,
+  planId: string | null,
+  result: 'success' | 'failed',
+): Promise<void> {
   try {
     await writeAudit(deps.db, {
-      actorUserId: MCP_ACTOR_USER_ID,
-      actorRole: 'mcp',
+      actorUserId: user.userId,
+      actorRole: user.platformRole,
       action: 'mcp.tool_call',
-      targetType: 'system',
-      targetId: deps.config.mcpPlanId ?? null,
+      targetType: planId ? 'plan' : 'system',
+      targetId: planId ?? user.userId,
       result,
-      afterSnapshot: { tool, plan_id: deps.config.mcpPlanId ?? null },
+      afterSnapshot: { tool, plan_id: planId },
       reason: null,
       ip: req.ip ?? 'unknown',
       userAgent: req.header('user-agent') ?? null,
@@ -264,9 +376,16 @@ async function auditToolCall(deps: AiDeps, req: Request, tool: string, result: '
   }
 }
 
+/** 提取计划 id（审计与错误返回用）。 */
+function planIdFromArgs(args: Record<string, unknown>): string | null {
+  const planId = readString(args['plan_id']);
+  return planId || null;
+}
+
 /** 执行 `tools/call`。 */
 async function callTool(
   deps: AiDeps,
+  user: McpTokenUser,
   req: Request,
   params: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -276,85 +395,127 @@ async function callTool(
     throw new JsonRpcFault(-32602, `未知工具：${name}`);
   }
   const args = isRecord(params['arguments']) ? params['arguments'] : {};
+  let planId = planIdFromArgs(args);
 
   try {
     let payload: Record<string, unknown>;
     switch (name) {
       case 'list_trips':
-        payload = await toolListTrips(deps);
+        payload = await toolListTrips(deps, user);
         break;
       case 'get_trip':
-        payload = await toolGetTrip(deps, args);
+        payload = await toolGetTrip(deps, user, args);
+        planId = String(payload['plan_id'] ?? '') || planId;
         break;
       case 'create_draft':
-        payload = await toolCreateDraft(deps, req, args);
+        payload = await toolCreateDraft(deps, user, req, args);
+        planId = String(payload['plan_id'] ?? '') || planId;
         break;
-      case 'check_draft':
-        payload = await toolCheckDraft(deps, args);
+      case 'check_draft': {
+        payload = await toolCheckDraft(deps, user, args);
+        planId = String(payload['plan_id'] ?? '') || planId;
         break;
+      }
       default:
         throw new JsonRpcFault(-32602, `未知工具：${name}`);
     }
-    await auditToolCall(deps, req, name, 'success');
+    await auditToolCall(deps, req, user, name, planId, 'success');
     return toolResult(payload);
   } catch (error) {
     if (error instanceof ToolFault) {
-      await auditToolCall(deps, req, name, 'failed');
+      await auditToolCall(deps, req, user, name, planId, 'failed');
+      return toolError(error.message);
+    }
+    if (error instanceof AppError) {
+      await auditToolCall(deps, req, user, name, planId, 'failed');
       return toolError(error.message);
     }
     throw error;
   }
 }
 
+/** 选择协商后的协议版本。 */
+function negotiateProtocol(params: Record<string, unknown>): string {
+  const requested = readString(params['protocolVersion']);
+  if (requested && SUPPORTED_PROTOCOL_VERSIONS.includes(requested)) return requested;
+  return MCP_PROTOCOL_VERSION;
+}
+
 /** 方法分发。 */
 async function dispatch(
   deps: AiDeps,
+  user: McpTokenUser,
   req: Request,
   method: string,
   params: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | null> {
   switch (method) {
     case 'initialize':
       return {
-        protocolVersion: MCP_PROTOCOL_VERSION,
+        protocolVersion: negotiateProtocol(params),
         capabilities: { tools: {} },
         serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
+        instructions: MCP_INSTRUCTIONS,
       };
     case 'ping':
       return {};
     case 'notifications/initialized':
-      return {};
+    case 'notifications/cancelled':
+      return null;
     case 'tools/list':
       return { tools: MCP_TOOLS };
     case 'tools/call':
-      return callTool(deps, req, params);
+      return callTool(deps, user, req, params);
     default:
       throw new JsonRpcFault(-32601, `未知方法：${method}`);
   }
 }
 
-/**
- * 创建取材端点路由（挂在 `/api/mcp`）。
- *
- * @param deps 取材依赖。
- * @returns Express Router。
- */
+/** 创建公开 MCP 路由（挂在 `/api/mcp`）。 */
 export function createMcpRouter(deps: AiDeps): Router {
   const router = Router();
+  const rateWindows = new Map<string, { start: number; count: number }>();
+
+  router.options('/', (_req: Request, res: Response) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, MCP-Protocol-Version');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.status(204).end();
+  });
 
   router.post('/', async (req: Request, res: Response) => {
-    const expected = deps.config.mcpToken;
-    if (!expected) {
-      res.status(503).json({ error: { code: 'CHANNEL_NOT_CONFIGURED', message: '取材通道未配置' } });
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('MCP-Protocol-Version', MCP_PROTOCOL_VERSION);
+    const state = await isMcpEnabled(deps.db);
+    if (!state.enabled) {
+      const error = mcpDisabledError();
+      res.status(503).json({ error: { code: error.code, message: error.message } });
       return;
     }
 
-    if (!tokenMatches(extractBearer(req), expected)) {
-      res.status(401).json({ error: { code: 'UNAUTHORIZED', message: '令牌无效' } });
+    const token = extractBearer(req);
+    const user = token ? await resolveMcpToken(deps.db, token) : null;
+    if (!user) {
+      const error = mcpUnauthorizedError();
+      res.status(401).json({ error: { code: error.code, message: error.message } });
       return;
+    }
+
+    const now = Date.now();
+    const window = rateWindows.get(user.userId);
+    if (!window || now - window.start >= 60_000) {
+      rateWindows.set(user.userId, { start: now, count: 1 });
+    } else {
+      window.count += 1;
+      if (window.count > state.rateLimit) {
+        res.set('Retry-After', String(Math.ceil((60_000 - (now - window.start)) / 1000)));
+        res.status(429).json({ error: { code: 'RATE_LIMITED', message: '请求过于频繁，请稍后再试' } });
+        return;
+      }
     }
 
     const body: unknown = req.body;
+    const isNotification = isRecord(body) && body['id'] === undefined;
     if (!isRecord(body) || typeof body['method'] !== 'string') {
       res.status(200).json(jsonRpcError(isRecord(body) ? body['id'] : null, -32600, '无效的请求'));
       return;
@@ -365,7 +526,11 @@ export function createMcpRouter(deps: AiDeps): Router {
     const params = isRecord(body['params']) ? body['params'] : {};
 
     try {
-      const result = await dispatch(deps, req, method, params);
+      const result = await dispatch(deps, user, req, method, params);
+      if (result === null || isNotification) {
+        res.status(202).end();
+        return;
+      }
       res.status(200).json({ jsonrpc: '2.0', id, result });
     } catch (error) {
       if (error instanceof JsonRpcFault) {

@@ -34,6 +34,7 @@ import {
 import { formatDateTime } from '../lib/date';
 import { useSession } from '../hooks/useSession';
 import { AdminAiSettings } from '../components/AdminAiSettings';
+import { AdminMcpSettings } from '../components/AdminMcpSettings';
 import type {
   AdminPlanListItem,
   AdminUserListItem,
@@ -45,7 +46,7 @@ import type {
 type ReasonAction = 'ban' | 'grant' | 'revoke';
 
 /** 管理页 Tab。 */
-type AdminTab = 'plans' | 'users' | 'audit' | 'ai';
+type AdminTab = 'plans' | 'users' | 'audit' | 'ai' | 'mcp';
 
 /** 平台管理页。 */
 export function AdminPage(): JSX.Element {
@@ -140,6 +141,7 @@ export function AdminPage(): JSX.Element {
         <Tab label="用户管理" value="users" />
         <Tab label="审计日志" value="audit" />
         <Tab label="AI 配置" value="ai" />
+        <Tab label="MCP 接入" value="mcp" />
       </Tabs>
 
       {notice ? (
@@ -149,6 +151,7 @@ export function AdminPage(): JSX.Element {
       ) : null}
 
       {tab === 'ai' ? <AdminAiSettings /> : null}
+      {tab === 'mcp' ? <AdminMcpSettings /> : null}
 
       {tab === 'plans' ? (
         <Paper variant="outlined" sx={{ p: 2 }}>

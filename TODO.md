@@ -21,6 +21,8 @@
 | 响应式与视觉门禁 | 真浏览器五档复核与像素级视觉门禁 | P2 |
 | 地图 | 真实浏览器验证在线地图 SDK 加载路径 | P2 |
 | 平台内 AI | 真实供应商连通与长响应验证 | P2 |
+| 平台内 AI | 局部范围改写与按天合并 | P3 |
+| MCP | 真实客户端兼容、OAuth 与流式响应验证 | P2 |
 | 分享页 | `/s/:token` 预渲染路由限流 | P3 |
 | 客户端 | 发布共享包后升级客户端依赖并接入语义能力矩阵 | P2 |
 
@@ -43,7 +45,7 @@
 
 ### 真浏览器五档复核与像素级视觉门禁 · P2
 
-- **现状**：`jsdom` 没有布局引擎（`scrollWidth === clientWidth === 0`），`apps/web/test/responsive-structure.test.ts` 只机检结构约定（无内联固定栅格、表格有 `.ta-tablewrap`、断点只有 900/420）。真实横向溢出、遮挡、触控尺寸与像素级截图/溢出比对尚未进入自动化门禁。
+- **现状**：`jsdom` 没有布局引擎（`scrollWidth === clientWidth === 0`），`apps/web/test/responsive-structure.test.ts` 只机检结构约定（无内联固定栅格、表格有 `.ta-tablewrap`、断点只有 768/420）。真实横向溢出、遮挡、触控尺寸与像素级截图/溢出比对尚未进入自动化门禁。
 - **影响**：375 / 390 / 768 / 1024 / 1440 五档下的真实排版问题只能靠人工发现，回归依赖自觉。
 - **建议方案**：逐页在 DevTools 五档检查 `document.scrollingElement.scrollWidth <= clientWidth + 1`，重点检查行程/费用表、TeamTab 成员行、Admin 表格、记录面板与底部 Tab Bar；评估引入真浏览器截图/溢出比对门禁（新增依赖需单独评审）。
 - **验收**：五档逐页无横向溢出、弹窗/抽屉可关闭可提交、底部导航不遮正文末行；有可重复执行的机检或复核清单。
@@ -68,6 +70,24 @@
 - **建议方案**：分别用 OpenAI 兼容（含至少一家国内兼容网关）、Anthropic、Gemini 的真实 Key 在部署环境走一遍：个人配置测试 / 生成、平台配置测试 / 生成、错误 Key / 不存在模型 / 429、长行程（多天多地点）输出与取消；记录不兼容的参数差异后再决定是否按协议细分参数。
 - **验收**：三条协议各至少一家真实服务完成「测试连接 → 平台内生成 → 草稿评审 → 采纳」；失败场景展示稳定中文错误且不泄漏 Key 与上游正文；结果记入回归清单。
 - **关联代码**：`apps/server/src/modules/ai/providers.ts`、`apps/server/src/modules/ai/safeHttp.ts`、`packages/shared/src/ai/index.ts`
+
+### 局部范围改写与按天合并 · P3
+
+- **现状**：平台 AI 改写与外部 AI 导入目前按整份行程生成新版本；「和 AI 改」中某一天 / 交通 / 住宿 / 预算 / 只要样式等局部范围已置灰。
+- **影响**：只想调整某一天或某一类内容时，模型需要返回完整行程，较长行程可能超出上下文或输出不稳定。
+- **建议方案**：在草稿评审中支持按天差异选择采纳与可回退合并，并为平台 AI 提供按范围裁剪的提示词与输出校验；合并逻辑必须留在服务端草稿域，仍由用户确认后落新版本。
+- **验收**：局部改写后未涉及的天与数据保持不变；草稿仍展示完整差异与冲突；整份采纳路径不回归。
+- **关联代码**：`apps/server/src/modules/drafts/service.ts`、`apps/server/src/modules/ai/generationService.ts`、`apps/web/src/components/AiDrawer.tsx`
+
+## MCP 接入
+
+### 真实客户端兼容、OAuth 与流式响应验证 · P2
+
+- **现状**：公开 `/api/mcp` 已支持 JSON-RPC 单次 POST、协议版本协商、通知 202 与用户级 Bearer 令牌，自动化测试使用 HTTP 直接调用覆盖工具与权限；未接 OAuth 授权流程与 SSE 流式响应，也未在真实外部 AI 客户端中逐家验证连接配置复制流程。
+- **影响**：只接受 OAuth 或强制流式响应的客户端可能无法直接用静态 Bearer 配置连接；不同客户端对配置 JSON 字段（如 `type: http`）的兼容性存在差异。
+- **建议方案**：用常见 MCP 客户端分别验证配置粘贴、初始化、工具列表、读取与提交草稿全链路；根据结果评估增加 OAuth 2.1 授权或 SSE 流式兼容，并完善复制模板的客户端格式选项。
+- **验收**：至少两类真实外部客户端可按页面复制内容完成「读取 → 修改 → 提交草稿 → 平台采纳」；无效/吊销令牌与关闭开关的错误提示稳定且不泄漏内部信息。
+- **关联代码**：`apps/server/src/modules/ai/mcp.ts`、`apps/server/src/modules/ai/mcpConfig.ts`、`apps/web/src/components/AiDrawer.tsx`、`apps/web/src/lib/aiAccess.ts`
 
 ## 分享页
 

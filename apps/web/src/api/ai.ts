@@ -2,7 +2,7 @@
  * 取材出口接口。
  * ---------------------------------------------------------------
  * 与服务端两个端点严格对齐：
- * - `GET /api/plans/:id/ai-channels` → 通道分级（内部字段 `l1..l4`，界面上**绝不**展示代号）；
+ * - `GET /api/plans/:id/ai-channels` → 当前用户可见的接入方式状态（MCP / HTML / 只读文本）；
  * - `GET /plan/:id/ai.txt` → 机器可读纯文本（`text/plain`，**不在 `/api` 前缀下**）。
  *
  * 【为什么要单独 fetch】`ai.txt` 返回的是 `text/plain`，不是 JSON；
@@ -18,52 +18,69 @@ import type {
 } from '@tripatlas/shared/ai';
 import { ApiError, API_BASE_URL, getAuthToken, request } from './client';
 
-/** 通道分级响应（与服务端 `AiChannels` 一致）。 */
+/** 外部 AI 接入方式状态（与服务端 `AiChannels` 一致）。 */
 export interface AiChannels {
-  /** 是否已配置免复制的取材方式（配置了令牌且端点已挂载）。 */
-  l1: boolean;
-  /** 单文件 HTML 取材（恒可用）。 */
-  l2: boolean;
-  /** 只读 URL 取材（恒可用）。 */
-  l3: boolean;
-  /** 纯文本材料取材（恒可用）。 */
-  l4: boolean;
-  /** 免复制取材的端点地址；未配置时为 `null`。 */
-  mcp_endpoint: string | null;
-  /** 中文说明（面向实现者；不含界面禁用词）。 */
-  notes: string[];
+  mcp: {
+    enabled: boolean;
+    endpoint: string;
+    token_ready: boolean;
+  };
+  html: boolean;
+  readonly_text: boolean;
 }
 
-/** 通道分级的默认值：全部回落到「只有文件 / 链接」这一档。 */
+/** 默认值：MCP 未开启，HTML 与只读文本可用。 */
 const FALLBACK_CHANNELS: AiChannels = {
-  l1: false,
-  l2: true,
-  l3: true,
-  l4: true,
-  mcp_endpoint: null,
-  notes: [],
+  mcp: { enabled: false, endpoint: '/api/mcp', token_ready: false },
+  html: true,
+  readonly_text: true,
 };
 
 /**
  * 把服务端返回的任意对象收敛成 `AiChannels`（缺字段一律给安全默认值）。
- *
- * @param raw 原始响应体
- * @returns 归一化后的分级
  */
 function normalizeChannels(raw: unknown): AiChannels {
-  if (raw === null || typeof raw !== 'object') return { ...FALLBACK_CHANNELS };
+  if (raw === null || typeof raw !== 'object') return { ...FALLBACK_CHANNELS, mcp: { ...FALLBACK_CHANNELS.mcp } };
   const record = raw as Record<string, unknown>;
-  const notes = Array.isArray(record['notes'])
-    ? record['notes'].filter((item): item is string => typeof item === 'string')
-    : [];
+  const mcpRaw = record['mcp'] && typeof record['mcp'] === 'object'
+    ? (record['mcp'] as Record<string, unknown>)
+    : {};
   return {
-    l1: record['l1'] === true,
-    l2: record['l2'] !== false,
-    l3: record['l3'] !== false,
-    l4: record['l4'] !== false,
-    mcp_endpoint: typeof record['mcp_endpoint'] === 'string' ? record['mcp_endpoint'] : null,
-    notes,
+    mcp: {
+      enabled: mcpRaw['enabled'] === true,
+      endpoint: typeof mcpRaw['endpoint'] === 'string' ? mcpRaw['endpoint'] : '/api/mcp',
+      token_ready: mcpRaw['token_ready'] === true,
+    },
+    html: record['html'] !== false,
+    readonly_text: record['readonly_text'] !== false,
   };
+}
+
+/** 用户 MCP 访问状态（含可复制的个人令牌）。 */
+export interface McpAccessView {
+  enabled: boolean;
+  endpoint: string;
+  has_token: boolean;
+  token: string | null;
+  token_hint: string | null;
+  created_at: string | null;
+  last_used_at: string | null;
+}
+
+/** 平台 MCP 配置视图。 */
+export interface McpConfigView {
+  enabled: boolean;
+  public_base_url: string | null;
+  rate_limit_per_minute: number;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+/** 平台 MCP 配置写入。 */
+export interface McpConfigInput {
+  enabled: boolean;
+  public_base_url: string | null;
+  rate_limit_per_minute: number;
 }
 
 /**
@@ -229,6 +246,8 @@ export interface AiGenerationJob {
 /** 提交生成任务入参。 */
 export interface CreateAiGenerationInput {
   source: AiGenerationSource;
+  mode?: 'create' | 'edit';
+  base_version_no?: number;
   extra_requirements?: string;
   days?: number;
   client_mutation_id: string;
@@ -268,4 +287,14 @@ export const aiApi = {
       method: 'POST',
       body: {},
     }),
+
+  getMcpAccess: () => request<McpAccessView>('/api/me/mcp-access'),
+  rotateMcpToken: () =>
+    request<McpAccessView>('/api/me/mcp-token', { method: 'POST', body: {} }),
+  revokeMcpToken: () =>
+    request<McpAccessView>('/api/me/mcp-token', { method: 'DELETE' }),
+
+  adminGetMcpConfig: () => request<McpConfigView>('/api/admin/mcp-config'),
+  adminSaveMcpConfig: (body: McpConfigInput) =>
+    request<McpConfigView>('/api/admin/mcp-config', { method: 'PUT', body }),
 };

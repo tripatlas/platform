@@ -378,7 +378,7 @@ export function createApp(context: AppContext): Express {
   // 之前注册；`/api/mcp` 也不进上面的 `/api/plans` 分区。
   const aiDeps = {
     db,
-    config,
+    secretKey: config.secretKey,
     logger,
     users: context.users,
     sessions: context.sessions,

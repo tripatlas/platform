@@ -625,4 +625,96 @@ describe('平台内 AI', () => {
 
     await harness.request().delete('/api/admin/ai-config').set('Authorization', `Bearer ${adminToken}`);
   });
+
+  it('基于当前行程整份改写：提示词带基准版本与当前行程，草稿衔接版本冲突检测', async () => {
+    const created = await harness
+      .request()
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        name: 'AI 改写测试',
+        origin: '杭州',
+        destinations: ['云岭'],
+        headcount: 2,
+        start_date: '2031-05-01',
+        end_date: '2031-05-02',
+      });
+    expect(created.status).toBe(201);
+    const editPlanId = String(created.body['id']);
+    const base = await harness
+      .request()
+      .post(`/api/plans/${editPlanId}/itinerary/versions`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ payload: tripForDays(2, '原始行程'), source: 'import' });
+    expect(base.status).toBe(201);
+
+    const edited = tripForDays(2, '改写后的行程');
+    const days = edited['days'] as Record<string, unknown>[];
+    (days[1]!['slots'] as Record<string, unknown>)['afternoon'] = '洱海骑行';
+    fake.setResponder(() => JSON.stringify({ trip: edited }));
+    fake.generateCalls.length = 0;
+
+    const submitted = await harness
+      .request()
+      .post(`/api/plans/${editPlanId}/ai-generations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        source: 'personal',
+        mode: 'edit',
+        base_version_no: 1,
+        extra_requirements: '第二天下午改成洱海骑行',
+        client_mutation_id: 'owner-edit-1',
+      });
+    expect(submitted.status).toBe(202);
+    const job = await waitForJob(harness, ownerToken, String(submitted.body['id']));
+    expect(job['status']).toBe('succeeded');
+    expect(job['draft_id']).toBeTruthy();
+
+    const prompt = fake.generateCalls.at(-1)!.prompt;
+    expect(prompt).toContain('【当前行程（基准版本 v1）】');
+    expect(prompt).toContain('原始行程');
+    expect(prompt).toContain('第二天下午改成洱海骑行');
+    expect(prompt).toContain('全部 2 个行程日');
+    expect(prompt).not.toContain('expenses');
+
+    const draft = await harness
+      .request()
+      .get(`/api/drafts/${String(job['draft_id'])}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(draft.status).toBe(200);
+    expect(Number(draft.body['base_version_no'])).toBe(1);
+    expect(draft.body['source_channel']).toBe('platform_ai');
+    expect(draft.body['impact']['days'][1]['changes']).toContain('时段改');
+
+    const stale = await harness
+      .request()
+      .post(`/api/plans/${editPlanId}/ai-generations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        source: 'personal',
+        mode: 'edit',
+        base_version_no: 99,
+        client_mutation_id: 'owner-edit-stale',
+      });
+    expect(stale.status).toBe(409);
+
+    const adopted = await harness
+      .request()
+      .post(`/api/drafts/${String(job['draft_id'])}/adopt`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(adopted.status).toBe(201);
+    expect(adopted.body['version']['version_no']).toBe(2);
+
+    const active = await harness
+      .request()
+      .get(`/api/plans/${editPlanId}/itinerary`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    const versionId = String(active.body['active']['id']);
+    const activeDetail = await harness
+      .request()
+      .get(`/api/plans/${editPlanId}/itinerary/versions/${versionId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(activeDetail.status).toBe(200);
+    expect(activeDetail.body['data']['title']).toBe('改写后的行程');
+  });
 });

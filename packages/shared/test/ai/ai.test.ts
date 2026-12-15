@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildPlatformEditPrompt,
   buildPlatformGenerationPrompt,
   parseGenerationOutput,
   type PlatformPromptPlan,
@@ -64,6 +65,24 @@ describe('平台内 AI 提示词与输出校验', () => {
     expect(prompt).toContain('不要编造');
     expect(prompt).not.toContain('expenses');
     expect(prompt).toContain('只输出一个 JSON 对象');
+  });
+
+  it('整份改写提示词包含基准版本、当前行程与完整天数约束', () => {
+    const current = trip();
+    current['title'] = '当前版本标题';
+    const prompt = buildPlatformEditPrompt({
+      plan: PLAN,
+      base_version_no: 3,
+      current_trip: current,
+      extra_requirements: '第二天下午改去古村骑行',
+    });
+    expect(prompt).toContain('【当前行程（基准版本 v3）】');
+    expect(prompt).toContain('当前版本标题');
+    expect(prompt).toContain('第二天下午改去古村骑行');
+    expect(prompt).toContain('全部 2 个行程日');
+    expect(prompt).toContain('未要求修改');
+    expect(prompt).toContain('【输出格式】');
+    expect(prompt).not.toContain('expenses');
   });
 
   it('接受纯 JSON、代码围栏与前后说明；包装里的 trip 会被取出', () => {
