@@ -194,7 +194,7 @@ export function ImportPage(): JSX.Element {
       const trip = mergeImportedTrip(plan, parsedTrip).trip;
 
       const draft = await draftsApi.create(planId, {
-        payload: { trip },
+        payload: trip,
         source_channel: fileName ? 'inbox_html' : 'inbox_text',
         issues: inbox.issues.map((issue) => ({
           code: issue.code,

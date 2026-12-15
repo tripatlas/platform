@@ -1237,7 +1237,7 @@ function createDraft(planId: string, body: Record<string, unknown>, userId: stri
     expires_at: new Date(Date.now() + 30 * 86400000).toISOString(),
     expired: false,
     adopted_version_id: null,
-    payload: (body['payload'] as Record<string, unknown>)['trip'] as Record<string, unknown> ?? {},
+    payload: (body['payload'] as Record<string, unknown> | undefined) ?? {},
     issues: Array.isArray(body['issues']) ? (body['issues'] as FakeDraft['issues']) : [],
     reply: null,
     created_by: userId,

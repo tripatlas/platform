@@ -63,7 +63,7 @@ export interface DraftView extends DraftSummary {
 
 /** 新建草稿入参。 */
 export interface CreateDraftInput {
-  payload: { trip: TripData };
+  payload: TripData;
   source_channel: DraftSourceChannel;
   base_version_no?: number;
   issues?: DraftIssue[];

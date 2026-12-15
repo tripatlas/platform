@@ -143,6 +143,9 @@ describe('检查站 · 三档结论', () => {
     fireEvent.click(screen.getByTestId('inbox-adopt'));
 
     await waitFor(() => expect(draftsApi.create).toHaveBeenCalledTimes(1));
+    const createArg = vi.mocked(draftsApi.create).mock.calls[0]?.[1];
+    expect(createArg?.payload).toMatchObject({ title: '样例计划', days: expect.any(Array) });
+    expect(createArg?.payload).not.toHaveProperty('trip');
     expect(draftsApi.adopt).toHaveBeenCalledWith('draft_1');
     await waitFor(() => expect(screen.getByText('行程页落点')).toBeTruthy());
     expect(getPlan).toHaveBeenCalledWith('plan_m4b');
