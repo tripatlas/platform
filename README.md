@@ -137,8 +137,6 @@ npm run build        # 类型检查 + vite build
 | `VITE_AMAP_SECURITY_CODE` | 空 | 高德**安全密钥**（jscode）。2021-12-02 之后申请的 key **必须**配套，否则控制台报 `INVALID_USER_SCODE`、地图出不来。留空则按「明文方式」不设置（老 key 可用）。 |
 | `VITE_TMAP_KEY` | 必填二选一 | 腾讯地图 JS API GL 的浏览器端 key（**公开凭证**，会出现在 `script?key=` 里）。与 `VITE_AMAP_KEY` **必须且只能配置一个**。 |
 
-> **本节只描述 Web 端构建期变量。**
-
 > **地图凭证是构建期必填项（高德 / 腾讯二选一）**：`apps/web/vite.config.ts` 在 dev / build
 > 配置阶段校验，两个都没配或同时配置都会**直接失败**（测试模式跳过校验，用例自己注入 env）。
 >
@@ -189,12 +187,6 @@ npm run build        # 类型检查 + vite build
 | `HEALTHCHECK_INTERVAL` | `30s` | 健康检查间隔 |
 | `IMAGE_TAG` / `HOST_PORT` / `HOST_PORT_PG` | `dev` / `8080` / `8081` | compose 用：镜像标签与端口映射 |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `trip` / 空 / `trip` | compose `postgres` profile 用 |
-
-### 客户端（Capacitor，`tripatlas-client`）
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| 服务端地址 | 由登录页运行时输入 | 不通过构建期变量配置；一个安装包可连任意服务端 |
 
 ## 部署底座
 
