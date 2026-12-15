@@ -3,13 +3,13 @@
  * ---------------------------------------------------------------
  * 骨架是**受保护的 L2 层**：AI 只能改数据与样式令牌（CSS 变量），不能改骨架。
  * 骨架上的 `data-sk="<id>"` 标记是**骨架指纹**的计算依据（见 `../contract/fingerprint.ts`）：
- * 任何一个标记被删除/改名，导入时都会立刻被发现并降级到 P2 通道。
+ * 任何一个标记被删除/改名，导入时都会立刻被发现并降级到 通道。
  *
  * 【两种布局（`layout`）】
  * - `standalone`（默认）：独立打开的导出 HTML —— 左栏 + 右侧地图的桌面双栏；
  * - `embedded`：被 App / Web 页面嵌进一个定高容器 —— `#app` 改为填满父容器，
- *   隐藏渲染器自带的标题与「收起」按钮（宿主已经有页面标题与导航），
- *   地图退成圆角卡片，避免出现「两层导航 + 两条滚动条」。
+ * 隐藏渲染器自带的标题与「收起」按钮（宿主已经有页面标题与导航），
+ * 地图退成圆角卡片，避免出现「两层导航 + 两条滚动条」。
  *
  * 【筛选栏只有「日期」】需求明确去掉「方式」筛选与图例块 —— 方式图例解释的是
  * 彩色走线，而走线配色在示意地图内部已有自己的小图例（`SketchMap`）。
@@ -94,7 +94,7 @@ body:has(#collapse-toggle:checked) #side{width:var(--side-width-collapsed)}
 body:has(#collapse-toggle:checked) #side>.panel[data-panel]{display:none}
 
 h1{font-size:19px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em;line-height:1.35;padding-right:80px}
-.sub{color:var(--sub);font-size:12px;margin:0 0 12px;line-height:1.65;padding-right:80px}
+.tripsub{color:var(--sub);font-size:12px;margin:0 0 12px;line-height:1.65;padding-right:80px}
 
 /* Tab：分段控件（segmented control）—— 一眼看出是「子视图切换」而不是第二层导航 */
 .tabsrow{display:flex;align-items:center;gap:8px;margin:0 0 10px}
@@ -116,7 +116,7 @@ h1{font-size:19px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em;line-heig
 .chips button:hover{border-color:var(--accent-line);background:var(--soft);color:var(--accent)}
 .chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 /* 宽屏下日期条单行横滑（避免第 9、10 天单独掉到第二行） */
-@media (min-width:901px){
+@media (min-width:769px){
   #daybar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   #daybar::-webkit-scrollbar{display:none}
 }
@@ -130,12 +130,15 @@ ${tabRules}
 
 /* ══════════ 行程：路线概览 + 日卡片（时段 → 节点） ══════════ */
 .routecard{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);padding:14px 16px;margin:14px 0 4px;box-shadow:var(--shadow-sm)}
+.routecard:empty{display:none}
 .routebar{font-size:13px;color:var(--warn-ink);line-height:1.85;font-weight:600}
 .routebar i{font-style:normal;color:var(--accent);margin:0 6px;font-weight:700}
 .rn{color:var(--accent);font-weight:700}
 .rn-home{color:var(--sub)}
-.decisions{margin:10px 0 0;padding-left:20px;font-size:12.5px;color:var(--accent);line-height:1.85}
-.decisions li+li{margin-top:2px}
+.decisions{list-style:decimal;margin:12px 0 0;padding-left:18px;font-size:12.5px;color:var(--body-ink);line-height:1.8}
+.decisions li{padding:8px 10px;background:var(--soft);border-radius:10px}
+.decisions li+li{margin-top:6px}
+.decisions li::marker{color:var(--accent);font-weight:700}
 .daycard{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);margin-top:12px;padding:16px 18px;box-shadow:var(--shadow-sm)}
 .dayhd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .dbadge{flex:none;background:var(--accent);color:#fff;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;letter-spacing:.02em;line-height:1.4}
@@ -204,25 +207,46 @@ td.act{color:var(--accent);font-weight:700}
 .scope{background:var(--warn);border:1px solid #fed7aa;border-radius:12px;padding:10px 12px;font-size:12px;color:var(--warn-ink);line-height:1.8;margin:12px 0 8px}
 .costsum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 4px}
 .costsum>div{background:var(--soft);border-radius:10px;padding:10px 4px;text-align:center;min-width:0}
-.costsum b{display:block;color:var(--accent);font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.costsum span{display:block;font-size:11px;color:var(--body-ink);margin-top:3px}
+.costsum b{display:block;color:var(--accent);font-size:14px;font-weight:700;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.costsum span{display:block;font-size:11.5px;color:var(--body-ink);margin-top:3px;line-height:1.5}
 .costtable{table-layout:fixed;font-size:11px}
 .costtable th,.costtable td{padding:6px 4px}
 .costtable td.item,.costtable td.note{white-space:normal;line-height:1.55;overflow-wrap:anywhere}
 .costtable td.note{text-align:left;color:var(--body-ink)}
 
-/* ══════════ 总览与提醒 ══════════ */
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0}
-.kpi{background:var(--soft);border-radius:10px;padding:8px 10px;min-width:0}
-.kpi b{display:block;color:var(--accent);font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
-.kpi span{display:block;font-size:11px;color:var(--body-ink);line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
-.kpis+.routebar{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+/* 费用与总览面板：与行程日卡保持同一套卡片层级与留白 */
+#costpanel>.scope{margin:12px 0 10px}
+#costpanel>.frow{margin-bottom:8px}
+#costpanel>.tiny{margin:2px 2px 12px}
+#costsum.costsum{gap:10px;margin:12px 0 4px}
+#costsum.costsum>div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 8px;box-shadow:var(--shadow-sm)}
+#costsum.costsum b{font-size:15px}
+#costpanel>.secttl{margin:22px 0 10px}
+#costpanel>.tablewrap{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm);overflow-x:auto;-webkit-overflow-scrolling:touch}
+#costpanel table.costtable{min-width:640px;table-layout:fixed;font-size:12px}
+#costpanel .costtable th,#costpanel .costtable td{white-space:normal;overflow:visible;text-overflow:clip;vertical-align:top;padding:9px 6px;line-height:1.6;overflow-wrap:anywhere}
+#costpanel .costtable th{color:var(--sub);font-weight:700}
+#costpanel .costtable td.item,#costpanel .costtable td.note{white-space:normal}
+
+/* 总览与提醒 */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}
+.kpis:empty{display:none}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow-sm);min-width:0}
+.kpi b{display:block;color:var(--accent);font-size:14px;font-weight:700;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.kpi span{display:block;font-size:11.5px;color:var(--body-ink);line-height:1.55;margin-top:3px;overflow-wrap:anywhere}
+.kpis+.routecard{margin-top:12px}
+#staypanel .routecard{padding:16px;margin:12px 0 4px}
+#staypanel #staylist .staycard{padding:14px 16px;border-radius:14px}
 .staycard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow-sm)}
 .stayhd{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:8px}
 .stayrow{display:flex;gap:10px;font-size:12.5px;line-height:1.75;margin-top:4px}
 .stayrow>b{flex:none;width:66px;color:var(--muted);font-weight:700;font-size:12px}
 .stayrow>div{flex:1;min-width:0;color:var(--body-ink);overflow-wrap:anywhere}
-.tips{margin:0;padding-left:20px;font-size:12.5px;color:var(--body-ink);line-height:1.85}
+#reminderlist{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:var(--shadow-sm);margin-bottom:10px}
+#reminderlist .tips{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#reminderlist .tips li{padding:10px 12px;background:var(--soft);border-radius:10px}
+#reminderlist .tips li+li{margin-top:0}
+.tips{margin:0;padding-left:20px;font-size:12.5px;color:var(--body-ink);line-height:1.8}
 .tips li+li{margin-top:4px}
 .tips b{color:var(--accent)}
 
@@ -250,14 +274,70 @@ td.act{color:var(--accent);font-weight:700}
 
 /* ══════════ 嵌入模式：填满宿主容器，导航归属宿主 ══════════ */
 #app[data-layout="embedded"]{height:100%;min-height:0}
-#app[data-layout="embedded"] #side{width:420px;height:100%;border-right:1px solid var(--line);background:var(--bg)}
+#app[data-layout="embedded"] #side{width:min(520px,52%);height:100%;border-right:1px solid var(--line);background:var(--bg)}
 #app[data-layout="embedded"] .sidehead{padding:10px 14px 8px}
-#app[data-layout="embedded"] h1,#app[data-layout="embedded"] .sub,#app[data-layout="embedded"] #sidetoggle{display:none}
+#app[data-layout="embedded"] h1,#app[data-layout="embedded"] .tripsub,#app[data-layout="embedded"] #sidetoggle{display:none}
 #app[data-layout="embedded"] .panel{padding:4px 14px 40px}
 #app[data-layout="embedded"] #map{height:auto;margin:14px 14px 14px 0;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--card);box-shadow:var(--shadow-sm)}
 
+/* 嵌入侧栏（≤520px）与手机：费用表改为逐条卡片，避免 8 列挤在一起或横向截断 */
+#app[data-layout="embedded"] #costpanel .tablewrap{overflow:visible;border:0;border-radius:0;background:transparent;box-shadow:none;margin-bottom:0}
+#app[data-layout="embedded"] #costpanel table.costtable{display:block;width:100%;min-width:0;table-layout:auto;font-size:12px}
+#app[data-layout="embedded"] #costpanel .costtable colgroup,
+#app[data-layout="embedded"] #costpanel .costtable thead{display:none}
+#app[data-layout="embedded"] #costpanel .costtable tbody{display:block}
+#app[data-layout="embedded"] #costdetail tr.daygrp{display:block;margin:12px 0 6px;padding:0;border:0;background:transparent}
+#app[data-layout="embedded"] #costdetail tr.daygrp td{display:block;padding:6px 10px;border:0;border-radius:8px;background:var(--soft);color:var(--accent);font-weight:700;font-size:12px;line-height:1.6;text-align:left;white-space:normal}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty),
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:0 0 8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--shadow-sm)}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td,
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;padding:0;border:0;background:transparent;color:var(--body-ink);font-size:12px;line-height:1.65;text-align:right;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td::before,
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td::before{flex:none;color:var(--muted);font-size:11px;font-weight:700}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.item,
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.note{grid-column:1 / -1;justify-content:flex-start;text-align:left}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.item{color:var(--ink);font-weight:700}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.note{color:var(--sub);font-size:11.5px}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td:nth-child(1)::before{content:"日期"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td:nth-child(2)::before{content:"类型"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.item::before{content:"项目"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td:nth-child(4)::before{content:"节俭"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td:nth-child(5)::before{content:"舒适"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td:nth-child(6)::before{content:"均价"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.act::before{content:"实际"}
+#app[data-layout="embedded"] #costdetail tr:not(.daygrp):not(.sum):not(.empty) td.note::before{content:"说明"}
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td:nth-child(1)::before{content:"类型";color:var(--accent)}
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td:nth-child(2)::before{content:"节俭"}
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td:nth-child(3)::before{content:"舒适"}
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td:nth-child(4)::before{content:"均价"}
+#app[data-layout="embedded"] #costtypesum tr:not(.sum):not(.empty) td.act::before{content:"实际"}
+#app[data-layout="embedded"] #costdetail tr.sum,
+#app[data-layout="embedded"] #costtypesum tr.sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:10px 0 4px;padding:10px 12px;border:0;border-radius:12px;background:var(--warn);color:var(--warn-ink)}
+#app[data-layout="embedded"] #costdetail tr.sum td,
+#app[data-layout="embedded"] #costtypesum tr.sum td{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;padding:0;border:0;background:transparent;color:inherit;font-size:12px;font-weight:700;line-height:1.65;text-align:right;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+#app[data-layout="embedded"] #costdetail tr.sum td::before,
+#app[data-layout="embedded"] #costtypesum tr.sum td::before{flex:none;color:var(--warn-ink);font-size:11px;font-weight:700;opacity:.78}
+#app[data-layout="embedded"] #costdetail tr.sum td:first-child,
+#app[data-layout="embedded"] #costtypesum tr.sum td:first-child{grid-column:1 / -1;justify-content:flex-start;font-size:12px}
+#app[data-layout="embedded"] #costdetail tr.sum td.note{grid-column:1 / -1;justify-content:flex-start;text-align:left;font-weight:600}
+#app[data-layout="embedded"] #costdetail tr.sum td:nth-child(2)::before,
+#app[data-layout="embedded"] #costtypesum tr.sum td:nth-child(2)::before{content:"节俭"}
+#app[data-layout="embedded"] #costdetail tr.sum td:nth-child(3)::before,
+#app[data-layout="embedded"] #costtypesum tr.sum td:nth-child(3)::before{content:"舒适"}
+#app[data-layout="embedded"] #costdetail tr.sum td:nth-child(4)::before,
+#app[data-layout="embedded"] #costtypesum tr.sum td:nth-child(4)::before{content:"均价"}
+#app[data-layout="embedded"] #costdetail tr.sum td.act::before,
+#app[data-layout="embedded"] #costtypesum tr.sum td.act::before{content:"实际"}
+#app[data-layout="embedded"] #costdetail tr.sum td.note::before{content:""}
+#app[data-layout="embedded"] #costdetail tr.empty,
+#app[data-layout="embedded"] #costtypesum tr.empty{display:block;margin:0 0 8px;padding:12px;border:1px dashed var(--line);border-radius:12px;background:var(--card)}
+#app[data-layout="embedded"] #costdetail tr.empty td,
+#app[data-layout="embedded"] #costtypesum tr.empty td{display:block;padding:0;border:0;color:var(--sub);font-size:12px;text-align:left;white-space:normal}
+#app[data-layout="embedded"] .kpis,
+#app[data-layout="embedded"] #costsum.costsum{grid-template-columns:repeat(2,minmax(0,1fr))}
+
 /* ══════════ 窄屏（≤900px）：单列 + 地图顶部卡片 + 单层滚动 ══════════ */
-@media (max-width:900px){
+@media (max-width:768px){
   #app,#app[data-layout="embedded"]{flex-direction:column;height:auto;min-height:0}
   #side,#app[data-layout="embedded"] #side{width:100%;height:auto;overflow:visible;border-right:0;border-bottom:0}
   #map{order:-1;flex:none;width:auto;height:220px;margin:12px 12px 0;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--card);box-shadow:var(--shadow-sm)}
@@ -268,7 +348,7 @@ td.act{color:var(--accent);font-weight:700}
   body.collapsed .sidehead>*:not(#sidetoggle){display:flex}
   .panel,#app[data-layout="embedded"] .panel{padding:4px 14px 32px}
   h1{font-size:17px;padding-right:0}
-  .sub{padding-right:0;margin-bottom:10px}
+  .tripsub{padding-right:0;margin-bottom:10px}
   .kpis,.costsum{grid-template-columns:repeat(2,1fr)}
   .daycard{padding:14px}
   .livenode{font-size:12.5px}
@@ -388,7 +468,7 @@ export function renderSkeleton(
 
   if (hasCost) {
     panels.push(
-      `<section class="panel" data-panel="cost" data-sk="panel-cost">` +
+      `<section class="panel" id="costpanel" data-panel="cost" data-sk="panel-cost">` +
         `<div class="scope" id="costscope">${renderCostScope(ctx, data)}</div>` +
         `<div class="frow" id="costdayfrow"><span class="flab">日期</span><div class="chips" id="costdaybar">${costDayChips}</div></div>` +
         `<div class="frow" id="costtypefrow"><span class="flab">类型</span><div class="chips" id="costtypebar">${costTypeChips}</div></div>` +
@@ -412,10 +492,10 @@ export function renderSkeleton(
 
   if (hasStay) {
     panels.push(
-      `<section class="panel" data-panel="stay" data-sk="panel-stay">` +
+      `<section class="panel" id="staypanel" data-panel="stay" data-sk="panel-stay">` +
         `<div class="secttl">行程总览</div>` +
-        `<div class="routecard">` +
         `<div class="kpis" id="kpis" data-sk="kpis">${renderKpis(ctx, data)}</div>` +
+        `<div class="routecard">` +
         `<div class="routebar" id="routebar" data-sk="routebar">${renderRouteBar(ctx, data)}</div>` +
         `${renderDecisions(ctx, data)}` +
         `</div>` +
@@ -434,7 +514,7 @@ export function renderSkeleton(
     `<div class="sidehead" data-sk="sidehead">` +
     `<button id="sidetoggle" type="button" data-sk="sidetoggle" title="收起侧边栏" aria-label="收起或展开侧边栏">▾ 收起</button>` +
     `<h1>${escapeHtml(data.title)}</h1>` +
-    `<p class="sub">${escapeHtml(data.subtitle)}</p>` +
+    `<p class="tripsub">${escapeHtml(data.subtitle)}</p>` +
     `<div class="tabsrow" data-sk="tabs"><div class="tabs" role="tablist">${tabLabels.join('')}</div></div>` +
     (hasTrip ? tripFilters : '') +
     `</div>` +

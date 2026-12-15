@@ -17,7 +17,7 @@
  * | 2 | 回退 1：查找同时含 `type="application/json"` 与 `id="trip-data"` 的 `<script>`（属性顺序不敏感，允许单引号） |
  * | 3 | 回退 2：查找任意 `<script type="application/json">`，内容能解析为含 `trip` 或 `title` 的对象 |
  * | 4 | script 内容终点 = 第一个 `</script>` |
- * | 5 | 解析失败 → 先尝试 `repairJson()` 修复；仍失败 → 由调用方记 `DATA_JSON_SYNTAX_ERROR` |
+ * | 5 | 解析失败 → 先尝试 `repairJson` 修复；仍失败 → 由调用方记 `DATA_JSON_SYNTAX_ERROR` |
  *
  * 别名：`<!--TRIP_DATA_START-->` / `<!--TRIP_DATA_END-->` 与上述标记同样被识别。
  */

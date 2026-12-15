@@ -6,7 +6,7 @@
  *
  * 【动作选择规则】
  * - 传入**问题码**（如 `XREF_ORPHAN_RATING`）→ 应用该问题**自身声明的默认动作**
- *   （即 `issue.autoFix.actionId`，两条必须写死的差异化校验规则 的默认动作）；
+ * （即 `issue.autoFix.actionId`，两条必须写死的差异化校验规则 的默认动作）；
  * - 传入**动作 id**（如 `create_placeholder_place`）→ 应用该动作；
  * - 传入 `['*']` → 应用全部问题的默认动作。
  */

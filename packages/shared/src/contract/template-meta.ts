@@ -19,7 +19,7 @@ export interface TemplateMeta {
   renderer_version: string;
   /** CSS 变量覆盖表（**AI 唯一被允许修改的样式层**）。 */
   style_tokens: StyleTokenMap;
-  /** 骨架结构指纹（导入时判定 P1/P2 路径）。 */
+  /** 骨架结构指纹（导入时判定 路径）。 */
   fingerprint: string;
   /** 空模板内置的示例数据（保证"打开即见效果"）。 */
   example_data?: TripData;

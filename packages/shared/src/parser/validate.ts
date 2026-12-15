@@ -3,13 +3,13 @@
  * ---------------------------------------------------------------
  * | 维度 | 校验内容 | 错误码前缀 | 级别倾向 |
  * |---|---|---|---|
- * | C1 结构完整性 | 必填字段是否齐全、数据区是否存在 | `STRUCT_*` | 缺失 → L1；数据区不存在 → L3 |
- * | C2 骨架指纹 | 是否为本模板骨架 | `SKELETON_*` / `TOKEN_*` | 不符 → P2 通道 |
- * | C3 枚举合法性 | 地点类型、交通方式、类别、时段、取舍 | `ENUM_*` | 非法 → L2（给最近合法值） |
- * | C4 交叉引用 | 日→地点、段起终点、预算→日、明细→段、口碑→地点 | `XREF_*` | 悬空 → L2 |
- * | C5 数值合法性 | 金额 ≥ 0、节俭价 ≤ 舒适价、整数金额 | `NUM_*` | 违反 → L2 |
- * | C6 内容维度完整性 | 8 个内容维度覆盖情况 | `CONTENT_*` | 缺维度 → L1 |
- * | C7 日期一致性 | 行程日日期是否落在出发—返回区间内 | `DATE_*` | 超出 → L2 |
+ * | 结构完整性 | 必填字段是否齐全、数据区是否存在 | `STRUCT_*` | 缺失 → L1；数据区不存在 → L3 |
+ * | 骨架指纹 | 是否为本模板骨架 | `SKELETON_*` / `TOKEN_*` | 不符 → 通道 |
+ * | 枚举合法性 | 地点类型、交通方式、类别、时段、取舍 | `ENUM_*` | 非法 → L2（给最近合法值） |
+ * | 交叉引用 | 日→地点、段起终点、预算→日、明细→段、口碑→地点 | `XREF_*` | 悬空 → L2 |
+ * | 数值合法性 | 金额 ≥ 0、节俭价 ≤ 舒适价、整数金额 | `NUM_*` | 违反 → L2 |
+ * | 内容维度完整性 | 8 个内容维度覆盖情况 | `CONTENT_*` | 缺维度 → L1 |
+ * | 日期一致性 | 行程日日期是否落在出发—返回区间内 | `DATE_*` | 超出 → L2 |
  */
 
 import type { TripData } from '../types/index.js';
@@ -34,7 +34,7 @@ export interface ValidateOptions {
   declaredFingerprint?: string | null;
   /** App 已知该 renderer_version 的官方指纹。 */
   expectedFingerprint?: string | null;
-  /** 计划日期区间（用于 C7）。 */
+  /** 计划日期区间（用于）。 */
   planDateRange?: { from?: string; to?: string };
   /** 计划人数（用于人数一致性提示）。 */
   travelers?: number;
@@ -72,7 +72,7 @@ export const CONTENT_DIMENSION_LABELS: Readonly<Record<ContentDimension, string>
 export function validateTripData(data: TripData, options: ValidateOptions = {}): ImportIssue[] {
   const issues: ImportIssue[] = [];
 
-  /* ── C1 结构完整性 ───────────────────────────────────── */
+  /* ── 结构完整性 ───────────────────────────────────── */
   const requiredStrings: Array<[keyof TripData, string]> = [
     ['title', '行程标题'],
     ['subtitle', '副标题'],
@@ -119,7 +119,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
     );
   }
 
-  /* ── C2 骨架指纹 ─────────────────────────────────────── */
+  /* ── 骨架指纹 ─────────────────────────────────────── */
   if (options.html) {
     const comparison = compareSkeletonFingerprint(
       options.html,
@@ -176,7 +176,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
     }
   }
 
-  /* ── C3 枚举合法性 ───────────────────────────────────── */
+  /* ── 枚举合法性 ───────────────────────────────────── */
   for (const place of data.places ?? []) {
     if (!isPlaceType(place.type)) {
       const suggestion = suggestEnumValue(place.type, ['spot', 'hotel', 'air', 'city', 'road', 'food']);
@@ -280,7 +280,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
     }
   }
 
-  /* ── C4 交叉引用 ─────────────────────────────────────── */
+  /* ── 交叉引用 ─────────────────────────────────────── */
   const placeKeys = new Set((data.places ?? []).map((place) => place.key));
   const dayNos = new Set((data.days ?? []).map((day) => day.day_no));
 
@@ -410,7 +410,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
     }
   }
 
-  /* ── C5 数值合法性 ───────────────────────────────────── */
+  /* ── 数值合法性 ───────────────────────────────────── */
   for (const item of data.budget_items ?? []) {
     if (item.low < 0 || item.high < 0) {
       issues.push(
@@ -463,7 +463,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
     }
   }
 
-  /* ── C6 内容维度完整性 ───────────────────────────────── */
+  /* ── 内容维度完整性 ───────────────────────────────── */
   const hasContent: Record<ContentDimension, boolean> = {
     places: (data.places ?? []).length > 0,
     place_infos: Object.keys(data.place_infos ?? {}).length > 0,
@@ -518,7 +518,7 @@ export function validateTripData(data: TripData, options: ValidateOptions = {}):
     );
   }
 
-  /* ── C7 日期一致性 ───────────────────────────────────── */
+  /* ── 日期一致性 ───────────────────────────────────── */
   const from = options.planDateRange?.from ?? data.meta?.date_from;
   const to = options.planDateRange?.to ?? data.meta?.date_to;
   const seenDayNos = new Set<number>();

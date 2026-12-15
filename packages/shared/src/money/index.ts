@@ -3,23 +3,23 @@
  * ---------------------------------------------------------------
  * 【硬性口径】
  * 1. **禁止浮点金额**：所有金额运算都基于**整数**（分或元，见各函数注释），
- *    任何非整数输入都会抛错，避免 0.1 + 0.2 类误差进入账本。
- *    整数还必须是**安全整数**（`Number.isSafeInteger`）—— 超过 `Number.MAX_SAFE_INTEGER`
- *    的整数虽然 `Number.isInteger` 为真，但加减已经会静默丢失精度；
- *    同理，**运算的中间结果**（和、积）也必须留在安全范围内，否则误差会在取整时进账本。
- *    宁可抛错，也不让失真的金额进账本。
+ * 任何非整数输入都会抛错，避免 0.1 + 0.2 类误差进入账本。
+ * 整数还必须是**安全整数**（`Number.isSafeInteger`）—— 超过 `Number.MAX_SAFE_INTEGER`
+ * 的整数虽然 `Number.isInteger` 为真，但加减已经会静默丢失精度；
+ * 同理，**运算的中间结果**（和、积）也必须留在安全范围内，否则误差会在取整时进账本。
+ * 宁可抛错，也不让失真的金额进账本。
  * 2. **均价 avg = (low + high) / 2，四舍五入，恰为 .5 时取偶**（round half to even）。
- *    这条口径必须与参考模板逐位一致（参考实现：
- *    `const s=low+high,q=Math.floor(s/2); return s%2===0?q:(q%2===0?q:q+1)`）。
+ * 这条口径必须与参考模板逐位一致（参考实现：
+ * `const s=low+high,q=Math.floor(s/2); return s%2===0?q:(q%2===0?q:q+1)`）。
  * 3. **「×人数」只在录入时发生一次**：`computeTotal` 是全系统**唯一**做乘法的地方；
- *    汇总阶段一律不乘人数（否则 ¥1200×3 会被二次相乘成 ¥10800）。
+ * 汇总阶段一律不乘人数（否则 ¥1200×3 会被二次相乘成 ¥10800）。
  * 4. **per_group 不随人数翻倍**：整间房 / 整桌的总额与人数无关；
- *    人数只影响"房内如何分摊"，由 `../split` 负责。
+ * 人数只影响"房内如何分摊"，由 `../split` 负责。
  *
  * 【单位约定】
  * - 记账域（`Expense.amount` 等）单位为**分**（账单 Expense 明确标注"金额（分）"）。
  * - 行程域（`BudgetItem.low/high`）单位为**元**（预算估算项 BudgetItem 未标注分，且均价口径的
- *   ".5 取偶"只在元粒度上成立）。
+ * ".5 取偶"只在元粒度上成立）。
  * 本模块的函数对"整数金额单位"是通用的，调用方必须自行保证单位一致。
  */
 
@@ -100,7 +100,7 @@ export function avgOf(low: number, high: number): number {
   assertIntegerAmount(high, 'high');
   // low + high 也可能越界：两个安全整数相加未必还是安全整数。
   // 【为什么用 assertIntegerAmount 而不是私有 helper】导出 HTML 的浏览器运行时会把
-  // 本模块的函数**按源码**内联（`Function.prototype.toString()`），运行时作用域里
+  // 本模块的函数**按源码**内联（`Function.prototype.toString`），运行时作用域里
   // 只声明了 INLINE_ENGINE 里的那几个名字 —— 私有 helper 不在其中，浏览器里会直接
   // 抛 "ReferenceError: xxx is not defined"。assertIntegerAmount 已在 INLINE_ENGINE 里 ✓
   const sum = low + high;

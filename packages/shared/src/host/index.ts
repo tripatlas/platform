@@ -81,16 +81,21 @@ export function scopeCss(css: string, scope: string): string {
     const prelude = css.slice(index, braceIndex);
     const end = findMatchingBrace(css, braceIndex);
     const body = css.slice(braceIndex + 1, end);
-    const trimmed = prelude.trim();
+    // 注释放到规则前，不能跟着选择器一起判断：否则 `/* 注释 */ @media` 会被当成普通选择器加前缀，
+    // 整块条件规则随之失效。
+    const leading = /^\s*(?:\/\*[\s\S]*?\*\/\s*)*/.exec(prelude)?.[0] ?? '';
+    const selector = prelude.slice(leading.length);
+    const trimmed = selector.trim();
 
+    out += leading;
     if (trimmed.startsWith('@media') || trimmed.startsWith('@supports')) {
       // 条件规则 → 递归处理内部
-      out += `${prelude}{${scopeCss(body, scope)}}`;
+      out += `${selector.trimStart()}{${scopeCss(body, scope)}}`;
     } else if (trimmed.startsWith('@')) {
       // @keyframes / @font-face / @page 等 → 原样保留
-      out += `${prelude}{${body}}`;
+      out += `${selector.trimStart()}{${body}}`;
     } else {
-      const scoped = splitSelectorList(prelude)
+      const scoped = splitSelectorList(selector)
         .map((part) => scopeSelector(part, scope))
         .join(',');
       out += `${scoped}{${body}}`;

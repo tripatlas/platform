@@ -14,7 +14,7 @@
  * | `./phase` | 住宿基地与阶段推导、账单阶段归属 |
  * | `./budget` | 预算估算汇总（与实际支出完全隔离） |
  * | `./renderer` | 同源渲染器（App / 导出 HTML 共用同一份实现） |
- * | `./parser` | 导入解析器（P1/P2/P3、7 维校验、L0–L3） |
+ * | `./parser` | 导入解析器（7 维校验、L0–L3） |
  * | `./export` | 契约包 HTML 导出 |
  * | `./migrate` | 旧格式 → 新契约迁移 |
  *
@@ -35,3 +35,5 @@ export * from './export/index.js';
 export * from './migrate/index.js';
 export * from './geo/index.js';
 export * from './ai/index.js';
+export * from './permissions/index.js';
+export * from './sync/cursor.js';

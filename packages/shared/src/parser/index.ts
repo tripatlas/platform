@@ -5,7 +5,7 @@
  *
  * 【重要口径】
  * - **默认不自动应用修复**：解析结果保持原样，保证「导出 → 解析 → 再导出」的**往返无损**；
- *   是否应用某条修复由用户在导入预检面板逐条选择（`options.applyFixes`）。
+ * 是否应用某条修复由用户在导入预检面板逐条选择（`options.applyFixes`）。
  * - **导入只覆盖行程域**：解析产物只有 `TripData` 与派生阶段，绝不触碰账单域。
  */
 
@@ -26,7 +26,7 @@ import type { ImportIssue, ParseResult, TripPayload } from './types.js';
 export interface ParseOptions extends ValidateOptions {
   /** 需要应用自动修复的问题码（`['*']` = 全部）。默认不应用。 */
   applyFixes?: string[];
-  /** 是否生成 P2 沙箱预览（默认 true）。 */
+  /** 是否生成 沙箱预览（默认 true）。 */
   includeSandboxPreview?: boolean;
 }
 
@@ -98,7 +98,7 @@ export function parseImport(input: string, options: ParseOptions = {}): ParseRes
     };
   }
 
-  /* ── P3：纯 JSON ───────────────────────────────────── */
+  /* ── 纯 JSON ───────────────────────────────────── */
   if (detection.channel === 'P3') {
     let parsed: unknown;
     try {
@@ -116,7 +116,7 @@ export function parseImport(input: string, options: ParseOptions = {}): ParseRes
     return finish(trip, input, options, null, []);
   }
 
-  /* ── P1：标准单文件 HTML ───────────────────────────── */
+  /* ── 标准单文件 HTML ───────────────────────────── */
   if (detection.channel === 'P1') {
     const region = extractDataRegion(input);
     if (!region.found || region.raw === null) {
@@ -138,7 +138,7 @@ export function parseImport(input: string, options: ParseOptions = {}): ParseRes
     return finish(trip, input, options, region.markerParams['fingerprint'] ?? null, []);
   }
 
-  /* ── P2：自由 HTML，尽力解析 ───────────────────────── */
+  /* ── 自由 HTML，尽力解析 ───────────────────────── */
   const heuristic = parseFreeHtml(input);
   if (!heuristic.trip) {
     return buildL3('P2', '自由 HTML 中没有识别出任何可用的行程内容');
@@ -261,7 +261,7 @@ export type { HeuristicResult } from './heuristics.js';
 export { buildSandboxPreview, buildSandboxFrame, SANDBOX_ATTRS, SANDBOX_CSP } from './sandbox.js';
 export { parseLiteral, extractTopLevelLiterals as extractLiterals } from './literal.js';
 export { LiteralParseError } from './literal.js';
-// 收件箱分层识别（R4）：只判断「是哪一类」，解析与校验仍走上面的 parseImport。
+// 收件箱分层识别：只判断「是哪一类」，解析与校验仍走上面的 parseImport。
 // 注意：`inbox.ts` 反向引用本文件的 `parseImport`，是**运行期**调用（不是模块初始化期），
 // 因此这里的循环依赖是安全的。
 export {

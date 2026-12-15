@@ -7,9 +7,9 @@
  * 【清单怎么来的】
  * 直接从**数据**逐条算出来（而不是从问题列表反推），因此每一项都能定位到具体实体：
  * - 地点缺补充信息 → dimension `place_infos`
- * - 地点缺口碑     → dimension `ratings`
+ * - 地点缺口碑 → dimension `ratings`
  * - 交通段缺公交明细 → dimension `transit_details`
- * - 整个维度为空   → dimension 本身（`reason = dimension_absent`）
+ * - 整个维度为空 → dimension 本身（`reason = dimension_absent`）
  *
  * 参考样例的实测结果（验收清单的「内容缺失分级与不刷屏」条目）：**27 处**
  * = 9 无补充信息 + 10 无口碑 + 8 无公交明细。

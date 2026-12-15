@@ -96,7 +96,7 @@ describe('G · 三个 Tab 与骨架结构', () => {
   });
 
   it('≤900px 竖向堆叠', () => {
-    expect(html).toContain('@media (max-width:900px)');
+    expect(html).toContain('@media (max-width:768px)');
   });
 
   it('React 可用的片段是文档 body 的逐字子串（同一份产物）', () => {

@@ -2,10 +2,10 @@
  * 同源渲染器（**唯一一份实现**，推荐方案与理由 原则 1）。
  * ---------------------------------------------------------------
  * 产出的三份字符串：
- * - `renderTripFragment()` —— React 可用的 HTML 片段（`dangerouslySetInnerHTML` 直接挂载）；
- * - `renderTripHtml()` —— 完整独立 HTML 文档（**其 body 内容逐字等于 fragment**）；
- * - `exportContractPackage()` —— 契约包文档（数据区 + 骨架 + 令牌表 + 契约注释，见 `../export`）。
- *   （Web 侧薄封装见 `apps/web/src/lib/tripRender.ts` 的 `renderTripDocumentHtml()`。）
+ * - `renderTripFragment` —— React 可用的 HTML 片段（`dangerouslySetInnerHTML` 直接挂载）；
+ * - `renderTripHtml` —— 完整独立 HTML 文档（**其 body 内容逐字等于 fragment**）；
+ * - `exportContractPackage` —— 契约包文档（数据区 + 骨架 + 令牌表 + 契约注释，见 `../export`）。
+ * （Web 侧薄封装见 `apps/web/src/lib/tripRender.ts` 的 `renderTripDocumentHtml`。）
  *
  * 三者共用同一批骨架/内容函数，因此"App 里看到的"与"AI 侧预览的"必然一致。
  *
@@ -60,7 +60,7 @@ export interface RenderOptions {
    * 渲染布局。
    * - `standalone`（默认）：独立文档 / 导出文件，左栏 + 地图的桌面双栏；
    * - `embedded`：被 App / Web 页面嵌进定高容器，`#app` 填满父容器，
-   *   隐藏渲染器自带的标题与「收起」按钮（宿主提供页面标题与导航）。
+   * 隐藏渲染器自带的标题与「收起」按钮（宿主提供页面标题与导航）。
    */
   layout?: RenderLayout;
   /** 是否内联运行时脚本（导出 HTML 时为 true）。 */
@@ -143,7 +143,7 @@ export { safeJsonForScript };
  * 渲染 **body 内联片段**（React `dangerouslySetInnerHTML` 可直接挂载）。
  *
  * 组成：`<style>` 令牌表与骨架 CSS + `<div id="app">` 骨架与静态内容
- *      + 数据区 JSON + 地图数据 JSON + 运行时脚本。
+ * + 数据区 JSON + 地图数据 JSON + 运行时脚本。
  */
 export function renderTripFragment(data: TripData, options: RenderOptions = {}): string {
   const ctx = buildRenderContext();
@@ -207,7 +207,7 @@ export function injectFingerprint(html: string, fingerprint: string): string {
 /**
  * 渲染 **完整独立 HTML 文档**。
  *
- * 文档的 body 内容**逐字等于** `renderTripFragment()` 的产物 —— 这一点由回归测试保证。
+ * 文档的 body 内容**逐字等于** `renderTripFragment` 的产物 —— 这一点由回归测试保证。
  */
 export function renderTripHtml(data: TripData, options: RenderOptions = {}): string {
   const fragment = renderTripFragment(data, options);

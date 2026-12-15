@@ -3,9 +3,9 @@
  * ---------------------------------------------------------------
  * 【同源渲染原则】
  * 本文件是**唯一**的渲染实现：
- * - Node 端：`renderTripHtml()` 调用这些函数，产出静态 HTML（App 内 `dangerouslySetInnerHTML` 挂载）；
+ * - Node 端：`renderTripHtml` 调用这些函数，产出静态 HTML（App 内 `dangerouslySetInnerHTML` 挂载）；
  * - 浏览器端：导出的 HTML 内联同一批函数的源码，由运行时脚本在用户改动数据区 JSON 后
- *   **重新渲染**；Web 宿主（`TripSurface`）跑的是同一段脚本。
+ * **重新渲染**；Web 宿主（`TripSurface`）跑的是同一段脚本。
  * 两端跑的是**同一份代码**，因此"App 里看到的"必然等于"AI 侧预览的"。
  *
  * 【自包含约束】
@@ -18,7 +18,7 @@
  *
  * 【日卡片排版】
  * 一天的正文按「早餐 → 上午 → 午餐 → 下午 → 晚餐 → 晚上」展开，交通段与景点
- * 插入它们所属的时段（归属由 `../live` 的 `planDayNodes()` 判定，导出页、Web、App 共用）；
+ * 插入它们所属的时段（归属由 `../live` 的 `planDayNodes` 判定，导出页、Web、App 共用）；
  * 判不出时段的落到「当天其他」。空时段不渲染。
  */
 
@@ -273,8 +273,14 @@ export function segmentHtml(ctx: RenderContext, data: TripData, segment: Segment
  * @param ctx 渲染上下文
  * @param data 行程数据
  * @param node 投影后的节点
+ * @param hideLabel 时段标题已展示同一名称时隐藏节点重复标签
  */
-export function renderLiveNode(ctx: RenderContext, data: TripData, node: LiveNode): string {
+export function renderLiveNode(
+  ctx: RenderContext,
+  data: TripData,
+  node: LiveNode,
+  hideLabel = false,
+): string {
   const detail = node.detail ?? [];
   if (node.kind === 'spot') {
     const ref = node.ref ?? '';
@@ -305,7 +311,7 @@ export function renderLiveNode(ctx: RenderContext, data: TripData, node: LiveNod
   return (
     `<li class="livenode ${leadClass}" data-live-node="${escapeHtml(node.key)}" data-kind="${node.kind}">` +
     `<div class="noderow">` +
-    `<span class="nodelab">${escapeHtml(node.label)}</span>` +
+    (hideLabel ? '' : `<span class="nodelab">${escapeHtml(node.label)}</span>`) +
     `<div class="livebody"><p>${escapeHtml(node.text)}</p></div>` +
     `</div>` +
     (detail.length === 0
@@ -358,7 +364,11 @@ export function renderDayCards(ctx: RenderContext, data: TripData, filter?: DayF
     const groupHtml = groups
       .map((group) => {
         const items = group.nodes
-          .map((node) => renderLiveNode(ctx, data, node))
+          .map((node) => {
+            const hideLabel =
+              node.kind !== 'spot' && node.kind !== 'segment' && node.label === group.label;
+            return renderLiveNode(ctx, data, node, hideLabel);
+          })
           .join('');
         return (
           `<li class="livegrp" data-live-group="${escapeHtml(group.slot)}">` +

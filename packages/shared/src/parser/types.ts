@@ -43,7 +43,7 @@ export type AutoFixActionId =
   /** 原样导入（保留为游离口碑，不做任何处理）——5.11 的第三个选项。 */
   | 'keep_as_is';
 
-/** 8 个内容维度（C6）。 */
+/** 8 个内容维度。 */
 export type ContentDimension =
   | 'places'
   | 'place_infos'
@@ -167,6 +167,6 @@ export interface ParseResult {
   skeletonMismatch?: boolean;
   /** 指纹比对信息。 */
   fingerprint?: { declared?: string; recomputed?: string; expected?: string };
-  /** P2 沙箱预览。 */
+  /** 沙箱预览。 */
   preview?: { html: string; warnings: string[] };
 }

@@ -147,9 +147,9 @@ function isWgs84Marker(value: unknown): boolean {
  *
  * 口径：
  * - 显式声明 WGS-84（`wgs84` / `WGS-84` 等变体）且坐标齐全
- *   → 用 `wgs84ToGcj02` 转换，`crs` 置为 `'gcj02'`；
+ * → 用 `wgs84ToGcj02` 转换，`crs` 置为 `'gcj02'`；
  * - 其余（`gcj02` / `unknown` / 缺省）→ 坐标**原样保留**（视为已是 GCJ-02），
- *   `crs` 置为 `'gcj02'`；**不按坐标范围猜测**，避免境内边界误判。
+ * `crs` 置为 `'gcj02'`；**不按坐标范围猜测**，避免境内边界误判。
  * - 无坐标（lat/lng 缺失）→ 坐标不动，`crs` 置为 `'gcj02'`。
  *
  * @param place 原始地点

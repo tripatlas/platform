@@ -42,7 +42,7 @@ import type {
 /**
  * 稳定锚点属性名（DOM 上的 `data-eid`）。
  *
- * 该属性**不进入**骨架指纹（`../contract/fingerprint.ts` 的 `structuralAttrs()` 只保留
+ * 该属性**不进入**骨架指纹（`../contract/fingerprint.ts` 的 `structuralAttrs` 只保留
  * `id/class/data-sk/data-panel`，且 `daylist` 子树整体被跳过），因此可安全用于锚点。
  */
 export const EID_ATTRIBUTE = 'data-eid';

@@ -4,7 +4,7 @@
  * 对外接口是 `buildRuntimeScript(ctx) -> string`，实现是上下文替换：
  * 脚本模板是 `runtimeScript.generated.ts` 里的一个**字符串常量**，
  * 由 `scripts/gen-runtime-script.mjs` 在构建期从 `runtimeProgram.ts` 生成。
- * 不能用 `Function.prototype.toString()` 在运行期拼函数源码：压缩后标识符会被改名，
+ * 不能用 `Function.prototype.toString` 在运行期拼函数源码：压缩后标识符会被改名，
  * 运行时内联必然 `ReferenceError`。字符串常量不受压缩器影响，
  * 因此 dev / 生产构建 / 导出 HTML 三条路径行为一致。
  */

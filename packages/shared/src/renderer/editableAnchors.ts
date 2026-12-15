@@ -8,7 +8,7 @@
  * - 渲染产物字符串里**不出现**任何 `data-eid`（基线逐字节不变、指纹不变）；
  * - 由宿主在挂载后调用 `annotateEditableAnchors(root, data)` 把锚点写到真实节点上；
  * - 渲染器自己重渲染（点日期 chip 时替换 `#daylist` 的 innerHTML）后，
- *   由 `MutationObserver` **重新打标**，保证「筛完不丢锚点」。
+ * 由 `MutationObserver` **重新打标**，保证「筛完不丢锚点」。
  *
  * 【按节点 key 反推 eid】
  * 日卡片是「时段分组 → 节点」结构，空时段不渲染、末尾还有「当天其他」组，
@@ -84,7 +84,7 @@ function annotateArticle(article: Element, dayNo: number): void {
  *
  * @param root 已挂载渲染产物的宿主元素（包含 `#daylist`）
  * @param _data 行程数据（锚点语义由 `projection.ts` 定义；锚点按节点 key 反推，
- *   与位置无关，本参数保留用于签名统一）
+ * 与位置无关，本参数保留用于签名统一）
  * @returns cleanup：断开观察器（在宿主卸载时调用）
  */
 export function annotateEditableAnchors(root: HTMLElement, _data: TripData): () => void {

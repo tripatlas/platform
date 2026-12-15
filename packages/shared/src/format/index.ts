@@ -4,7 +4,7 @@
  * 【边界】这里只做「展示格式化」与「字符串/日期解析」：
  * - **不做任何业务计算**（分摊、结算、预算一律走 `../money` / `../split` / `../budget`）；
  * - **不碰平台 API**（没有 `document` / `localStorage` / 原生调用），
- *   因此 Node、浏览器、WebView 都能跑，可直接单测。
+ * 因此 Node、浏览器、WebView 都能跑，可直接单测。
  *
  * 【为什么收进共享包】这些函数在 Web 与 App 里被各抄过一份：
  * `todayIso` / `daysBetween` / `parseYuanToCents` 至少各有 2–3 个副本，

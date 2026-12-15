@@ -93,6 +93,8 @@ export interface Expense {
   payer_id: string;
   /** 该笔总额，单位：分。 */
   amount: number;
+  /** 折算为人民币后的总额，单位：分；服务端返回时必填，本地离线数据可缺省。 */
+  amount_cny?: number;
   /** 币种，默认 CNY。 */
   currency: string;
   /** 外币汇率快照（1 外币 = N CNY）。 */

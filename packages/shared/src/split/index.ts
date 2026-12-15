@@ -4,11 +4,11 @@
  * 【核心口径】
  * 1. **Σ 份额 === 总额**（单位：分）：任何分摊方式的输出都必须满足该恒等式。
  * 2. **余数确定性**：除不尽时按成员列表的**固定顺序**依次 +1 分，
- *    同样的输入永远得到同样的分配（可复现、可对账）。
+ * 同样的输入永远得到同样的分配（可复现、可对账）。
  * 3. **结算最少转账**：按平台仓根 README 的「核心口径」章节（结算算法口径）给出的贪心净额抵消，先把每个人算成净额，
- *    再用"债权人首位 ↔ 债务人首位"配对，转账额取两者剩余额较小者。
+ * 再用"债权人首位 ↔ 债务人首位"配对，转账额取两者剩余额较小者。
  * 4. **双人均口径**：团队人均（团队总额 ÷ N）与分摊口径人均（Σ 每人份额 ÷ N）
- *    是两个不同的值，有排除成员时二者不等，两个值都必须能算出来。
+ * 是两个不同的值，有排除成员时二者不等，两个值都必须能算出来。
  */
 
 import type { Expense, Member, Settlement, SettlementTransfer } from '../types/index.js';
@@ -228,10 +228,10 @@ export function settle(
    *
    * 判定依据是**成员是否出现在分摊快照里**：
    * - 出现在快照里、但总份额为 0 → 说明他被**排除**在这笔支出之外
-   *   （分摊算法 的 `exclude_all` / 排除成员）。他为此付出的钱属于**个人私有支出**，
-   *   不进入团队结算；否则他会**凭空成为债权人**，让其他成员替他的私有支出买单。
+   * （分摊算法 的 `exclude_all` / 排除成员）。他为此付出的钱属于**个人私有支出**，
+   * 不进入团队结算；否则他会**凭空成为债权人**，让其他成员替他的私有支出买单。
    * - 根本没出现在快照里 → 他只是**替别人垫付**（如 B 替 A 付了 A 那份），
-   *   这笔钱要通过结算收回，因此照常计入已付。
+   * 这笔钱要通过结算收回，因此照常计入已付。
    */
   const shareMembers = new Set<string>();
   for (const share of shares) {
@@ -318,7 +318,7 @@ export function personalStats(
   let teamTotal = 0;
   let shareTotal = 0;
   for (const expense of expenses) {
-    teamTotal += expense.amount;
+    teamTotal += expense.amount_cny ?? expense.amount;
     for (const amount of Object.values(expense.shares)) {
       shareTotal += amount;
     }

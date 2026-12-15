@@ -1,25 +1,25 @@
 /**
- * P2 尽力解析启发式。
+ * 尽力解析启发式。
  * ---------------------------------------------------------------
  * 目标：在**不执行任何脚本**的前提下，从自由 HTML 里捞出尽可能多的结构化内容。
  *
  * 启发式清单：
- * | # | 启发式 | 产出 | 置信度 |
- * |---|---|---|---|
- * | H1 | `<title>` / 首个 `<h1>` | title | high |
- * | H2 | `<h1>` 后的 `<p>` / `.sub` | subtitle | medium |
- * | H3 | 标题里的 `2/5`、`2027-02-05`、`2月5日` | days[] | high |
- * | H4 | `<h3>/<h4>/<b>/<strong>` 文本 + 同级 `<a href>` | places[] | medium |
- * | H5 | 正则 `(-?\d{1,3}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})` | lat/lng | high |
- * | H6 | class/id 含 `seg/transport/traffic`，或文本含 `→` | segments[] | medium |
- * | H7 | 交通动词 → 交通方式 | mode | medium |
- * | H8 | 文本含 `¥` + 数字 | budget_items[] | medium |
- * | H9 | 文本含「早餐/午餐/晚餐」 | meals[] | high |
- * | H10 | 含「晚/住宿/民宿/酒店」且含数字 | stays[] | medium |
- * | H11 | 含「提醒/注意/建议/风险/订票」 | reminders[] | low |
- * | H12 | `const XXX = {…}` / `var XXX = […]` | 旧格式 8 对象 → 完整 TripData | high |
+ * | 启发式 | 产出 | 置信度 |
+ * | --- | --- | --- |
+ * | `<title>` / 首个 `<h1>` | title | high |
+ * | `<h1>` 后的 `<p>` / `.sub` | subtitle | medium |
+ * | 标题里的 `2/5`、`2027-02-05`、`2月5日` | days[] | high |
+ * | `<h3>/<h4>/<b>/<strong>` 文本 + 同级 `<a href>` | places[] | medium |
+ * | 正则 `(-?\d{1,3}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})` | lat/lng | high |
+ * | class/id 含 `seg/transport/traffic`，或文本含 `→` | segments[] | medium |
+ * | 交通动词 → 交通方式 | mode | medium |
+ * | 文本含 `¥` + 数字 | budget_items[] | medium |
+ * | 文本含「早餐/午餐/晚餐」 | meals[] | high |
+ * | 含「晚/住宿/民宿/酒店」且含数字 | stays[] | medium |
+ * | 含「提醒/注意/建议/风险/订票」 | reminders[] | low |
+ * | `const XXX = {…}` / `var XXX = […]` | 旧格式 8 对象 → 完整 TripData | high |
  *
- * H12 优先：能识别出旧格式对象时，直接走迁移器得到**高质量**结构化结果。
+ * 优先：能识别出旧格式对象时，直接走迁移器得到**高质量**结构化结果。
  */
 
 import type { TripData } from '../types/index.js';
@@ -52,7 +52,7 @@ function stripTags(html: string): string {
     .trim();
 }
 
-/** 交通方式关键词 → 枚举（P2 尽力解析启发式 H7）。 */
+/** 交通方式关键词 → 枚举（尽力解析启发式）。 */
 export function detectSegmentMode(text: string): 'air' | 'road' | 'city' | 'walk' | 'within' {
   if (/航班|飞机|直飞|机场/.test(text)) return 'air';
   if (/城际|高速|大巴|班车|自驾/.test(text)) return 'road';
@@ -122,7 +122,7 @@ function extractCoordinates(html: string): Array<{ lat: number; lng: number }> {
 }
 
 /**
- * P2 尽力解析。
+ * 尽力解析。
  *
  * @param html 自由 HTML 全文
  */
@@ -130,7 +130,7 @@ export function parseFreeHtml(html: string): HeuristicResult {
   const warnings: string[] = [];
   const issues: ImportIssue[] = [];
 
-  // ① H12：优先尝试识别旧格式 8 对象
+  // ① 优先尝试识别旧格式 8 对象
   const literals = extractTopLevelLiterals(html);
   const legacy = detectLegacyBundle(literals);
   if (legacy) {

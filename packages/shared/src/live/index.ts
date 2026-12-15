@@ -6,7 +6,7 @@
  * 「记一笔」叠加层、以及客户端 App 的执行页。各写一份的后果是：
  * - 节点顺序、时段映射、餐食归属在三端漂移（改一边忘另一边）；
  * - 更严重的是它**会二次消费行程正文**（`day.slots` / `meals` / `segments` / `places`），
- *   而「行程正文的呈现权属于渲染器」是产品红线。
+ * 而「行程正文的呈现权属于渲染器」是产品红线。
  *
  * 因此把「把 TripData 投影成可执行节点」这件事收进共享包：
  * 三端只消费 `LiveNode`，不直接读行程正文字段。
@@ -295,7 +295,7 @@ export function stripBracket(name: string): string {
  * 【为什么是「≥3 的任意连续片段」而不是「任意后缀」】
  * 早期实现取名称的**全部后缀**，两字通用词（「机场」「市场」）因此能命中任何一天的
  * 正文，一段一天的交通被插到不相关的时段。行程正文写的是口语短名（「黄花机场」
- * 「嘎洒机场」），而字典里是正式全名（「长沙黄花国际机场 T1/T2」）——
+ * 「嘎洒机场」），而字典里是正式全名（「长沙黄花国际机场 」）——
  * 两者共有的是一段 ≥3 字的连续片段，只有两字通用词没有区分度，因此设下限 3。
  * 名称本身不足 3 字（「西湖」）时退回整名，否则永远匹配不上。
  *
@@ -699,7 +699,7 @@ export function todayDayNo(trip: TripData, now: Date = new Date()): number {
  *
  * @param trip 行程数据
  * @param nodes 节点序列（`buildLiveNodes` 的产物）
- * @param now 当前时间（默认 `new Date()`，便于测试注入）
+ * @param now 当前时间（默认 `new Date`，便于测试注入）
  * @returns 节点 key；没有节点时返回 null
  */
 export function inferCurrentNodeKey(
@@ -720,7 +720,7 @@ export function inferCurrentNodeKey(
  * 主线上；换天 / 换时段只在用户主动点选时发生。
  *
  * @param trip 行程数据
- * @param now 当前时间（默认 `new Date()`）
+ * @param now 当前时间（默认 `new Date`）
  */
 export function defaultLiveLocation(trip: TripData, now: Date = new Date()): LiveLocation {
   return { day_no: todayDayNo(trip, now), slot: slotOfHour(now.getHours()) };

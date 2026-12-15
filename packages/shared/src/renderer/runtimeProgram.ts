@@ -5,7 +5,7 @@
  * 在构建期执行一次，把结果固化成 `runtimeScript.generated.ts` 里的字符串常量。
  *
  * 【为什么必须构建期生成，而不是运行时生成】
- * 运行时脚本里的渲染函数来自 `Function.prototype.toString()` —— 拿到的
+ * 运行时脚本里的渲染函数来自 `Function.prototype.toString` —— 拿到的
  * 是**打包产物里的函数源码**。一旦经过压缩（Vite 生产构建 / esbuild minify），
  * 标识符会被改写：`renderDayCards` 变成 `sE`，它引用的 `escapeHtml` 变成 `d`，
  * 而脚本模板里写的仍是 `renderDayCards` / `escapeHtml` → 浏览器里直接
@@ -16,7 +16,7 @@
  *
  * 【运行时负责什么】
  * 1. 把数据区 JSON 的最新内容**重新渲染**到三个 Tab 的容器里（调用的是
- *    `../content.ts` 中**同一份**渲染函数，浏览器端与 Node 端共用）；
+ * `../content.ts` 中**同一份**渲染函数，浏览器端与 Node 端共用）；
  * 2. 绑定日期 / 费用日期 / 费用类型的筛选交互，维护 Tab 激活态与侧栏折叠态；
  * 3. 把地图所需的序列化数据以事件方式交给前端 `MapView`（**不内嵌地图 SDK 逻辑**）；
  * 4. 交出「当前筛选」与 `trip:node`（点了哪个节点），供「记一笔」叠加层定位。
@@ -30,9 +30,9 @@
  *
  * 【宿主协议（`window.__tripRenderer*`）】
  * - `__tripRendererBoot(root, options)`：宿主自己以 root 为界启动（用户点过节点的
- *   状态由宿主从设备本地读出来，经 `options.state` 回放）；
+ * 状态由宿主从设备本地读出来，经 `options.state` 回放）；
  * - `__tripRendererSetActuals(actuals, root?)`：写入「实际记账」数据（宿主注入的
- *   描述符；导出 / 分享页永远不会调用它，因此产物里不出现该列）；
+ * 描述符；导出 / 分享页永远不会调用它，因此产物里不出现该列）；
  * - `__tripRendererSetState(state, root?)` / `__tripRendererGetState(root?)`：读写筛选态；
  * - `__tripRendererDestroy(root?)`：卸载时摘掉监听（React 严格模式双挂载必须）。
  *
@@ -170,12 +170,12 @@ const INLINE_ENGINE = [
  * 规范化内联函数的源码。
  *
  * 【为什么需要这一步】
- * `Function.prototype.toString()` 拿到的是**当前打包/编译产物**里的函数源码。
+ * `Function.prototype.toString` 拿到的是**当前打包/编译产物**里的函数源码。
  * - 用 `tsc` 构建时（生产路径），函数体里引用的是普通标识符，与运行时作用域里的
- *   `var indexPlaces = ...` 天然对应 ✅；
+ * `var indexPlaces = ...` 天然对应 ✅；
  * - 但在 **Vitest / Vite 的 SSR 转换**下，模块导入会被改写成命名空间访问
- *   （如 `__vite_ssr_import_0__.indexPlaces`），直接内联到浏览器就会抛
- *   `ReferenceError: __vite_ssr_import_0__ is not defined` ❌。
+ * （如 `__vite_ssr_import_0__.indexPlaces`），直接内联到浏览器就会抛
+ * `ReferenceError: __vite_ssr_import_0__ is not defined` ❌。
  *
  * 因此这里把「打包器加的命名空间前缀」剥掉，恢复成裸标识符。
  * 只对**已知依赖名单**里的名字做替换，避免误伤字符串字面量里的点号。
@@ -376,7 +376,9 @@ function startInstance(root, options) {
   }
 
   function setActuals(next) {
-    actuals = next || null;
+    var normalized = next || null;
+    if (JSON.stringify(actuals || null) === JSON.stringify(normalized)) return;
+    actuals = normalized;
     paint();
   }
 

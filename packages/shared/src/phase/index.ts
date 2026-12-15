@@ -4,23 +4,23 @@
  * 【阶段归属口径（上传 HTML 与 App 数据的双向同步（谁是真源）、阶段 Phase / 记账按行程进程阶段的需求 / 阶段推导算法）】
  * 1. 阶段**由住宿基地自动推导**（见 `./bases.ts`）；相邻同城先合并。
  * 2. 精确公式（按住宿推导阶段的精确公式）：
- *    ```
- *    cursor = 1
- *    for each 合并后的住宿段 s:
- *      nights = max(1, s.nights)
- *      start  = cursor
- *      end    = min(days, start + nights)     // 含端点
- *      cursor = start + nights
- *    ```
- *    参考数据（stays 晚数 4 / 3 / 1，days = 9）：
- *    | 阶段 | start | end | nights |
- *    |---|---|---|---|
- *    | 西双版纳 4 晚 | 1 | 5 | 4 |
- *    | 腾冲 3 晚 | 5 | 8 | 3 |
- *    | 芒市 1 晚 | 8 | 9 | 1 |
- *    Σnights = 8 = days − 1 ✓
+ * ```
+ * cursor = 1
+ * for each 合并后的住宿段 s:
+ * nights = max(1, s.nights)
+ * start = cursor
+ * end = min(days, start + nights) // 含端点
+ * cursor = start + nights
+ * ```
+ * 参考数据（stays 晚数 4 / 3 / 1，days = 9）：
+ * | 阶段 | start | end | nights |
+ * |---|---|---|---|
+ * | 西双版纳 4 晚 | 1 | 5 | 4 |
+ * | 腾冲 3 晚 | 5 | 8 | 3 |
+ * | 芒市 1 晚 | 8 | 9 | 1 |
+ * Σnights = 8 = days − 1 ✓
  * 3. **跨阶段日**：某日同时落在两个阶段的区间内（`phases[i].end_day_no === phases[i+1].start_day_no`）。
- *    跨阶段日**归前一阶段**（`start_day_no` 更小的那个），并打上 `cross_phase` 标记。
+ * 跨阶段日**归前一阶段**（`start_day_no` 更小的那个），并打上 `cross_phase` 标记。
  * 4. 账单阶段的**手动覆盖**优先于自动推导：一旦人工指定，`phase_auto = false`。
  */
 
