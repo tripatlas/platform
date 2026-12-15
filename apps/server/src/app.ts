@@ -245,7 +245,15 @@ export function createApp(context: AppContext): Express {
   app.use(
     '/api/plans',
     createPlansRouter(
-      { db, plans: context.plans, members: context.members, users: context.users, logger },
+      {
+        db,
+        plans: context.plans,
+        members: context.members,
+        users: context.users,
+        itinerary: context.itinerary,
+        expenses: context.expenses,
+        logger,
+      },
       rbacDeps,
     ),
   );
@@ -276,6 +284,7 @@ export function createApp(context: AppContext): Express {
         sync: context.sync,
         members: context.members,
         plans: context.plans,
+        itinerary: context.itinerary,
         users: context.users,
         expenses: context.expenses,
         logger,

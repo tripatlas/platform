@@ -53,11 +53,28 @@ export interface ExpenseFilters {
 export class ExpenseRepository {
   constructor(private readonly db: Database) {}
 
+  /**
+   * participant 视野的 SQL 谓词：「本人付款 或 本人参与」。
+   *
+   * 这是 participant 角色裁剪的**唯一实现** —— E01 列表（`listByPlan`）与 P01
+   * 摘要合计（`totalCents`）都复用它，避免两处 `LIKE "%id%"` 写法漂移
+   * （AGENTS §8「同一能力只允许一处实现」）。
+   *
+   * @param memberId 当前成员 id。
+   * @returns 可直接并入 WHERE 的子句与参数。
+   */
+  private participantScope(memberId: string): { clause: string; params: string[] } {
+    return {
+      clause: '(payer_id = ? OR participants_json LIKE ?)',
+      params: [memberId, `%"${memberId}"%`],
+    };
+  }
+
   /** 列出计划账单（可按付款人/参与人过滤）。 */
   async listByPlan(
     planId: string,
     filters: ExpenseFilters,
-    restrictTo?: { payerId?: string; participantIds?: string[] },
+    restrictTo?: { payerId?: string },
   ): Promise<ExpenseRow[]> {
     const where: string[] = ['plan_id = ?', 'deleted_at IS NULL'];
     const params: (string | number | null)[] = [planId];
@@ -88,14 +105,10 @@ export class ExpenseRepository {
     }
 
     // 【角色裁剪】participant 只看「自己付款 或 自己参与」的账单（服务端接口清单 E01）。
-    if (restrictTo?.payerId && restrictTo.participantIds && restrictTo.participantIds.length > 0) {
-      const placeholders = restrictTo.participantIds.map(() => '?').join(', ');
-      where.push(`(payer_id = ? OR participants_json LIKE ? OR id IN (
-        SELECT id FROM expenses WHERE plan_id = ? AND deleted_at IS NULL AND (
-          payer_id IN (${placeholders}) OR participants_json LIKE ?
-        )
-      ))`);
-      params.push(restrictTo.payerId, `%"${restrictTo.payerId}"%`, planId, ...restrictTo.participantIds, `%"${restrictTo.payerId}"%`);
+    if (restrictTo?.payerId) {
+      const scope = this.participantScope(restrictTo.payerId);
+      where.push(scope.clause);
+      params.push(...scope.params);
     }
 
     const page = Math.max(1, filters.page ?? 1);
@@ -290,6 +303,31 @@ export class ExpenseRepository {
     const { rows } = await this.db.query<{ total: number }>(
       'SELECT COUNT(*) AS total FROM expenses WHERE plan_id = ? AND deleted_at IS NULL',
       [planId],
+    );
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  /**
+   * 汇总计划未删除账单的金额合计（分，取账单域快照列 `amount`）。
+   *
+   * 【角色裁剪】传入 `restrictToMemberId` 时只累计「本人付款或本人参与」的账单，
+   * 与 E01 的 participant 视野一致 —— 列表页摘要不得把团队总额泄漏给 participant。
+   * 谓词复用 `participantScope`，保证与 E01 单一实现。
+   *
+   * @param planId 计划 id。
+   * @param restrictToMemberId 需裁剪到的成员 id；`null` = 不裁剪（owner / admin）。
+   */
+  async totalCents(planId: string, restrictToMemberId: string | null): Promise<number> {
+    const where: string[] = ['plan_id = ?', 'deleted_at IS NULL'];
+    const params: (string | number | null)[] = [planId];
+    if (restrictToMemberId !== null) {
+      const scope = this.participantScope(restrictToMemberId);
+      where.push(scope.clause);
+      params.push(...scope.params);
+    }
+    const { rows } = await this.db.query<{ total: number | null }>(
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE ${where.join(' AND ')}`,
+      params,
     );
     return Number(rows[0]?.total ?? 0);
   }

@@ -221,13 +221,4 @@ export class PlanRepository {
     );
     return Number(rows[0]?.total ?? 0);
   }
-
-  /** 统计计划的行程版本数。 */
-  async countVersions(planId: string): Promise<number> {
-    const { rows } = await this.db.query<{ total: number }>(
-      'SELECT COUNT(*) AS total FROM itinerary_versions WHERE plan_id = ?',
-      [planId],
-    );
-    return Number(rows[0]?.total ?? 0);
-  }
 }

@@ -140,7 +140,7 @@ export async function listExpenses(
 ): Promise<ExpenseView[]> {
   const restrictTo =
     role === 'participant'
-      ? { payerId: memberId, participantIds: [memberId] }
+      ? { payerId: memberId }
       : undefined;
   const rows = await deps.expenses.listByPlan(planId, filters, restrictTo);
   return rows.map(toExpenseView);

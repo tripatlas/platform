@@ -328,8 +328,14 @@ function pickTransitDetails(value: unknown): Record<string, TransitDetail> {
   return out;
 }
 
-/** 挑选预算估算项（行程域，**不是**实际支出）。 */
-function pickBudgetItems(value: unknown): BudgetItem[] {
+/**
+ * 挑选预算估算项（行程域，**不是**实际支出）。
+ *
+ * `includeNotes=false` 时**不产出** `note` 键（而不是留空串占位）——
+ * 旧 Web 端 `buildPublicPlanDto` 会同时剥掉 `days[].note` 与 `budget_items[].note`，
+ * Web 改为只读本 DTO 后，这里不剥就等于把备注泄漏重新引回来。
+ */
+function pickBudgetItems(value: unknown, includeNotes: boolean): BudgetItem[] {
   return arr(value).map((raw) => {
     const item = obj(raw);
     const picked: BudgetItem = {
@@ -339,7 +345,7 @@ function pickBudgetItems(value: unknown): BudgetItem[] {
       low: num(item['low'], 0),
       high: num(item['high'], 0),
     };
-    if (typeof item['note'] === 'string') picked.note = item['note'];
+    if (includeNotes && typeof item['note'] === 'string') picked.note = item['note'];
     if (typeof item['count_basis'] === 'string') picked.count_basis = item['count_basis'] as BudgetItem['count_basis'];
     return picked;
   });
@@ -430,7 +436,7 @@ export function buildPublicPlanDTO(input: BuildPublicPlanDTOInput): PublicPlanDT
 
   // 预算估算：仅当 include_budget = true；否则该键**整个不存在**。
   if (input.includeBudget) {
-    dto.budget_items = pickBudgetItems(data['budget_items']);
+    dto.budget_items = pickBudgetItems(data['budget_items'], includeNotes);
   }
 
   return dto;

@@ -58,6 +58,15 @@ export class ItineraryRepository {
     return rows[0];
   }
 
+  /** 统计计划的行程版本条数（列表页摘要用）。 */
+  async countByPlan(planId: string): Promise<number> {
+    const { rows } = await this.db.query<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM itinerary_versions WHERE plan_id = ?',
+      [planId],
+    );
+    return Number(rows[0]?.total ?? 0);
+  }
+
   /** 当前最新版本号（一条版本都没有时为 `0`）。 */
   async currentVersionNo(planId: string): Promise<number> {
     const { rows } = await this.db.query<{ max_no: number | null }>(

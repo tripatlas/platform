@@ -10,6 +10,7 @@ import { nowIso } from '../../lib/ids.js';
 import type { Logger } from '../../logger.js';
 import { createExpense, deleteExpense, updateExpense } from '../expenses/service.js';
 import type { ExpenseRepository } from '../expenses/repository.js';
+import type { ItineraryRepository } from '../itinerary/repository.js';
 import type { MemberRepository } from '../members/repository.js';
 import { updatePlan } from '../plans/service.js';
 import type { PlanRepository } from '../plans/repository.js';
@@ -26,6 +27,8 @@ export interface SyncServiceDeps {
   members: MemberRepository;
   /** 计划仓储。 */
   plans: PlanRepository;
+  /** 行程仓储（`updatePlan` 复用计划域服务所需）。 */
+  itinerary: ItineraryRepository;
   /** 用户仓储。 */
   users: UserRepository;
   /** 账单仓储。 */
@@ -230,7 +233,7 @@ async function applyOne(
       return { client_mutation_id: mutation.client_mutation_id, status: 'failed', message: '你不是该旅行的成员' };
     }
     const updated = await updatePlan(
-      { db: deps.db, plans: deps.plans, members: deps.members, users: deps.users, logger: deps.logger },
+      { db: deps.db, plans: deps.plans, members: deps.members, users: deps.users, itinerary: deps.itinerary, expenses: deps.expenses, logger: deps.logger },
       planId,
       member.role,
       mutation.payload,

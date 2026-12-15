@@ -20,6 +20,9 @@ const FORBIDDEN_KEY = /^(expenses?|settlements?|transfers?|balances?|shares|paid
 const OWNER_NAME = '孟长风';
 const MEMBER_NAME = '林檎柠檬';
 
+/** 预算项备注（刻意取得独特，用于断言 include_notes=false 时被剥掉）。 */
+const BUDGET_NOTE = '含双早与接送机';
+
 /** 行程载荷（只含行程域字段）。 */
 const TRIP_PAYLOAD = {
   contract_version: '1.0',
@@ -57,7 +60,7 @@ const TRIP_PAYLOAD = {
   meals: {},
   segments: [],
   transit_details: {},
-  budget_items: [{ day_no: 1, category: '住宿', item: '酒店', low: 500, high: 1200 }],
+  budget_items: [{ day_no: 1, category: '住宿', item: '酒店', low: 500, high: 1200, note: BUDGET_NOTE }],
 };
 
 /** 递归扫描：收集所有键名与所有字符串值。 */
@@ -226,6 +229,41 @@ describe('分享 DTO 白名单（分享接口的物理隔离 / 分享接口零�
 
     const response = await harness.request().get(`/api/public/plans/${token}`);
     expect(Object.keys(response.body as Record<string, unknown>)).not.toContain('budget_items');
+  });
+
+  it('include_notes=false 时预算项备注被剥掉（不留 note 键）', async () => {
+    const link = await harness
+      .request()
+      .post(`/api/plans/${planId}/share-links`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ include_budget: true, show_members: false, include_notes: false });
+    const token = String(link.body['token']);
+
+    const response = await harness.request().get(`/api/public/plans/${token}`);
+    expect(response.status).toBe(200);
+    // 备注文本整体不出现（不是空串占位）。
+    expect(JSON.stringify(response.body)).not.toContain(BUDGET_NOTE);
+    // budget_items 存在，但元素没有 note 键。
+    const budgetItems = response.body['budget_items'] as Record<string, unknown>[];
+    expect(Array.isArray(budgetItems)).toBe(true);
+    expect(budgetItems.length).toBeGreaterThan(0);
+    for (const item of budgetItems) {
+      expect(Object.keys(item)).not.toContain('note');
+    }
+  });
+
+  it('include_notes=true 时预算项备注保留', async () => {
+    const link = await harness
+      .request()
+      .post(`/api/plans/${planId}/share-links`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ include_budget: true, show_members: false, include_notes: true });
+    const token = String(link.body['token']);
+
+    const response = await harness.request().get(`/api/public/plans/${token}`);
+    expect(response.status).toBe(200);
+    const budgetItems = response.body['budget_items'] as { note?: string }[];
+    expect(budgetItems[0]?.note).toBe(BUDGET_NOTE);
   });
 
   it('分享接口零账单字段-5 方法限制：分享接口只注册 GET，其它方法 → 405', async () => {
