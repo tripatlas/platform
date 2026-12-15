@@ -9,9 +9,10 @@
  *   不是真的免 key。
  *
  * 因此本文件的策略是：
- * 1. 有高德 key → 高德（正式、可绑域名配额）；
- * 2. 有 `_TMapSecurityConfig`（预览环境 / 自建代理）→ 腾讯 GL；
- * 3. 都没有 → `createMap()` 返回 `null`，页面用**自带示意图**（纯 SVG、零外部请求、
+ * 1. 配置了 `VITE_AMAP_KEY` → 高德（正式、可绑域名配额）；
+ * 2. 配置了 `VITE_TMAP_KEY`（或运行时注入 `_TMapSecurityConfig` 代理）→ 腾讯 GL；
+ * 3. 构建期在 `vite.config.ts` 强制二选一；运行期若因测试 / 异常未拿到凭证，
+ *    `createMap()` 返回 `null`，页面仍用**自带示意图**（纯 SVG、零外部请求、
  *    无第三方水印、离线可用）。**不报错、不阻断浏览**。
  *
  * 【供应商不写死】任何实现 `MapAdapter` 的对象都能通过 `registerMapAdapter()` 顶替。
@@ -145,6 +146,23 @@ export function getAmapKey(): string {
  */
 export function getAmapSecurityCode(): string {
   return (import.meta.env.VITE_AMAP_SECURITY_CODE as string | undefined)?.trim() ?? '';
+}
+
+/**
+ * 读取腾讯地图 key（构建期 `VITE_TMAP_KEY`）。
+ *
+ * @returns key（空串 = 未配置腾讯直连凭证）
+ */
+export function getTmapKey(): string {
+  return (import.meta.env.VITE_TMAP_KEY as string | undefined)?.trim() ?? '';
+}
+
+/** 是否存在运行时注入的腾讯代理配置（预览环境 / 自建 serviceHost）。 */
+function hasTmapSecurityConfig(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { _TMapSecurityConfig?: unknown })._TMapSecurityConfig)
+  );
 }
 
 /**
@@ -313,7 +331,7 @@ export const amapAdapter: MapAdapter = {
 };
 
 /* ══════════════════════════════════════════════════════════════
- * 腾讯地图 GL（**默认**，不需要 key）
+ * 腾讯地图 GL（`VITE_TMAP_KEY` 直连，或 `_TMapSecurityConfig` 代理）
  * ══════════════════════════════════════════════════════════════ */
 
 /** 腾讯地图 GL 的最小类型声明（只用到本项目需要的部分）。 */
@@ -340,7 +358,7 @@ interface TMapInstance {
 /** 腾讯地图 GL 加载状态。 */
 let tmapPromise: Promise<TMapLike | null> | null = null;
 
-/** SDK 脚本地址（与参考模板一致；这个入口不需要 key）。 */
+/** SDK 脚本地址（基础地址；直连时在加载处追加 `key` 参数）。 */
 const TMAP_SRC = 'https://map.qq.com/api/gljs?v=1.exp';
 
 /**
@@ -369,7 +387,10 @@ function loadTMap(): Promise<TMapLike | null> {
     // 超时按失败处理 —— 宁可先给示意图，也不让面板空着转圈（规格 §7：5 秒）。
     const timer = setTimeout(() => done(null), MAP_SDK_TIMEOUT_MS);
     const script = document.createElement('script');
-    script.src = TMAP_SRC;
+    // 代理模式（`_TMapSecurityConfig`）由 serviceHost 附加 key，脚本 URL 不带 key；
+    // 直连模式才把构建期 key 放进 query。
+    const key = getTmapKey();
+    script.src = key && !hasTmapSecurityConfig() ? `${TMAP_SRC}&key=${encodeURIComponent(key)}` : TMAP_SRC;
     script.async = true;
     script.onload = () => {
       clearTimeout(timer);
@@ -417,19 +438,15 @@ function boundsOf(
   return new sdk.LatLngBounds(sw, ne);
 }
 
-/** 腾讯地图适配器（免 key）。 */
+/** 腾讯地图适配器。 */
 export const tencentAdapter: MapAdapter = {
   id: 'tencent',
   displayName: '腾讯地图',
   /**
-   * 腾讯 GL 只有在**有安全配置**（预览环境注入的 `_TMapSecurityConfig`，或自建代理）时才算可用。
-   *
-   * 【为什么不直接当免 key 用】没有凭证时 SDK 会在图上盖「当前产品鉴权失败」水印 ——
-   * 那比没有底图更糟。宁可不建图，退回自带示意图。
+   * 有构建期 `VITE_TMAP_KEY` 直连，或有运行时 `_TMapSecurityConfig`（预览环境 / 自建代理）
+   * 才算可用。没有凭证时 SDK 会在图上盖「当前产品鉴权失败」水印 —— 宁可不建图，退回自带示意图。
    */
-  isConfigured: () =>
-    typeof window !== 'undefined' &&
-    Boolean((window as unknown as { _TMapSecurityConfig?: unknown })._TMapSecurityConfig),
+  isConfigured: () => getTmapKey().length > 0 || hasTmapSecurityConfig(),
   createMap: async (
     container: HTMLElement,
     payload: MapPayload,
@@ -532,8 +549,10 @@ const registry = new Map<string, MapAdapter>([
 /**
  * 默认适配器。
  *
- * 配了高德 key 就用高德；否则交给腾讯适配器 —— 它会自己判断有没有安全配置，
- * 没有就返回 `false`（`MapView` 随即退回自带示意图）。
+ * 高德 key 与腾讯 key 的「二选一」在构建期已强制校验；运行期仍按
+ * 「高德 key 优先，否则腾讯」解析，支持测试 env 切换与代理模式（无 key 但有
+ * `_TMapSecurityConfig`）。没有可用凭证时腾讯 `isConfigured()` 返回 `false`，
+ * `MapView` 随即退回自带示意图。
  */
 function resolveDefaultAdapterId(): string {
   return getAmapKey() ? amapAdapter.id : tencentAdapter.id;

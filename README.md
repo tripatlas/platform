@@ -124,11 +124,15 @@ npm run build        # 类型检查 + vite build
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `VITE_API_BASE_URL` | 空 | 留空 = 用 `window.location.origin` 当 API 基地址（同源托管，推荐）。填绝对地址（如 `http://localhost:8080`）走跨源，服务端需把前端来源写进 `CORS_ORIGINS`。**不要把生产构建写成 `http://localhost:8080`**。 |
-| `VITE_AMAP_KEY` | 空 | 高德 JS API 2.0 的浏览器端 key（**公开凭证**，会出现在 `script?key=` 里，前端藏不住）。为空 → 地图用**自带示意图**（纯 SVG、零外部请求、离线可用）。 |
+| `VITE_AMAP_KEY` | 必填二选一 | 高德 JS API 2.0 的浏览器端 key（**公开凭证**，会出现在 `script?key=` 里，前端藏不住）。与 `VITE_TMAP_KEY` **必须且只能配置一个**。 |
 | `VITE_AMAP_SECURITY_CODE` | 空 | 高德**安全密钥**（jscode）。2021-12-02 之后申请的 key **必须**配套，否则控制台报 `INVALID_USER_SCODE`、地图出不来。留空则按「明文方式」不设置（老 key 可用）。 |
+| `VITE_TMAP_KEY` | 必填二选一 | 腾讯地图 JS API GL 的浏览器端 key（**公开凭证**，会出现在 `script?key=` 里）。与 `VITE_AMAP_KEY` **必须且只能配置一个**。 |
 
 > **本节只描述 Web 端构建期变量。** 客户端仓（Capacitor）已移除 `VITE_API_BASE_URL`、改为登录页运行时输入；两个宿主不同，不是同一变量既死又活。
 
+> **地图凭证是构建期必填项（高德 / 腾讯二选一）**：`apps/web/vite.config.ts` 在 dev / build
+> 配置阶段校验，两个都没配或同时配置都会**直接失败**（测试模式跳过校验，用例自己注入 env）。
+>
 > **为什么在线底图一定要凭证？** 不是本项目加的锁：
 > - 高德 JS API 2.0 **必须**带 key，无 key 直接鉴权失败（白屏）；
 > - 腾讯 GL `gljs?v=1.exp` 能拉到瓦片，但没凭证会在图上盖一层
@@ -137,15 +141,17 @@ npm run build        # 类型检查 + vite build
 >   预览环境**里（页面顶部注入了 `window._TMapSecurityConfig.serviceHost`），
 >   换个环境就失效。
 >
-> 所以默认给的是**自带示意图**：零配置、零外部请求、无水印、离线可用。
+> 运行期若 SDK 加载失败 / 超时 / 初始化异常，仍会降级为**自带示意图**（纯 SVG 公开瓦片 + 点线，离线可用、不白屏）。
 >
-> **想上街道级底图**：复制 `apps/web/.env.example` 为 `.env.local`（已被 gitignore），
-> 填 `VITE_AMAP_KEY` + `VITE_AMAP_SECURITY_CODE`，重新构建即可。**不要**把 key 写进源码常量 ——
-> 那样换环境要改代码、会进 git 历史、别人也没法用自己的 key。
+> **本地配置**：复制 `apps/web/.env.example` 为 `.env.local`（已被 gitignore），二选一填写：
+> - 高德：`VITE_AMAP_KEY` + `VITE_AMAP_SECURITY_CODE`（2021-12-02 后申请的 key 必须配套 jscode）
+> - 腾讯：`VITE_TMAP_KEY`
+> **不要**把 key 写进源码常量 —— 那样换环境要改代码、会进 git 历史、别人也没法用自己的 key。
 >
 > **用 Docker 部署时注意**：镜像是**在镜像内构建前端**的，`apps/web/.env.local` 进不了镜像。
-> 把两个变量写进仓库根 `.env`（compose 会作为 `build.args` 传进去），或直接：
+> 把所选供应商的变量写进仓库根 `.env`（compose 会作为 `build.args` 传进去），或直接：
 > `docker build --build-arg VITE_AMAP_KEY=... --build-arg VITE_AMAP_SECURITY_CODE=... .`
+> 或 `docker build --build-arg VITE_TMAP_KEY=... .`。
 
 ### 服务端（运行期，仓库根 `.env`）
 
@@ -193,10 +199,15 @@ curl http://localhost:8080/healthz    # 存活探针（不查依赖）
 curl http://localhost:8080/readyz     # 就绪探针（DB 连通 + 迁移完成）
 ```
 
-**不需要先建 `.env`**：`JWT_SECRET` / `SECRET_KEY` 留空时，服务端首次启动会自动生成
+**不需要为服务端密钥先建 `.env`**：`JWT_SECRET` / `SECRET_KEY` 留空时，服务端首次启动会自动生成
 64 字节随机密钥并**持久化到数据卷**（`data/secrets/`，权限 `0600`），重启沿用同一份，
 登录态不会掉。想自己管密钥（KMS / secrets manager）就照 `.env.example` 显式填；
 要「密钥只能外部注入、缺失即启动失败」，再加 `REQUIRE_EXPLICIT_SECRETS=true`。
+
+> **但自建镜像 / `docker compose up --build` 必须先配地图凭证**：前端在镜像内构建，
+> `vite.config.ts` 强制要求高德（`VITE_AMAP_KEY` + `VITE_AMAP_SECURITY_CODE`）或腾讯（`VITE_TMAP_KEY`）
+> 二选一；写进仓库根 `.env`（compose 作为 build args 传入）或 `docker build --build-arg ...`。
+> 一个都不配或同时配都会让构建失败。
 
 **默认管理员账号**（可选，自托管推荐）：两个变量必须同时给，启动时幂等创建 / 校正。
 

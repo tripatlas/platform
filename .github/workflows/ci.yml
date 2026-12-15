@@ -80,6 +80,9 @@ jobs:
         working-directory: apps/web
 
       - name: 生产构建
+        # 地图凭证构建期必填（高德 / 腾讯二选一）；CI 不联调真实地图，用占位 key 验证构建链路。
+        env:
+          VITE_AMAP_KEY: ci-placeholder
         run: npm run build
         working-directory: apps/web
 
@@ -141,7 +144,8 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: 构建镜像
-        run: docker build -t tripatlas/platform:ci .
+        # 地图凭证构建期必填；CI 仅验证镜像可构建，不加载真实地图 SDK。
+        run: docker build -t tripatlas/platform:ci --build-arg VITE_AMAP_KEY=ci-placeholder .
 
       - name: 启动容器并验证完整可用性（UI + API 双通道）
         # 【这里**故意不注入任何密钥**】密钥留空 = 首次启动自动生成并持久化到数据卷。
@@ -160,7 +164,7 @@ jobs:
             exit 1
           }
 
-          docker compose up -d server
+          VITE_AMAP_KEY=ci-placeholder docker compose up -d server
           ready=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 \
@@ -220,7 +224,7 @@ jobs:
           # 变了就意味着每次重启全体用户掉线 —— 这类缺陷在「能起、能登录」的探针里完全不可见。
           before=$(docker compose exec -T server sh -c 'cat data/secrets/jwt_secret')
           docker compose down >/dev/null 2>&1
-          docker compose up -d server >/dev/null 2>&1
+          VITE_AMAP_KEY=ci-placeholder docker compose up -d server >/dev/null 2>&1
           ready=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 \

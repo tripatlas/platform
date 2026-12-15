@@ -39,11 +39,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      # 构建期前端变量（Vite 编译进产物）。留空 = 地图走自带示意图。
-      # 填法：在仓库根 .env 写 VITE_AMAP_KEY / VITE_AMAP_SECURITY_CODE，再 docker compose up -d --build
+      # 构建期前端变量（Vite 编译进产物）。地图凭证高德 / 腾讯二选一（必须配置且不能同时配置）：
+      # 高德写 VITE_AMAP_KEY + VITE_AMAP_SECURITY_CODE；腾讯写 VITE_TMAP_KEY。
+      # 在仓库根 .env 写好后再 docker compose up -d --build
       args:
         VITE_AMAP_KEY: ${VITE_AMAP_KEY:-}
         VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+        VITE_TMAP_KEY: ${VITE_TMAP_KEY:-}
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     image: ghcr.io/tripatlas/platform:${IMAGE_TAG:-dev}
     environment:
@@ -100,6 +102,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_AMAP_KEY: ${VITE_AMAP_KEY:-}
+        VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+        VITE_TMAP_KEY: ${VITE_TMAP_KEY:-}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     image: ghcr.io/tripatlas/platform:${IMAGE_TAG:-dev}
     depends_on:
       db:

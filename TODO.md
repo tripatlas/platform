@@ -45,9 +45,9 @@
 - **高德服务端代理模式（`AMAP_KEY` / `AMAP_SECURITY_CODE` / `AMAP_PROXY_ENABLED`）：暂不做（P3）**
   - 现状 / 证据：`.env.example` 标注「预留，尚未实现」；
     `apps/web/src/lib/mapAdapter.ts` 注释「走代理服务器……由服务端追加，不暴露（未实现）」。
-  - 评估：当前默认自带示意地图（零配置可用），配置 `VITE_AMAP_KEY` +
-    `VITE_AMAP_SECURITY_CODE` 也能用真实底图；服务端代理实现成本高，且代理模式**仍需**
-    前端 script 带 key（只能藏 jscode）。收益不足。
+  - 评估：当前构建期已强制高德 / 腾讯二选一（`VITE_AMAP_KEY` +
+    `VITE_AMAP_SECURITY_CODE`，或 `VITE_TMAP_KEY` 直连），真实底图默认可用；服务端代理实现成本高，
+    且高德代理模式**仍需**前端 script 带 key（只能藏 jscode）。收益不足。
   - 建议：保持现状；若未来要做，新增服务端转发路由 + 限流 + 仅放行高德域名白名单，
     前端只在构建期配置 `serviceHost`，仍保留示意图降级。
 

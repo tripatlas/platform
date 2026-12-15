@@ -70,16 +70,20 @@ RUN npm run build
 #   体积账：dist 去掉 sourcemap 后约 0.85MB，镜像预算（<300MB）绰绰有余。
 #   【依赖层在前、源码层在后】改前端源码不会击穿 `npm ci` 的缓存。
 # 构建期可注入的前端变量（**不是**运行期变量：Vite 会把它们编译进产物）。
-# 不传 = 空 = 地图走「自带示意图」，功能不缺失。
+# 地图凭证必须二选一（构建时校验，都没配或同时配置都会失败）：
+#   高德：--build-arg VITE_AMAP_KEY=xxx --build-arg VITE_AMAP_SECURITY_CODE=yyy
+#   腾讯：--build-arg VITE_TMAP_KEY=xxx
 #   用法：docker build --build-arg VITE_AMAP_KEY=xxx --build-arg VITE_AMAP_SECURITY_CODE=yyy [--build-arg VITE_API_BASE_URL=zzz] .
-#   或 compose：在 .env 里写 VITE_AMAP_KEY / VITE_AMAP_SECURITY_CODE / VITE_API_BASE_URL，见 docker-compose.yml 的 build.args
+#   或 compose：在 .env 里写对应 VITE_*，见 docker-compose.yml 的 build.args
 #   VITE_API_BASE_URL 留空 = 同源（推荐），只有跨源部署才填绝对地址。
 # 【为什么不写死默认值】key 属于凭证，写进 Dockerfile 就等于进了仓库；换环境还得改 Dockerfile。
 ARG VITE_AMAP_KEY=""
 ARG VITE_AMAP_SECURITY_CODE=""
+ARG VITE_TMAP_KEY=""
 ARG VITE_API_BASE_URL=""
 ENV VITE_AMAP_KEY=$VITE_AMAP_KEY \
     VITE_AMAP_SECURITY_CODE=$VITE_AMAP_SECURITY_CODE \
+    VITE_TMAP_KEY=$VITE_TMAP_KEY \
     VITE_API_BASE_URL=$VITE_API_BASE_URL
 
 COPY apps/web/package.json         /build/apps/web/package.json

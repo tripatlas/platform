@@ -111,7 +111,7 @@ export function MapView({
     // 统一口径：只看「当前适配器是否配置好」（不允许各处自己判断 key）。
     if (!isMapConfigured()) {
       setDegraded(true);
-      setReason('未配置在线地图凭证：下面是示意图 + 高德公开瓦片（不需要 key）');
+      setReason('未配置在线地图凭证（高德 / 腾讯二选一）：下面是示意图 + 高德公开瓦片（不需要 key）');
       setRetrying(false);
       return undefined;
     }

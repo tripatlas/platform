@@ -152,24 +152,25 @@ npm run preview      # 预览 dist/
 | 变量 | 说明 |
 |---|---|
 | `VITE_API_BASE_URL` | API 基地址。**留空（推荐）**＝同源（`window.location.origin`），即「页面从哪来、接口就打到哪」—— 镜像内构建就是留空，换域名无需重建。本地开发想直连本机服务端时填 `http://localhost:8080`（需服务端 `CORS_ORIGINS` 放行 5173）。填相对路径（如 `/api-proxy`）则拼到当前 origin。**不要**在生产构建里填 `localhost:8080`（CI 有门禁拦）。 |
-| `VITE_AMAP_KEY` | 高德地图 JS API 2.0 的浏览器端 key。留空即使用地点列表视图。 |
+| `VITE_AMAP_KEY` | 高德地图 JS API 2.0 的浏览器端 key。与 `VITE_TMAP_KEY` **必须二选一**。 |
 | `VITE_AMAP_SECURITY_CODE` | 高德**安全密钥**（jscode）。2021-12-02 之后申请的 key **必须**配套，否则控制台报 `INVALID_USER_SCODE`、地图出不来；留空按「明文方式」不设置。 |
+| `VITE_TMAP_KEY` | 腾讯地图 JS API GL 的浏览器端 key。与 `VITE_AMAP_KEY` **必须二选一**。 |
 
 > **本节只描述 Web 端构建期变量。** 客户端仓（Capacitor）已移除 `VITE_API_BASE_URL`、改为登录页运行时输入 —— 两个宿主不同，不是同一变量既死又活。
 
 ### 地图底图怎么配
 
-地图**不是必需品**：不配任何 key 也能用，只是底图换成语意图（公开瓦片 + SVG 点线），
-行程与记账完全不受影响。
+地图凭证是**构建期必填项**：`vite.config.ts` 在 dev / build 配置阶段校验，
+**高德与腾讯必须二选一** —— 两者都没配会报「缺少地图凭证」，同时配置会报「只能二选一」，
+都会直接让构建 / 启动失败（测试模式跳过校验，由用例 `vi.stubEnv` 注入）。
 
-| 想去掉示意图、用真实底图 | 怎么配 |
+| 供应商 | 怎么配 |
 |---|---|
-| 高德（推荐，平台内 / 分享页） | 在 `.env.local` 里填 `VITE_AMAP_KEY`；2021-12-02 之后申请的 key **必须**同时填 `VITE_AMAP_SECURITY_CODE`（jscode），否则控制台报 `INVALID_USER_SCODE` 不出图。 |
-| 腾讯（预览环境 / 自建代理） | 无需在 Web 配置：页面被注入 `window._TMapSecurityConfig.serviceHost` 时适配器自动启用腾讯 GL。 |
-| 都不配 | 走**示意图（公开瓦片，免 key）**，不报错、不白屏。 |
+| 高德 | 在 `.env.local` 里填 `VITE_AMAP_KEY`；2021-12-02 之后申请的 key **必须**同时填 `VITE_AMAP_SECURITY_CODE`（jscode），否则控制台报 `INVALID_USER_SCODE` 不出图。 |
+| 腾讯 | 在 `.env.local` 里填 `VITE_TMAP_KEY`，脚本自动带上 `&key=...` 直连。页面被注入 `window._TMapSecurityConfig.serviceHost` 的代理环境仍兼容（此时脚本不追加 key，由代理附加）。 |
 
-启动时若两个高德变量都没配，`vite` 会在控制台打一行提示「未配置地图 key，地图将使用示意图（不影响行程与记账）」，
-**不阻塞启动**。当前使用哪个底图，可用 `src/lib/mapAdapter.ts` 的 `mapBackendLabel()` 读取
+运行期 SDK 加载失败 / 5 秒超时 / 初始化异常时仍降级为**示意图（公开瓦片，免 key）**，不报错、不白屏。
+当前使用哪个底图，可用 `src/lib/mapAdapter.ts` 的 `mapBackendLabel()` 读取
 （页头展示底图信息时接这一处即可）。
 
 ---
@@ -237,12 +238,12 @@ npx vite-node scripts/generate-render-baseline.ts
 
 ### 2. 地图可降级
 
-- 高德 JS API 2.0 经 `import.meta.env.VITE_AMAP_KEY` 注入；
-- **key 缺失 / SDK 加载失败 / 初始化异常**三种情况一律降级为「地点列表视图」，不报错、不阻断浏览；
+- 构建期凭证二选一：高德经 `import.meta.env.VITE_AMAP_KEY`，腾讯经 `import.meta.env.VITE_TMAP_KEY`；缺失或同时配置都会在 `vite.config.ts` 直接失败；
+- 运行期 **SDK 加载失败 / 5 秒超时 / 初始化异常**降级为「自带示意图」，不报错、不阻断浏览；
 - 地图供应商**可替换**：`src/lib/mapAdapter.ts` 提供适配器接口与注册表，不绑定任何一家厂商；
-- 分享页强制 `enableMap={false}`（纯列表，省访客侧配额）。
+- 分享页是否显示地图由链接级 `show_map` 决定（`enableMap` / `showMapArea` 跟随该开关）；AI 预览面板固定 `enableMap={false}` 用示意图。
 
-相关测试：`test/map-fallback.test.tsx`。
+相关测试：`test/map-fallback.test.tsx`、`test/map-tencent.test.ts`、`test/map-credentials.test.ts`。
 
 ### 3. L1 静默项不得刷屏
 
@@ -267,6 +268,6 @@ npx vite-node scripts/generate-render-baseline.ts
 
 - **票据上传 / 成员邀请接受页 / 账单编辑弹窗**的界面尚未接入（对应的接口封装已就绪）。
 - **地图「点击地点 → 聚焦」**尚未与渲染器事件打通，目前只有适配器层面的聚焦能力。
-- **高德 SDK 的真实加载路径未在 jsdom 中验证**（测试只覆盖降级路径），真实地图需在浏览器里配置 `VITE_AMAP_KEY` 后确认。
+- **高德 / 腾讯 SDK 的真实加载路径未在 jsdom 中验证**（测试只覆盖降级路径与脚本 URL），真实地图需在浏览器里配置对应 key 后确认。
 - **像素级视觉门禁尚未建立**：已有结构级断言（DOM 与共享包产物逐字节一致），但缺少跨端的截图比对。
 - **超管侧的「平台计划只读详情」**未接入界面。

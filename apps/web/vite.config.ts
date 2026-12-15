@@ -1,28 +1,30 @@
 import { defineConfig } from 'vitest/config';
 import { loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { assertMapCredentials } from './src/lib/mapCredentials';
 
 /**
- * 地图 key 启动提示插件。
+ * 地图凭证强制校验插件。
  *
- * 【只在都没配时给一句友好提示】地图 key 可配置（平台内与导出 HTML 都要能看图）：
- * 配了 key 走真底图，没配就走示意图 —— 两者都不影响行程与记账。这里**不 throw、
- * 不阻塞启动**，仅在两个高德变量都为空时 `console.info` 一行中文，免得开发者以为
- * 「地图坏了」。腾讯 `_TMapSecurityConfig` 是**运行时**注入（预览代理），配置期看不到，
- * 因此这里只检查构建期可读的两个高德变量。
+ * 高德（`VITE_AMAP_KEY`）与腾讯（`VITE_TMAP_KEY`）必须二选一：缺配置会让线上
+ * 退回示意图，同时配置则供应商依赖隐式优先级。这里在 dev / build 的配置阶段
+ * 直接失败，把问题挡在产物之前。
+ *
+ * 测试模式例外：用例会自己 `vi.stubEnv` 驱动不同供应商与降级路径，
+ * 且应在本机 `.env.local` 存在真实 key 时仍保持可复现。
  */
-function mapKeyHintPlugin() {
+function mapCredentialsPlugin() {
   return {
-    name: 'tripatlas-map-key-hint',
+    name: 'tripatlas-map-credentials',
     config(_config: unknown, env: { mode: string }): void {
+      if (env.mode === 'test') return;
       // 用 `'.'` 作 envDir（运行时解析为 cwd），避免在只含 `vite/client` 类型的环境里
       // 触碰未声明的 `process`（镜像内构建会 TS2591 失败，见下方 sourcemap 注释）。
       const loaded = loadEnv(env.mode, '.', '');
-      const amapKey = (loaded['VITE_AMAP_KEY'] ?? '').trim();
-      const amapCode = (loaded['VITE_AMAP_SECURITY_CODE'] ?? '').trim();
-      if (!amapKey && !amapCode) {
-        console.info('未配置地图 key，地图将使用示意图（不影响行程与记账）');
-      }
+      assertMapCredentials({
+        VITE_AMAP_KEY: loaded['VITE_AMAP_KEY'],
+        VITE_TMAP_KEY: loaded['VITE_TMAP_KEY'],
+      });
     },
   };
 }
@@ -36,7 +38,7 @@ function mapKeyHintPlugin() {
  *   第三方 reset 会污染导出产物与 App 的一致性。
  */
 export default defineConfig({
-  plugins: [react(), mapKeyHintPlugin()],
+  plugins: [react(), mapCredentialsPlugin()],
   server: {
     port: 5173,
     strictPort: false,
@@ -91,6 +93,7 @@ export default defineConfig({
     env: {
       VITE_AMAP_KEY: '',
       VITE_AMAP_SECURITY_CODE: '',
+      VITE_TMAP_KEY: '',
       VITE_API_BASE_URL: '',
     },
   },
