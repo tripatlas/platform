@@ -148,7 +148,7 @@ export function PlanProfilePage(): JSX.Element {
 
   if (loading && !plan) {
     return (
-      <div className="ta-page" style={{ padding: 24 }}>
+      <div className="ta-page ta-page--pad">
         <div className="ta-skeleton" style={{ height: 26, width: 200, marginBottom: 12 }} />
         <div className="ta-skeleton" style={{ height: 180 }} />
       </div>
@@ -157,7 +157,7 @@ export function PlanProfilePage(): JSX.Element {
 
   if (planError) {
     return (
-      <div className="ta-page" style={{ padding: 24, maxWidth: 520 }}>
+      <div className="ta-page ta-page--pad" style={{ maxWidth: 520 }}>
         <div className="ta-notice ta-notice--danger" data-testid="profile-load-error">
           加载失败：{planError.message}
         </div>
@@ -170,7 +170,7 @@ export function PlanProfilePage(): JSX.Element {
 
   if (!plan || !form) {
     return (
-      <div className="ta-page" style={{ padding: 24 }}>
+      <div className="ta-page ta-page--pad">
         <p style={{ marginBottom: 12 }}>计划不存在或已被删除。</p>
         <Button variant="contained" onClick={() => navigate('/plans')}>
           回到我的计划
@@ -202,7 +202,7 @@ export function PlanProfilePage(): JSX.Element {
             inputProps={{ 'data-testid': 'profile-title' }}
           />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="ta-pair">
             <TextField
               label="出发地"
               placeholder="例：杭州"
@@ -228,7 +228,7 @@ export function PlanProfilePage(): JSX.Element {
             inputProps={{ 'data-testid': 'profile-destinations' }}
           />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="ta-pair">
             <TextField
               label="出发日期"
               type="date"
@@ -247,7 +247,7 @@ export function PlanProfilePage(): JSX.Element {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="ta-pair">
             <TextField
               label="预算下限（元）"
               type="number"

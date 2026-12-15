@@ -201,12 +201,9 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
 
   return (
     <div
+      className="ta-grid2"
       style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) minmax(280px, 380px)',
-        gap: 16,
         padding: 16,
-        alignItems: 'start',
         overflow: 'auto',
       }}
     >
@@ -254,14 +251,14 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
           ) : null}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, margin: '10px 0', flexWrap: 'wrap' }}>
+        <div className="ta-filterbar" style={{ margin: '10px 0' }}>
           <TextField
             select
             size="small"
             label="阶段"
             value={phaseFilter}
             onChange={(event) => setPhaseFilter(event.target.value)}
-            sx={{ width: 170 }}
+            sx={{ width: { xs: '100%', sm: 170 } }}
           >
             <MenuItem value="">全部</MenuItem>
             {phases.map((phase) => (
@@ -276,7 +273,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             label="类型"
             value={categoryFilter}
             onChange={(event) => setCategoryFilter(event.target.value)}
-            sx={{ width: 140 }}
+            sx={{ width: { xs: '100%', sm: 140 } }}
           >
             <MenuItem value="">全部</MenuItem>
             {[...new Set(rows.map((expense) => expense.category))].map((category) => (
@@ -297,6 +294,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
           />
         ) : (
           <Paper variant="outlined" sx={{ p: 2 }}>
+            <div className="ta-tablewrap">
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
               <thead>
                 <tr style={{ background: 'var(--bg)' }}>
@@ -354,6 +352,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
                 ))}
               </tbody>
             </table>
+          </div>
           </Paper>
         )}
 

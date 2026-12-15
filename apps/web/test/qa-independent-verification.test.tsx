@@ -25,7 +25,6 @@ import {
   type MapAdapter,
   type MapFilter,
 } from '../src/lib/mapAdapter';
-import { LiveTripPage } from '../src/pages/LiveTripPage';
 import type { Permissions } from '../src/hooks/usePermissions';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -114,16 +113,18 @@ describe('QA-B · 费用类型 category → 地图联动', () => {
     dom.window.close();
   });
 
-  it('费用类型映射到空日期集合时地图不空白、不抛错', () => {
+  it('费用类型映射到空日期集合时地图给空态，不回退成全量', () => {
     const dom = loadExportedInBrowser();
     const doc = dom.window.document;
-    // 不存在的类型 → daysOfCategory 返回空对象；应保留全部落点作为兜底。
+    // 不存在的类型 → daysOfCategory 返回空对象 → 可见集合为空，显示空态提示。
     expect(() =>
       doc.dispatchEvent(
         new dom.window.CustomEvent('trip:filter', { detail: { category: '不存在的类型' } }),
       ),
     ).not.toThrow();
-    expect(visibleDots(doc)).toBeGreaterThan(0);
+    expect(visibleDots(doc)).toBe(0);
+    expect(visibleLines(doc)).toBe(0);
+    expect(doc.querySelector<HTMLElement>('.mpsvg__empty')?.hidden).toBe(false);
     dom.window.close();
   });
 
@@ -259,19 +260,18 @@ vi.mock('../src/hooks/usePermissions', () => ({
   usePermissions: (): Partial<Permissions> => ({ myMemberId: 'member-1', can: () => true }),
 }));
 
-describe('QA-E · Web 在路上整天展开', () => {
-  it('Web 端不提供时段切换控件，当天节点完整展开', () => {
+describe('QA-E · 行程子 Tab 承接「在路上」时段排版', () => {
+  it('不再有独立的在路上页面；行程由渲染器按时段顺序完整展开', () => {
     localStorage.clear();
-    render(<LiveTripPage planId="qa-plan" trip={buildReferenceTrip()} />);
-
-    // 不再渲染上一个 / 下一个 / 时段 chip 等切换控件。
-    for (const id of ['live-prev', 'live-next', 'live-progress']) {
-      expect(document.querySelector(`[data-testid="${id}"]`)).toBeNull();
-    }
-    expect(document.querySelector('.ta-board__slots')).toBeNull();
-
-    // 当天节点完整展开（不需要逐时段切换即可看到全部）。
-    expect(document.querySelectorAll('[data-live-node]').length).toBeGreaterThan(1);
+    const { container } = render(<TripSurface data={buildReferenceTrip()} enableMap={false} />);
+    const host = container.querySelector<HTMLElement>('.trip-render-host')!;
+    expect(host.querySelectorAll('.daycard').length).toBeGreaterThan(1);
+    expect(host.querySelectorAll('.livegrp[data-live-group]').length).toBeGreaterThan(1);
+    // 节点完整展开（不需要逐时段切换即可看到全部）。
+    expect(host.querySelectorAll('[data-live-node]').length).toBeGreaterThan(1);
+    // 方式筛选与图例已移除。
+    expect(host.querySelector('#typebar')).toBeNull();
+    expect(host.querySelector('#legend')).toBeNull();
   });
 });
 

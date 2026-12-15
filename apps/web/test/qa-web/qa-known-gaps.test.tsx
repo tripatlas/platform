@@ -311,8 +311,8 @@ describe('缺陷 BUG-07 · participant 永远无法编辑/删除自己付款的�
  * BUG-06 · 计划详情页「底图」写死高德（死三元）
  * ══════════════════════════════════════════════════════════════ */
 
-describe('缺陷 BUG-06 · 「底图」名称写死，地图适配器替换后 UI 不跟随', () => {
-  it('切换到自定义地图适配器后，详情页的「底图」应显示该适配器的展示名', async () => {
+describe('缺陷 BUG-06 · 地图展示文案只有「地图 / 示意图」两档', () => {
+  it('切换到已配置的自定义地图适配器后，详情页 meta 显示「地图」（不暴露供应商名）', async () => {
     registerMapAdapter({
       id: 'qa-vendor',
       displayName: '自定义地图厂商',
@@ -322,7 +322,10 @@ describe('缺陷 BUG-06 · 「底图」名称写死，地图适配器替换后 U
     expect(setMapAdapter('qa-vendor')).toBe(true);
 
     const container = await renderPlanDetail('owner@trip.local', 'itinerary');
-    expect(container.textContent ?? '').toContain('自定义地图厂商');
+    const text = container.textContent ?? '';
+    expect(text).toContain('· 地图');
+    expect(text).not.toContain('自定义地图厂商');
     cleanup();
+    setMapAdapter('tencent');
   });
 });

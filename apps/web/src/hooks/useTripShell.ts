@@ -8,7 +8,7 @@
  *   过期响应各自丢弃 —— 避免「保存后刷新列表」被「切版本触发详情」把 I01 的
  *   响应误判为过期而丢弃（那会让列表停留在旧数据、新版本不出现在切换器里）。
  *
- * 【筛选只有一份状态机】渲染器内部已维护筛选状态；React 侧通过
+ * 【筛选只有一份状态机】渲染器内部已维护筛选状态（只有日期）；React 侧通过
  * `applyRendererFilter()` 去**点击渲染器自己的 chip**，保证三视图永远同步。
  */
 
@@ -37,8 +37,6 @@ export interface TripShellState {
   restoring: boolean;
   /** 日期筛选（null = 全部日期）。 */
   dayFilter: number | null;
-  /** 交通方式筛选（null = 全部方式）。 */
-  modeFilter: string | null;
   /** 侧栏是否折叠。 */
   collapsed: boolean;
   /** 需要聚焦的地点 key。 */
@@ -59,9 +57,7 @@ export interface TripShell {
   hostRef: RefObject<HTMLDivElement>;
   /** 设置日期筛选（null = 全部）。 */
   setDayFilter: (day: number | null) => void;
-  /** 设置交通方式筛选（null = 全部）。 */
-  setModeFilter: (mode: string | null) => void;
-  /** 重置全部筛选。 */
+  /** 重置筛选（回到全部日期）。 */
   resetFilters: () => void;
   /** 切换侧栏折叠态。 */
   setCollapsed: (collapsed: boolean) => void;
@@ -102,7 +98,6 @@ export function useTripShell(
   /** 生效版本详情（I01 内联，切回 active 时零额外请求）。 */
   const [activeDetail, setActiveDetail] = useState<ItineraryVersionDetail | null>(null);
   const [dayFilter, setDayFilterState] = useState<number | null>(null);
-  const [modeFilter, setModeFilterState] = useState<string | null>(null);
   const [collapsed, setCollapsedState] = useState(false);
   const [focusKeys, setFocusKeys] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -198,35 +193,25 @@ export function useTripShell(
   }, [planId, versionId, activeId]);
 
   /** 把筛选动作转发给渲染器（点击渲染器自己的 chip）。 */
-  const pushFilter = useCallback((day: number | null, mode: string | null): void => {
+  const pushFilter = useCallback((day: number | null): void => {
     const host = hostRef.current;
     if (!host) return;
-    const filter: { day_no?: number; mode?: string } = {};
+    const filter: { day_no?: number } = {};
     if (day !== null) filter.day_no = day;
-    if (mode !== null) filter.mode = mode;
     applyRendererFilter(host, filter);
   }, []);
 
   const setDayFilter = useCallback(
     (day: number | null): void => {
       setDayFilterState(day);
-      pushFilter(day, modeFilter);
+      pushFilter(day);
     },
-    [pushFilter, modeFilter],
-  );
-
-  const setModeFilter = useCallback(
-    (mode: string | null): void => {
-      setModeFilterState(mode);
-      pushFilter(dayFilter, mode);
-    },
-    [pushFilter, dayFilter],
+    [pushFilter],
   );
 
   const resetFilters = useCallback((): void => {
     setDayFilterState(null);
-    setModeFilterState(null);
-    pushFilter(0, '');
+    pushFilter(0);
   }, [pushFilter]);
 
   /** 折叠态：渲染器把状态写在 `document.body.collapsed` 上，这里镜像成 React 状态。 */
@@ -287,7 +272,6 @@ export function useTripShell(
       isViewingHistory,
       restoring,
       dayFilter,
-      modeFilter,
       collapsed,
       focusKeys,
       loading,
@@ -296,7 +280,6 @@ export function useTripShell(
     },
     hostRef,
     setDayFilter,
-    setModeFilter,
     resetFilters,
     setCollapsed,
     focusKeys: focusKeysHandler,

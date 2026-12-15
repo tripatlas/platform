@@ -84,14 +84,14 @@ export function placeAttrTextFields(place: Place): EditTextField[] {
     { key: 'name', label: '名称', testId: 'place-attr-name', value: place.name },
     {
       key: 'lat',
-      label: '纬度（GCJ-02）',
+      label: '纬度',
       testId: 'place-attr-lat',
       value: place.lat === undefined ? '' : String(place.lat),
       placeholder: '如 25.6065',
     },
     {
       key: 'lng',
-      label: '经度（GCJ-02）',
+      label: '经度',
       testId: 'place-attr-lng',
       value: place.lng === undefined ? '' : String(place.lng),
       placeholder: '如 100.2676',

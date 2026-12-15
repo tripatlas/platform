@@ -90,6 +90,12 @@ describe('降级示意图的筛选联动', () => {
   it('无筛选时原样返回', () => {
     expect(filterSketchPayload(PAYLOAD, {}, ['csx'])).toBe(PAYLOAD);
   });
+
+  it('筛选生效但交集为空时不回退成全量（地点清空 → 空态）', () => {
+    const visible = filterSketchPayload(PAYLOAD, { days: [] }, []);
+    expect(visible.places).toEqual([]);
+    expect(visible.segments).toEqual([]);
+  });
 });
 
 describe('地图降级', () => {
@@ -109,10 +115,10 @@ describe('地图降级', () => {
     expect(screen.queryByRole('button', { name: '看示意图' })).toBeNull();
   });
 
-  it('mapBackendLabel：未配置时返回示意图标签，配置后返回适配器展示名', () => {
+  it('mapBackendLabel：未配置时返回「示意图」，配置后返回「地图」两档文案', () => {
     // 默认情况（无凭证）→ 示意图
-    expect(mapBackendLabel()).toBe('示意图（公开瓦片，免 key）');
-    // 注册一个「已配置」的适配器 → 返回其展示名
+    expect(mapBackendLabel()).toBe('示意图');
+    // 注册一个「已配置」的适配器 → 只有两档文案，不回传供应商名
     registerMapAdapter({
       id: 'qa-configured',
       displayName: '高德地图',
@@ -121,7 +127,7 @@ describe('地图降级', () => {
     });
     setMapAdapter('qa-configured');
     expect(isMapConfigured()).toBe(true);
-    expect(mapBackendLabel()).toBe('高德地图');
+    expect(mapBackendLabel()).toBe('地图');
   });
 
   it('底图建不出来时降级为自带示意图（不报错、不请求外网）', async () => {
@@ -134,8 +140,8 @@ describe('地图降级', () => {
     );
     expect(located.length).toBeGreaterThan(0);
     expect(sketch.querySelectorAll('circle').length).toBe(located.length);
-    // 说清楚为什么不是真实底图
-    expect(screen.getByText(/在线底图加载失败/)).toBeTruthy();
+    // 说清楚为什么不是真实地图
+    expect(screen.getByText(/在线地图暂不可用，显示示意图/)).toBeTruthy();
     expect(screen.queryByTestId('map-canvas')).toBeNull();
     // 降级后同样不存在「看列表」切换
     expect(screen.queryByRole('button', { name: '看列表' })).toBeNull();

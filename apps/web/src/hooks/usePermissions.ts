@@ -45,6 +45,8 @@ export interface Permissions {
   members: Member[];
   /** 当前用户在该计划内的成员 id（非成员为 undefined）。 */
   myMemberId?: string;
+  /** 当前会话的**平台用户 id**（空串 = 未登录/未就绪）。 */
+  userId: string;
   /** 权限数据加载中。 */
   loading: boolean;
   /** 成员/权限读取错误（非 null 时页面应提示并允许重试，**不要**静默清空后让按钮消失）。 */
@@ -175,6 +177,7 @@ export function usePermissions(planId: string | null, ownerUserId?: string): Per
     canDeleteExpense,
     members,
     ...(myMemberId ? { myMemberId } : {}),
+    userId: currentUserId,
     loading,
     error,
     refresh,

@@ -7,9 +7,9 @@
  * | `/plans` | 计划列表 | 登录 |
  * | `/plans/new` | 新建计划（只填名称） | 登录 |
  * | `/plans/:planId/profile` | 补充计划资料 | 成员 |
- * | `/plans/:planId` | 重定向到 `/plans/:planId/live` | 成员 |
- * | `/plans/:planId/live` | 行程执行（今日） | 成员 |
- * | `/plans/:planId/itinerary` | 行程 Tab | C01（写需 C03） |
+ * | `/plans/:planId` | 重定向到 `/plans/:planId/itinerary` | 成员 |
+ * | `/plans/:planId/live` | 旧链接 → 重定向到 `/itinerary`（书签不 404） | 成员 |
+ * | `/plans/:planId/itinerary` | 行程 Tab（含「记一笔」） | C01；写需 C03，记一笔需 C05 |
  * | `/plans/:planId/expenses` | 记账 Tab | C05；团队视图需 C08/C10 |
  * | `/plans/:planId/team` | 团队与权限 | 成员管理需 C12；分享需 C13 |
  * | `/plans/:planId/import` | 导入向导 | C03 |
@@ -140,8 +140,9 @@ export const router = createBrowserRouter([
       </RequireAuth>
     ),
     children: [
-      { path: '/plans/:planId', element: <Navigate to="live" replace /> },
-      { path: '/plans/:planId/live', element: <PlanDetailPage /> },
+      { path: '/plans/:planId', element: <Navigate to="itinerary" replace /> },
+      // 「在路上」已并入行程：历史链接 / 书签重定向到行程，不 404。
+      { path: '/plans/:planId/live', element: <Navigate to="itinerary" replace /> },
       { path: '/plans/:planId/itinerary', element: <PlanDetailPage /> },
       { path: '/plans/:planId/expenses', element: <PlanDetailPage /> },
       { path: '/plans/:planId/team', element: <PlanDetailPage /> },

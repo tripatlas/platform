@@ -5,14 +5,15 @@
  * 或被墙掉时，页面不能只剩一串「地点 · 坐标」——那看着就像地图坏了。
  *
  * 【做法：与导出文件同一套瓦片】
- * 用**高德公开栅格瓦片**（`webrd0x.is.autonavi.com/appmaptile`，无 key、GCJ-02）
+ * 用**公开栅格瓦片**（`webrd0x.is.autonavi.com/appmaptile`，无凭证、与行程数据同坐标系）
  * 拼出真实底图，再在同一个 `<svg>` 里画落点与连线（`<image>` + `<circle>/<line>`），
  * 天然对齐、随容器缩放，不引入任何第三方地图库。
  * 投影与瓦片选级来自共享包 `@tripatlas/shared/renderer` 的 `planTiles/worldXY` ——
  * **与导出 HTML 同一份实现**，不会出现「导出算一套、App 算另一套」。
  *
- * 【降级链】真实地图 → 瓦片示意图 → 纯 SVG 点线 → 地点列表。
+ * 【降级链】在线地图 → 瓦片示意图 → 纯 SVG 点线。
  * 瓦片加载失败（离线 / 被拦）时 `<image>` 空白，浅色底 + 点线仍在，不报错、不白屏。
+ * 【文案】用户只看到「示意图 · N 个地点」；技术细节（供应商 / 坐标系 / 凭证）写在代码注释里。
  */
 
 import { useMemo, useState } from 'react';
@@ -20,7 +21,7 @@ import type { MapPayload } from '@tripatlas/shared/renderer';
 import { amapTileUrl, planTiles, worldXY } from '@tripatlas/shared/renderer';
 import type { SegmentMode } from '@tripatlas/shared/types';
 
-/** 瓦片边长（高德公开瓦片固定 256）。 */
+/** 瓦片边长（栅格瓦片固定 256）。 */
 const TILE = 256;
 
 /** 交通方式中文（图例）。 */
@@ -109,7 +110,10 @@ export function filterSketchPayload(
       (!byMode || segment.mode === filter.mode) &&
       (!hasDays || daySet.has(segment.day_no)),
   );
-  if (focusKeys.length === 0) return { ...payload, segments };
+  if (focusKeys.length === 0) {
+    // 筛选生效但没有命中任何地点（空交集）→ 给空态，不许回退成全量。
+    return { ...payload, segments, places: [] };
+  }
   const wanted = new Set(focusKeys);
   return {
     ...payload,
@@ -235,7 +239,7 @@ export function SketchMap({
   if (model.points.length === 0 || !model.box) {
     return (
       <div className="ta-map-fallback" data-testid="map-fallback">
-        <div className="ta-map-fallback__head">当前筛选下没有可画的地点（或地点缺坐标）。</div>
+        <div className="ta-map-fallback__head">当前筛选下没有可画的地点</div>
       </div>
     );
   }
@@ -244,7 +248,7 @@ export function SketchMap({
     <div className="ta-sketch" data-testid="map-sketch">
       <div className="ta-sketch__head">
         <span>
-          行程示意图 · {model.points.length} 个地点 · GCJ-02（高德公开瓦片，不需要 key）
+          示意图 · {model.points.length} 个地点
           {focusedPlace ? ` · 聚焦：${focusedPlace.name}` : ''}
         </span>
         {spotKey && onClearSpot ? (
@@ -266,7 +270,7 @@ export function SketchMap({
         viewBox={`0 0 ${model.box.w} ${model.box.h}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="行程示意图"
+        aria-label="地图"
       >
         {/* 底图瓦片：加载失败就留空（浅色底 + 点线仍在），不报错 */}
         <rect width={model.box.w} height={model.box.h} fill="var(--surface-2)" />

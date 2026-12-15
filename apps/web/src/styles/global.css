@@ -92,10 +92,18 @@ p {
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
   font-weight: 700;
   font-size: 15px;
   color: var(--ink);
   letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.ta-brand__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -277,6 +285,7 @@ p {
   border-radius: var(--radius-sm);
   font-size: 13px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .ta-notice--warn {
@@ -431,6 +440,10 @@ p {
   font-weight: 720;
   letter-spacing: -0.02em;
   line-height: 1.3;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ta-detailhead__meta {
@@ -469,317 +482,280 @@ p {
   scrollbar-gutter: stable;
 }
 
-/* ══════════ 行程看板（「在路上」） ══════════
- * 结构照抄行程页的时段划分：早餐/上午/午餐/下午/晚餐/晚上，
- * 每个时段下面按「交通 / 景点」分类逐条列，每条可展开记账并显示已花金额。
+/* ══════════ 响应式布局工具类（全站唯一口径） ══════════
+ * 断点只有两档：≤900px 单列 / 收紧，≤420px 进一步收紧（375px 是硬指标）。
+ * 页面里不再写内联固定 gridTemplateColumns；表格统一包 `.ta-tablewrap`。
  */
 
-.ta-board {
-  height: 100%;
-  overflow: auto;
-  padding: 14px 16px 40px;
-}
-
-/* 「在路上」：左侧当前节点 + 右侧接下来的节点；窄屏单列，不把一天摊平成一条长页 */
-.ta-live {
+.ta-grid2 {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
   gap: 16px;
   align-items: start;
 }
 
-@media (max-width: 980px) {
-  .ta-live {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.ta-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
 
-.ta-board__head {
+.ta-grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.ta-chipgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ta-tablewrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ta-tablewrap > table {
+  min-width: min(100%, 560px);
+}
+
+.ta-filterbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ta-filterbar > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ta-rowact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.ta-page--pad {
+  padding: 24px;
+}
+
+.ta-share-page {
+  padding: 24px;
+}
+
+.ta-auth-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ta-memberrow {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 10px;
-}
-
-.ta-board__title {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 15px;
-  margin-bottom: 10px;
-}
-
-.ta-board__slots {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.ta-board__nav {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  margin-bottom: 10px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--card);
 }
 
-.ta-board__row--current {
-  border-left: 3px solid var(--accent);
-  padding-left: 8px;
+.ta-sharelinkrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
 }
 
-.ta-board__total {
+.ta-settle-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  align-items: center;
+}
+
+.ta-preview-body {
+  position: relative;
+  height: 560px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ta-preview-mobile-switch {
+  display: none;
+}
+
+/* ══════════ 「记一笔」叠加层（宿主注入，不进入导出产物） ══════════ */
+.ta-rec__act {
   flex: none;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--accent);
-  background: var(--soft);
+  margin-left: 4px;
+  padding: 3px 10px;
   border-radius: 999px;
-  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 30px;
+}
+
+.ta-rec__act:hover {
+  background: var(--soft);
+}
+
+.ta-rec__spend {
+  flex: none;
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
   white-space: nowrap;
 }
 
-/* 日期 / 方式 chip —— 与渲染器同一套观感，字重固定，选中只换底色（不跳宽） */
-.ta-board__chip {
+.ta-rec__skipped {
+  flex: none;
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ta-rec__node--current {
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-left: 6px;
+}
+
+.ta-rec__node--skipped .spot,
+.ta-rec__node--skipped .livebody {
+  opacity: 0.6;
+}
+
+.ta-rec__panel {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-sizing: border-box;
+}
+
+.ta-rec__form {
+  display: grid;
+  gap: 8px;
+}
+
+.ta-rec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ta-rec__close {
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--sub);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 30px;
+}
+
+.ta-rec__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.ta-rec__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 100px;
+}
+
+.ta-rec__label {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.ta-rec__input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.ta-rec__input--qty {
+  max-width: 80px;
+}
+
+.ta-rec__note {
+  margin-top: 2px;
+}
+
+.ta-rec__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ta-rec__chip {
   flex: none;
   padding: 4px 10px;
-  font-size: 12px;
-  line-height: 1.5;
-  font-weight: 600;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--body-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
   cursor: pointer;
-  font-family: inherit;
+  min-height: 30px;
 }
 
-.ta-board__chip:hover {
-  border-color: var(--accent-line);
-  background: var(--soft);
-  color: var(--accent);
-}
-
-.ta-board__chip--on {
+.ta-rec__chip.on {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
 
-.ta-board__group {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  box-shadow: var(--shadow-sm);
-}
-
-.ta-board__grouphead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.ta-board__slot {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
-  background: var(--soft);
-  border-radius: 8px;
-  padding: 2px 9px;
-}
+/* 日期 / 方式 chip —— 与渲染器同一套观感，字重固定，选中只换底色（不跳宽） */
 
 /* 时段正文（餐食 / 安排） */
-.ta-board__lead {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.75;
-  color: var(--body-ink);
-  padding: 4px 0;
-}
-
-.ta-board__leadtext {
-  flex: 1;
-  min-width: 0;
-}
-
-.ta-board__lead--current {
-  border-left: 3px solid var(--accent);
-  padding-left: 8px;
-  background: var(--soft);
-  border-radius: 8px;
-}
-
-.ta-board__cat {
-  margin: 10px 0 4px;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-}
-
-.ta-board__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.ta-board__row {
-  border-top: 1px dashed var(--line);
-  padding: 6px 0;
-}
-
-.ta-board__row--open {
-  background: var(--surface-2);
-  border-radius: 10px;
-  padding: 8px;
-  margin: 2px -8px;
-}
-
-.ta-board__rowhead {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.7;
-}
-
-.ta-board__kind {
-  flex: none;
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 6px;
-  padding: 1px 6px;
-  margin-top: 2px;
-  background: var(--soft);
-  color: var(--accent);
-  white-space: nowrap;
-}
-
-.ta-board__kind--segment {
-  background: #eef2ff;
-  color: #4338ca;
-}
-
-.ta-board__kind--spot {
-  background: #fff7ed;
-  color: #9a3412;
-}
-
-.ta-board__text {
-  flex: 1;
-  min-width: 0;
-  color: var(--ink);
-}
-
-.ta-board__skipped {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--muted);
-  margin-left: 6px;
-}
-
-.ta-board__spend {
-  flex: none;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--warn-ink);
-  white-space: nowrap;
-}
-
-.ta-board__act {
-  flex: none;
-  border: 1px solid var(--line-strong);
-  background: var(--card);
-  color: var(--accent);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-family: inherit;
-  border-radius: 999px;
-  padding: 2px 9px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ta-board__act:hover {
-  background: var(--soft);
-  border-color: var(--accent);
-}
-
-.ta-board__detail {
-  margin: 4px 0 0 26px;
-  padding-left: 14px;
-  font-size: 11.5px;
-  line-height: 1.7;
-  color: var(--sub);
-}
-
-.ta-board__panel {
-  margin: 8px 0 2px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
-}
-
-.ta-board__pay {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.ta-board__input {
-  flex: 1;
-  min-width: 90px;
-  padding: 7px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--line-strong);
-  font-size: 13px;
-  font-family: inherit;
-}
-
-.ta-board__input--qty {
-  flex: none;
-  width: 64px;
-  min-width: 0;
-}
-
-.ta-board__select {
-  flex: none;
-  width: 88px;
-  min-width: 0;
-  background: var(--card);
-  color: var(--ink);
-}
 
 /* 记账面板里的「标签 + 控件」小列，标签在上，控件在下 */
-.ta-board__field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.ta-board__fieldlabel {
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--muted);
-  letter-spacing: 0.02em;
-}
 
 /* ══════════ 地图降级（地点列表视图） ══════════ */
 
@@ -1014,7 +990,86 @@ p {
 
   .ta-topbar {
     padding: 0 var(--ta-gutter);
+    gap: 6px;
+  }
+
+  .ta-topbar > * {
+    min-width: 0;
+  }
+
+  .ta-grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ta-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ta-filterbar {
+    align-items: stretch;
+  }
+
+  .ta-filterbar > * {
+    flex: 1 1 100%;
+    width: 100% !important;
+  }
+
+  .ta-pagehead__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .ta-page--pad,
+  .ta-share-page {
+    padding: 12px;
+  }
+
+  .ta-auth-wrap {
+    padding: 12px;
+  }
+
+  .ta-rowact {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .ta-preview-body {
+    height: min(560px, 60vh);
+  }
+
+  .ta-preview-mobile-switch {
+    display: flex;
     gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+
+  .ta-rec__act {
+    min-height: 34px;
+    padding: 8px 12px;
+  }
+
+  .ta-rec__chip {
+    min-height: 34px;
+    padding: 8px 12px;
+  }
+
+  .trip-render-host {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .trip-render-host #daylist .noderow {
+    flex-wrap: wrap;
+  }
+
+  .trip-render-host #daylist .livenode.sub .noderow {
+    padding-left: 0;
+  }
+
+  .ta-settle-grid {
+    gap: 4px 8px;
+    font-size: 11.5px;
   }
 
   /* 窄屏：导航收进底部 Tab Bar */
@@ -1078,6 +1133,45 @@ p {
 
   .ta-user span.ta-user__name {
     display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .ta-brand__title {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ta-topbar {
+    gap: 4px;
+  }
+
+  .ta-user {
+    padding: 2px;
+  }
+
+  .ta-rec__panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--ta-tabbar-h) + env(safe-area-inset-bottom));
+    z-index: 50;
+    margin: 0;
+    max-height: 70vh;
+    overflow-y: auto;
+    border-radius: 14px 14px 0 0;
+    padding: 12px 14px;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .ta-chipgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ta-tablewrap > table {
+    min-width: 520px;
   }
 }
 

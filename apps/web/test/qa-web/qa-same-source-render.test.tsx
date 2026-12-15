@@ -546,7 +546,13 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
     expect(referenceMap.querySelector('svg.mpsvg__canvas')).not.toBeNull();
     // 底图用高德公开瓦片（无 key），覆盖层是同源数据画出来的点与线
     expect(referenceMap.querySelectorAll('svg.mpsvg__canvas image').length).toBeGreaterThan(0);
-    expect(referenceMap.textContent).toContain('不含任何密钥');
+    // 用户可见文案只有「地图 / 示意图」：不再出现任何密钥 / 底图来源说明
+    expect(referenceMap.textContent).toContain('地图 ·');
+    expect(referenceMap.textContent).not.toContain('不含任何密钥');
+    expect(referenceMap.textContent).not.toContain('底图');
+    expect(referenceMap.textContent).not.toContain('瓦片');
+    // 导出产物不能出现「实际记账」列 / 字样
+    expect(referenceRoot.querySelector('#side')?.textContent ?? '').not.toContain('实际记账');
 
     const { container } = render(<TripSurface data={trip} />);
     const host = container.querySelector('[data-testid="trip-render-host"]') as HTMLElement;

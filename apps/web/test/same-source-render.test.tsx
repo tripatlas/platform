@@ -141,11 +141,12 @@ describe('同源渲染', () => {
     expect(payload.mode_colors.within).toBe('#7c3aed');
   });
 
-  it('渲染器运行时被激活（筛选 chip 可用）', () => {
+  it('渲染器运行时被激活（日期 / 费用筛选 chip 可用，方式筛选已移除）', () => {
     const data = buildSampleTrip();
     const { container } = render(<TripSurface data={data} />);
     const host = container.querySelector<HTMLElement>('.trip-render-host');
     expect(host?.querySelector('#daybar button[data-day="1"]')).not.toBeNull();
-    expect(host?.querySelector('#typebar button[data-mode="air"]')).not.toBeNull();
+    expect(host?.querySelector('#costdaybar button[data-cday="1"]')).not.toBeNull();
+    expect(host?.querySelector('#typebar')).toBeNull();
   });
 });

@@ -56,6 +56,7 @@ function makeMaterialPermissions(): Permissions {
     canEditExpense: () => false,
     canDeleteExpense: () => false,
     members: [],
+    userId: 'user-owner',
     loading: false,
     error: null,
     refresh: async () => undefined,

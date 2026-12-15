@@ -126,6 +126,8 @@ export function AdminPage(): JSX.Element {
 
       <Tabs
         value={tab}
+        variant="scrollable"
+        scrollButtons={false}
         onChange={(_e, next: AdminTab) => {
           setTab(next);
           setPage(1);
@@ -155,7 +157,8 @@ export function AdminPage(): JSX.Element {
               加载失败：{plans.error.message}
             </div>
           ) : null}
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <div className="ta-tablewrap">
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: 'var(--bg)' }}>
                 <th style={{ textAlign: 'left', padding: 6 }}>计划名</th>
@@ -186,6 +189,7 @@ export function AdminPage(): JSX.Element {
               ))}
             </tbody>
           </table>
+          </div>
           {plans.data && plans.data.items.length === 0 ? (
             <div className="ta-small ta-muted" style={{ marginTop: 10 }}>
               暂无数据。
@@ -210,7 +214,8 @@ export function AdminPage(): JSX.Element {
               加载失败：{users.error.message}
             </div>
           ) : null}
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <div className="ta-tablewrap">
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: 'var(--bg)' }}>
                 <th style={{ textAlign: 'left', padding: 6 }}>昵称</th>
@@ -286,6 +291,7 @@ export function AdminPage(): JSX.Element {
               })}
             </tbody>
           </table>
+          </div>
           <div className="ta-notice ta-notice--warn" style={{ marginTop: 12 }}>
             ⚠ 禁用 / 授予 / 回收超管必须填写理由；最后一个超级管理员不可被回收。
           </div>
@@ -305,7 +311,8 @@ export function AdminPage(): JSX.Element {
               加载失败：{audits.error.message}
             </div>
           ) : null}
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <div className="ta-tablewrap">
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: 'var(--bg)' }}>
                 <th style={{ textAlign: 'left', padding: 6 }}>时间</th>
@@ -338,6 +345,7 @@ export function AdminPage(): JSX.Element {
               ))}
             </tbody>
           </table>
+          </div>
           <div className="ta-notice ta-notice--info" style={{ marginTop: 12 }}>
             ⓘ 日志只增不改、不可删除；被拒绝的尝试同样记录。
           </div>

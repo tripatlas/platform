@@ -62,12 +62,12 @@ export function SharePage(): JSX.Element {
   }, []);
 
   if (status === 'loading') {
-    return <div style={{ padding: 24 }} className="ta-muted ta-small">加载中…</div>;
+    return <div className="ta-share-page ta-muted ta-small">加载中…</div>;
   }
 
   if (status === 'error') {
     return (
-      <div style={{ padding: 24, maxWidth: 520, margin: '0 auto' }}>
+      <div className="ta-share-page" style={{ maxWidth: 520, margin: '0 auto' }}>
         <div className="ta-notice ta-notice--danger">{message}</div>
       </div>
     );
@@ -75,11 +75,11 @@ export function SharePage(): JSX.Element {
 
   if (status === 'locked') {
     return (
-      <div style={{ padding: 24, maxWidth: 420, margin: '0 auto' }}>
+      <div className="ta-share-page" style={{ maxWidth: 420, margin: '0 auto' }}>
         <div className="ta-notice ta-notice--warn" style={{ marginBottom: 14 }}>
           {message}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <TextField
             size="small"
             label="访问密码"
@@ -96,7 +96,7 @@ export function SharePage(): JSX.Element {
     );
   }
 
-  if (!data) return <div style={{ padding: 24 }}>暂无内容</div>;
+  if (!data) return <div className="ta-share-page">暂无内容</div>;
 
   const trip = publicDtoToTrip(data);
   // 链接级地图开关；老链接 / 老服务端不带该字段时按「显示地图」处理。

@@ -33,14 +33,19 @@ import {
   type PlaceAttrsPatch,
   type RatingPatch,
 } from '@tripatlas/shared/edit';
-import { TripSurface } from '../components/TripSurface';
+import { TripSurface, type TripNodeDetail } from '../components/TripSurface';
+import { RecordOverlay } from '../components/RecordOverlay';
 import { PlaceDetailPanel } from '../components/PlaceDetailPanel';
 import { AiDrawer } from '../components/AiDrawer';
 import { useTripShell, type TripShell } from '../hooks/useTripShell';
 import { useItineraryEditing } from '../hooks/useItineraryEditing';
+import { useLiveRecord } from '../hooks/useLiveRecord';
 import { attachInlineEdit } from '../lib/inlineEdit';
+import { buildCostActualsForTrip } from '../lib/expenseActuals';
+import { buildEmptyTrip } from '../lib/emptyTrip';
 import type { Permissions } from '../hooks/usePermissions';
 import type { Plan } from '../data/types';
+import { LIVE_SLOT_ORDER, type LiveSlot } from '@tripatlas/shared/live';
 
 /** 行程 Tab 属性。 */
 export interface ItineraryTabProps {
@@ -99,8 +104,62 @@ export function ItineraryTab({
 
   const [selected, setSelected] = useState<SelectedPlace | null>(null);
 
+  /** 「记一笔」叠加层当前展开的节点（空串 = 收起）。 */
+  const [openRecordKey, setOpenRecordKey] = useState('');
+
+  /**
+   * 「记一笔」状态。
+   *
+   * 【为什么在行程 Tab 里】需求要「在行程节点上当场记一笔」，与「记账」Tab
+   * 写的是**同一份账单**（`createExpense`），不新开第二套数据。
+   */
+  const tripData = editing.data ?? version?.data ?? null;
+  const canRecord = permissions.can('C05');
+  /** 空行程占位：hook 必须无条件调用，`tripData` 为空时它只产出空节点序列。 */
+  const emptyTrip = useMemo(() => buildEmptyTrip(), []);
+  const live = useLiveRecord({
+    planId,
+    trip: tripData ?? emptyTrip,
+    userId: permissions.userId ?? '',
+    canRecord,
+    ...(permissions.myMemberId ? { myMemberId: permissions.myMemberId } : {}),
+  });
+  /** 「实际记账」列的数据（宿主注入；导出 / 分享不传 → 产物里连列名都不出现）。 */
+  const actuals = useMemo(
+    () => buildCostActualsForTrip(tripData, live.expenses),
+    [tripData, live.expenses],
+  );
+
   /** 「和 AI 改」抽屉开合（取材需 C01，不跳页）。 */
   const [aiOpen, setAiOpen] = useState(false);
+
+  /**
+   * 「记一笔」叠加层的挂载点（= `TripSurface` 的宿主元素）。
+   *
+   * 【为什么用 state 存 ref 的值】宿主元素在首帧渲染后才由 `TripSurface` 挂上，
+   * ref 变化不触发重渲染，叠加层就永远拿不到它。这里每次渲染后同步一次
+   * （值相同则 React 自动 bail out，不会循环）。
+   */
+  const [tripHost, setTripHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setTripHost(shell.hostRef.current ?? null);
+  });
+
+  /** 点中某个行程节点：把定位挪过去（界面由叠加层自己画）。 */
+  const setLiveLocation = live.setLocation;
+  const handleNodeSelect = useCallback(
+    (detail: TripNodeDetail): void => {
+      const slot = (LIVE_SLOT_ORDER as readonly string[]).includes(detail.slot)
+        ? (detail.slot as LiveSlot)
+        : undefined;
+      setLiveLocation({
+        day_no: detail.day_no > 0 ? detail.day_no : 1,
+        ...(slot ? { slot } : {}),
+        key: detail.key,
+      });
+    },
+    [setLiveLocation],
+  );
 
   /**
    * 事件委托层需要读到**当帧最新**的编辑缓冲（数据 + 各方法），
@@ -326,6 +385,29 @@ export function ItineraryTab({
           focusKeys={shell.state.focusKeys}
           height="100%"
           layout="embedded"
+          actuals={actuals}
+          onNodeSelect={handleNodeSelect}
+        />
+        {/* 「记一笔」叠加层：叠在渲染器画出的真实 DOM 上（不重画任何行程内容）。 */}
+        <RecordOverlay
+          host={tripHost}
+          trip={tripData ?? emptyTrip}
+          nodes={live.nodes}
+          canRecord={canRecord}
+          currentKey={live.currentNode?.key ?? null}
+          spendOfNode={live.spendOfNode}
+          spendOfDay={live.spendOfDay}
+          spendOfGroup={live.spendOfGroup}
+          openKey={openRecordKey}
+          onOpenChange={setOpenRecordKey}
+          onRecord={live.record}
+          onRecordDay={live.recordDay}
+          modes={live.modes}
+          skipped={live.skipped}
+          others={live.others}
+          onMode={live.setMode}
+          onToggleSkip={live.toggleSkip}
+          onOther={live.setOther}
         />
       </div>
 

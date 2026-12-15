@@ -157,7 +157,7 @@ export function PlaceDetailPanel(props: PlaceDetailPanelProps): JSX.Element {
       anchor="right"
       open={open && place !== null}
       onClose={onClose}
-      PaperProps={{ sx: { width: 340, p: 2, boxSizing: 'border-box' } }}
+      PaperProps={{ sx: { width: { xs: '100%', sm: 340 }, maxWidth: '100vw', p: 2, boxSizing: 'border-box' } }}
     >
       <div
         data-testid="place-detail-panel"

@@ -39,15 +39,7 @@ export function SettlementPanel({
 
   return (
     <div data-testid="settlement-panel">
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr auto auto auto',
-          gap: '4px 12px',
-          fontSize: 12.5,
-          alignItems: 'center',
-        }}
-      >
+      <div className="ta-settle-grid">
         <div className="ta-muted ta-small">成员</div>
         <div className="ta-muted ta-small" style={{ textAlign: 'right' }}>
           应付

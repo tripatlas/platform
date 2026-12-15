@@ -1,14 +1,14 @@
 /**
  * 计划详情页。
  * ---------------------------------------------------------------
- * 页级 Tab：行程 / 记账 / 团队。
+ * 页级 Tab：行程 / 记账 / 团队（「在路上」已并入行程）。
  * 行程 Tab 的内容**完全由同源渲染器产出**（见 `ItineraryTab`）。
  *
  * 【导航层级（三层，三种形态，永不同形相撞）】
  * L0 全局导航 → 顶栏（桌面）/ 底部 Tab Bar（移动）
  * L1 计划分区 → 本页**下划线页签**（行程 / 记账 / 团队）
  * L2 行程视图 → 渲染器自带的**分段控件**（行程 / 费用 / 总览与提醒）
- * L3 筛选 → 渲染器自带的**胶囊 chip**（日期 / 方式）
+ * L3 筛选 → 渲染器自带的**胶囊 chip**（日期）
  *
  * 【为什么版本切换与导入/导出在页头】
  * 它们原本占一行「工具条」，而那一行里的 D1..D9 与渲染器自己的日期 chip
@@ -35,17 +35,16 @@ import {
   listShareLinks,
 } from '../data/repository';
 import { copyText } from '../lib/clipboard';
-import { getMapAdapter } from '../lib/mapAdapter';
+import { isMapConfigured } from '../lib/mapAdapter';
 import { Icon } from '../components/Icon';
 import { VersionSwitcher } from '../components/VersionSwitcher';
 import { ItineraryTab } from './ItineraryTab';
-import { LiveTripPage } from './LiveTripPage';
 import { ExpenseTab } from './ExpenseTab';
 import { TeamTab } from './TeamTab';
 import type { Plan } from '../data/types';
 
 /** 页级 Tab 标识。 */
-type DetailTab = 'live' | 'itinerary' | 'expenses' | 'team';
+type DetailTab = 'itinerary' | 'expenses' | 'team';
 
 /** 计划详情页。 */
 export function PlanDetailPage(): JSX.Element {
@@ -71,15 +70,15 @@ export function PlanDetailPage(): JSX.Element {
   const tab: DetailTab = useMemo(() => {
     if (location.pathname.endsWith('/expenses')) return 'expenses';
     if (location.pathname.endsWith('/team')) return 'team';
-    if (location.pathname.endsWith('/itinerary')) return 'itinerary';
-    return 'live';
+    // `/versions/:versionId` 也是行程视图（看历史版本），默认落点就是行程。
+    return 'itinerary';
   }, [location.pathname]);
 
   if (!planId) return <div>缺少计划 id</div>;
 
   if (loading && !plan) {
     return (
-      <div className="ta-page" style={{ padding: 24 }}>
+      <div className="ta-page ta-page--pad">
         <div className="ta-skeleton" style={{ height: 26, width: 220, marginBottom: 12 }} />
         <div className="ta-skeleton" style={{ height: 14, width: 320 }} />
       </div>
@@ -88,7 +87,7 @@ export function PlanDetailPage(): JSX.Element {
 
   if (planError) {
     return (
-      <div className="ta-page" style={{ padding: 24, maxWidth: 520 }}>
+      <div className="ta-page ta-page--pad" style={{ maxWidth: 520 }}>
         <div className="ta-notice ta-notice--danger" data-testid="plan-load-error">
           加载失败：{planError.message}
         </div>
@@ -101,7 +100,7 @@ export function PlanDetailPage(): JSX.Element {
 
   if (!plan) {
     return (
-      <div className="ta-page" style={{ padding: 24 }}>
+      <div className="ta-page ta-page--pad">
         <p style={{ marginBottom: 12 }}>计划不存在或已被删除。</p>
         <Button component={Link} to="/plans" variant="contained">
           回到我的计划
@@ -177,8 +176,9 @@ export function PlanDetailPage(): JSX.Element {
               {plan.origin} 出发
               {version ? ` · ${version.data.meta.days} 天 ${version.data.meta.nights} 晚` : ''}
               {plan.date_from ? ` · ${plan.date_from}—${plan.date_to ?? ''}` : ' · 出发日期待定'}
-              {' · 底图：'}
-              {getMapAdapter().isConfigured() ? getMapAdapter().displayName : '示意图（高德公开瓦片，免 key）'}
+              {/* 用户可见文案只有两档：「地图」/「示意图」（不解释凭证与供应商）。 */}
+              {' · '}
+              {isMapConfigured() ? '地图' : '示意图'}
             </div>
           </div>
           <div style={{ flex: 1 }} />
@@ -304,14 +304,13 @@ export function PlanDetailPage(): JSX.Element {
 
         <Tabs
           value={tab}
+          variant="scrollable"
+          scrollButtons={false}
           onChange={(_event, next: DetailTab) => navigate(tabPath(next))}
           data-testid="detail-tabs"
         >
-          {/* 「在路上」是执行视角（当前走到哪一步 + 当场记账），默认落点；
-              「行程」是浏览视角（整份行程 + 筛选）—— 与 App 端一致。
-              名字不用「今日」：它展示的是**整份行程**的当前定位 + 当天时间线，
-              不是只有今天，也不假设你真的在旅途中的那一天。 */}
-          <Tab label="在路上" value="live" />
+          {/* 「在路上」已并入「行程」：同一个视图里既看当天怎么走，也能当场记一笔
+              （节点上的「记一笔」写的是「记账」Tab 的同一份账单）。 */}
           <Tab label="行程" value="itinerary" />
           <Tab label="记账" value="expenses" />
           <Tab label="团队" value="team" />
@@ -319,17 +318,6 @@ export function PlanDetailPage(): JSX.Element {
       </div>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-        {tab === 'live' ? (
-          version ? (
-            <LiveTripPage planId={planId} trip={version.data} />
-          ) : (
-            <div className="ta-page" style={{ padding: 20 }}>
-              <div className="ta-notice ta-notice--info">
-                这个计划还没有行程。导入 AI 生成的 HTML 后，这里会按时间推进当前节点。
-              </div>
-            </div>
-          )
-        ) : null}
         {tab === 'itinerary' ? (
           <ItineraryTab planId={planId} plan={plan} permissions={permissions} shell={shell} />
         ) : null}

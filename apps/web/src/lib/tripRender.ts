@@ -95,7 +95,7 @@ export function renderTripDocumentHtml(data: TripData, options: RenderOptions = 
 /**
  * 激活渲染器运行时脚本。
  *
- * 渲染器产物内联了一段运行时脚本，负责「日期 / 方式筛选」「Tab 激活态」
+ * 渲染器产物内联了一段运行时脚本，负责「日期筛选」「Tab 激活态」
  * 「侧栏折叠」以及「把地图数据交给前端 MapView」。
  * React 通过 `innerHTML` 挂载时浏览器**不会执行** `<script>`，
  * 因此这里显式把同一段脚本执行一次 —— 执行的是共享包生成的**同一份代码**，
@@ -133,27 +133,80 @@ export function mirrorBodyClass(host: HTMLElement): () => void {
   return () => observer.disconnect();
 }
 
+/** 运行时启动参数（`state` 是上次的筛选态，宿主重挂时回放）。 */
+export interface TripRuntimeBootOptions {
+  /** 筛选态（`day` / `cday` / `ctype` / `spot`）。 */
+  state?: object | null;
+  /** 「实际记账」列数据（只有登录态宿主会给）。 */
+  actuals?: unknown;
+}
+
+/** 运行时实例句柄。 */
+export interface TripRuntimeBridge {
+  /** 销毁实例（摘监听）。 */
+  destroy: () => void;
+}
+
 /**
- * 触发渲染器内部的筛选（等价于用户点击日期 / 方式 chip）。
+ * 宿主侧的运行时全局协议（由共享包生成的运行时脚本注册）。
+ *
+ * 【为什么挂在 window 上】脚本是共享包逐字产出的同一段代码，
+ * 宿主只能通过它约定的入口与该实例对话（不能直接 import 运行时内部状态）。
+ */
+declare global {
+  interface Window {
+    __tripRendererBoot?: (
+      root: Element,
+      options?: TripRuntimeBootOptions,
+    ) => TripRuntimeBridge | null;
+    __tripRendererSetActuals?: (actuals: unknown, root?: Element) => void;
+    __tripRendererSetState?: (state: unknown, root?: Element) => void;
+    __tripRendererGetState?: (root?: Element) => Record<string, unknown> | null;
+    __tripRendererDestroy?: (root?: Element) => void;
+  }
+}
+
+/**
+ * 以某个宿主元素为界启动渲染器运行时。
+ *
+ * @param host 已挂载渲染产物的宿主元素（启动参数挂在 `host.__tripBoot` 上）
+ * @param options 启动参数（筛选态回放 / 实际记账数据）
+ * @returns 实例句柄（卸载时调 `destroy`）
+ */
+export function bootTripRuntime(
+  host: HTMLElement,
+  options: TripRuntimeBootOptions = {},
+): TripRuntimeBridge | null {
+  const boot = window.__tripRendererBoot;
+  if (typeof boot !== 'function') return null;
+  return boot(host, options);
+}
+
+/**
+ * 更新「实际记账」列的数据（不重挂行程）。
+ *
+ * @param host 宿主元素
+ * @param actuals 数据（`null` = 撤掉该列）
+ */
+export function setTripRuntimeActuals(host: HTMLElement, actuals: unknown): void {
+  window.__tripRendererSetActuals?.(actuals, host);
+}
+
+/**
+ * 触发渲染器内部的日期筛选（等价于用户点击日期 chip）。
  *
  * 时间轴、阶段视图等 React 侧控件通过它与渲染器联动，
  * 保证「筛选只有一份状态机」。
  *
  * @param host 宿主元素
- * @param filter 筛选条件
+ * @param filter 筛选条件（只有日期：方式筛选与图例已随需求移除）
  */
 export function applyRendererFilter(
   host: HTMLElement,
-  filter: { day_no?: number; mode?: string },
+  filter: { day_no?: number },
 ): void {
   if (filter.day_no !== undefined) {
-    const chip = host.querySelector<HTMLElement>(
-      `#daybar button[data-day="${filter.day_no}"]`,
-    );
-    chip?.click();
-  }
-  if (filter.mode !== undefined) {
-    const chip = host.querySelector<HTMLElement>(`#typebar button[data-mode="${filter.mode}"]`);
+    const chip = host.querySelector<HTMLElement>(`#daybar button[data-day="${filter.day_no}"]`);
     chip?.click();
   }
 }

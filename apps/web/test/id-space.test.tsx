@@ -24,6 +24,10 @@ import type { Expense, Member, MemberRole } from '@tripatlas/shared/types';
 const listMembersMock = vi.fn<() => Promise<Member[]>>();
 
 vi.mock('../src/data/repository', () => ({
+  listExpenses: vi.fn(async () => []),
+  computeShares: vi.fn(() => []),
+  createExpense: vi.fn(async () => undefined),
+  sharesToRecord: vi.fn(() => ({})),
   listMembers: () => listMembersMock(),
 }));
 

@@ -159,7 +159,7 @@ export function renderMapSvg(data: TripData): string {
     (place) => place.lat !== undefined && place.lng !== undefined,
   );
   if (located.length === 0) {
-    return `<div class="maphint">本次行程没有带坐标的地点，画不出地图。</div>`;
+    return `<div class="maphint">这条行程还没有可显示的地点。</div>`;
   }
 
   const box = planTiles(
@@ -280,17 +280,16 @@ export function renderMapSvg(data: TripData): string {
 
   return (
     `<div class="mpsvg">` +
-    `<div class="mpsvg__head"><span>行程地图 · ${points.length} 个地点 · GCJ-02</span>` +
+    `<div class="mpsvg__head"><span>地图 · ${points.length} 个地点</span>` +
     `<span class="mpsvg__lgs">${legend}</span></div>` +
     `<div class="mpsvg__stage">` +
-    `<svg class="mpsvg__canvas" viewBox="0 0 ${box.w} ${box.h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="行程地图">` +
+    `<svg class="mpsvg__canvas" viewBox="0 0 ${box.w} ${box.h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="地图">` +
     `<rect width="${box.w}" height="${box.h}" fill="#eef2f5"/>` +
     tiles.join('') +
     lineSvg +
     dotSvg +
     `</svg>` +
     `</div>` +
-    `<div class="mpsvg__foot">底图：高德公开瓦片（不含任何密钥）· 离线或瓦片被拦时只显示点位与连线</div>` +
     `</div>`
   );
 }

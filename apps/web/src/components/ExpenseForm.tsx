@@ -195,13 +195,7 @@ export function ExpenseForm({
 
   return (
     <form onSubmit={handleSubmit} data-testid="expense-form">
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: 12,
-        }}
-      >
+      <div className="ta-grid-auto">
         <TextField
           label="日期"
           type="date"

@@ -74,9 +74,17 @@ npm run dev && npm test && npm run build
 Web 前端：`src/components/TripSurface.tsx` 是行程渲染的**唯一挂载点**，
 `src/lib/tripRender.ts` 负责取 body / 执行共享包生成的运行时脚本，
 `src/lib/cssScope.ts` 给渲染器 CSS 加作用域。页面只编排，不复刻渲染模板。
+计划详情一级 Tab 为 **行程 / 记账 / 团队**（`/plans/:planId` 与旧 `/live` 都落到 `/itinerary`）；
+行程子 Tab 的节点级「记一笔」由 `useLiveRecord` + `RecordOverlay` 叠加在渲染器 DOM 上
+（写的是与记账 Tab 同一份 `Expense`，本地 UI 态键 `tripatlas.live.<planId>` 兼容旧数据），
+「实际记账」列由 `lib/expenseActuals.ts` 在宿主侧准备成 `CostActuals`（整数分）后经
+`TripSurface.actuals` 注入渲染器；**导出 / 分享不注入，产物里连列名都不出现**。
 Web 端数据访问统一经 `src/data/repository.ts` 一个门面（服务端数据库直读，经 `src/api/*`
 做 wire ↔ DTO 映射）：页面不得绕开仓储直接调 `api/*`，也不得在组件里另写业务算法；
 读走 REST、写 `await` 且失败冒泡，**没有本地库、没有离线队列、没有本地模式**。
+响应式约定：全站断点只有 `900px` / `420px` 两档（375px 硬指标）；页面不写内联固定
+`gridTemplateColumns`，表格统一包 `.ta-tablewrap`；结构机检见 `test/responsive-structure.test.ts`，
+真溢出需人工在五档宽度复核。地图用户可见文案只有「地图 / 示意图」两档，技术词只留在注释与文档。
 
 ---
 

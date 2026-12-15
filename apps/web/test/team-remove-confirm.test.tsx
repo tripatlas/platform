@@ -16,6 +16,10 @@ import type { Permissions } from '../src/hooks/usePermissions';
 import type { Member } from '@tripatlas/shared/types';
 
 vi.mock('../src/data/repository', () => ({
+  listExpenses: vi.fn(async () => []),
+  computeShares: vi.fn(() => []),
+  createExpense: vi.fn(async () => undefined),
+  sharesToRecord: vi.fn(() => ({})),
   createShareLink: vi.fn(),
   getSettlementBalances: vi.fn(),
   inviteMember: vi.fn(),

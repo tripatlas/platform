@@ -56,7 +56,7 @@ export function AppShell({ children, flush = false, actions, title }: AppShellPr
           <span className="ta-brand__mark" aria-hidden="true">
             <Icon name="compass" size={18} />
           </span>
-          <span>{title ?? 'TripAtlas'}</span>
+          <span className="ta-brand__title">{title ?? 'TripAtlas'}</span>
         </Link>
 
         <nav className="ta-nav" aria-label="主导航">

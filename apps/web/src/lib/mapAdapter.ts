@@ -19,6 +19,7 @@
  * 【配色】线段颜色取自渲染器给出的 `payload.mode_colors`，**不在此处硬编码**。
  */
 
+import { segmentMatchesFilter as sharedSegmentMatchesFilter } from '@tripatlas/shared/renderer';
 import type { MapPayload } from '@tripatlas/shared/renderer';
 
 /**
@@ -74,23 +75,18 @@ export interface MapAdapter {
   ) => Promise<MapInstance | null>;
 }
 
-/** 筛选是否保留某一段（两端适配器共用同一套口径）。 */
+/**
+ * 筛选是否保留某一段。
+ *
+ * 实现只有一份：`@tripatlas/shared/renderer` 的 `segmentMatchesFilter`
+ * （导出 HTML 的交互地图用的也是它）。这里转出同名导出，保证「导出页保留下来的段」
+ * 与「App 里保留下来的段」不可能不一致。
+ */
 export function segmentMatchesFilter(
   segment: MapPayload['segments'][number],
   filter: MapFilter | null,
 ): boolean {
-  if (!filter) return true;
-  const byDay = typeof filter.day_no === 'number' && filter.day_no > 0;
-  const byMode = typeof filter.mode === 'string' && filter.mode !== '';
-  // `days` 字段存在即表示费用筛选在生效：空数组 = 类型与日期交集为空，一条段都不留。
-  const hasDays = Array.isArray(filter.days);
-  const days = new Set(hasDays ? filter.days : []);
-  if (!byDay && !byMode && !hasDays) return true;
-  return (
-    (!byDay || segment.day_no === filter.day_no) &&
-    (!byMode || segment.mode === filter.mode) &&
-    (!hasDays || days.has(segment.day_no))
-  );
+  return sharedSegmentMatchesFilter(segment, filter);
 }
 
 /** 高德 JS API 2.0 的最小类型声明（只用到本项目需要的部分）。 */
@@ -600,18 +596,28 @@ export function isMapConfigured(): boolean {
   return getMapAdapter().isConfigured();
 }
 
-/** 示意图（公开瓦片，免 key）的展示名。 */
-const SKETCH_BACKEND_LABEL = '示意图（公开瓦片，免 key）';
+/**
+ * 示意图的展示名（**两档文案之一**）。
+ *
+ * 【为什么不再写「公开瓦片，免 key」】用户既不能配 key、也不关心底图来源，
+ * 他只需要知道「这是示意图」还是「这是地图」。
+ */
+const SKETCH_BACKEND_LABEL = '示意图';
+
+/** 在线地图的展示名（**两档文案之一**；不回传供应商名）。 */
+const ONLINE_BACKEND_LABEL = '地图';
 
 /**
  * 当前底图后端的展示名（供页头信息行直接显示）。
  *
- * - 已配置 → 当前适配器的 `displayName`（`高德地图` / `腾讯地图`）；
- * - 未配置 → `示意图（公开瓦片，免 key）`。
+ * - 已配置 → `地图`；
+ * - 未配置 → `示意图`。
  *
- * @returns 展示名（永远是可直接上屏的中文）
+ * 【为什么不返回供应商名】用户可见文案只有两档词汇（`地图` / `示意图`）：
+ * 高德 / 腾讯这类实现细节属于代码注释与 README，不该出现在页面上。
+ *
+ * @returns 展示名（可直接上屏的中文）
  */
 export function mapBackendLabel(): string {
-  const adapter = getMapAdapter();
-  return adapter.isConfigured() ? adapter.displayName : SKETCH_BACKEND_LABEL;
+  return isMapConfigured() ? ONLINE_BACKEND_LABEL : SKETCH_BACKEND_LABEL;
 }

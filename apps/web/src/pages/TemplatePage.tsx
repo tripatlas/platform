@@ -128,14 +128,14 @@ export function TemplatePage(): JSX.Element {
         </Button>
       </div>
 
-      <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+      <div className="ta-filterbar" style={{ marginBottom: 14 }}>
         <TextField
           select
           size="small"
           label="选择计划"
           value={summary?.id ?? ''}
           onChange={(event) => setPlanId(event.target.value)}
-          sx={{ width: 260 }}
+          sx={{ width: { xs: '100%', sm: 260 } }}
           SelectProps={{ inputProps: { 'data-testid': 'template-plan-select' } }}
         >
           {(plans ?? []).map((item) => (
@@ -149,11 +149,11 @@ export function TemplatePage(): JSX.Element {
           label="用户附加要求"
           value={extra}
           onChange={(event) => setExtra(event.target.value)}
-          sx={{ flex: 1, minWidth: 240 }}
+          sx={{ flex: 1, minWidth: { xs: 0, sm: 240 } }}
         />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+      <div className="ta-grid-auto">
         {/* ① 提示词 */}
         <Paper variant="outlined" sx={{ p: 2 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>① 提示词</div>

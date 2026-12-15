@@ -13,6 +13,7 @@
  * 因此本用例刻意走「压缩 → 渲染 → 真的执行脚本 → 真的点 chip」这条路，
  * 只断言**用户能看到的行为**，不碰实现细节。
  */
+import '../helpers/zlib-zstd-shim.js';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -148,5 +149,72 @@ describe('生产构建（压缩）后的运行时脚本', () => {
     expect(spot).not.toBeNull();
     spot?.click();
     expect(keys.at(-1)).toBe(spot?.getAttribute('data-key'));
+  });
+
+  it('同页两个实例互不干扰：点一个的日期 chip 只重画它自己的日卡片', () => {
+    const html = mod.renderTripHtml(trip, { layout: 'embedded' });
+    const body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1] ?? '';
+    expect(body.length).toBeGreaterThan(1000);
+    const page = new JSDOM(
+      `<!DOCTYPE html><html><body><div id="host1">${body}</div><div id="host2">${body}</div></body></html>`,
+      { runScripts: 'dangerously' },
+    );
+    const doc = page.window.document;
+    const host1 = doc.getElementById('host1')!;
+    const host2 = doc.getElementById('host2')!;
+    const totalDays = trip.days.length;
+    expect(host1.querySelectorAll('.daycard').length).toBe(totalDays);
+    expect(host2.querySelectorAll('.daycard').length).toBe(totalDays);
+
+    host1.querySelector<HTMLButtonElement>('#daybar button[data-day="1"]')!.click();
+    expect(host1.querySelectorAll('.daycard').length).toBe(1);
+    expect(host2.querySelectorAll('.daycard').length).toBe(totalDays);
+    expect(host2.querySelector('#daybar button[data-day="0"]')?.classList.contains('on')).toBe(true);
+
+    host2.querySelector<HTMLButtonElement>('#daybar button[data-day="2"]')!.click();
+    expect(host1.querySelectorAll('.daycard').length).toBe(1);
+    expect(host1.querySelector('.daycard')?.getAttribute('data-d')).toBe('1');
+    expect(host2.querySelectorAll('.daycard').length).toBe(1);
+    expect(host2.querySelector('.daycard')?.getAttribute('data-d')).toBe('2');
+    page.window.close();
+  });
+
+  it('点交通段 <summary> 只展开折叠，不触发 trip:focus-segment / trip:node', () => {
+    const page = boot(mod.renderTripHtml(trip, { layout: 'embedded' }));
+    const doc = page.window.document;
+    const events: string[] = [];
+    doc.addEventListener('trip:focus-segment', () => events.push('segment'));
+    doc.addEventListener('trip:node', () => events.push('node'));
+    const summary = doc.querySelector<HTMLElement>('#daylist .mini summary');
+    expect(summary).not.toBeNull();
+    summary!.click();
+    expect(events).toEqual([]);
+  });
+
+  it('宿主注入实际记账列 → 表头 / 列组 / 明细 / 分类汇总同步切换；撤掉后恢复 7 列', () => {
+    const page = boot(mod.renderTripHtml(trip, { layout: 'embedded' }));
+    const win = page.window;
+    const doc = win.document;
+    const root = doc.body;
+    const actuals = {
+      header: '实际记账',
+      note: '实际记账 = 已记账单金额（元），与上方预算估算并列展示、不可相加。',
+      categories: ['餐饮'],
+      by_day: { '1': 12345 },
+      by_day_category: { '1|餐饮': 12345 },
+    };
+    win.eval(`window.__tripRendererSetActuals(${JSON.stringify(actuals)}, document.body)`);
+    expect(doc.getElementById('costhead')?.textContent).toContain('实际记账');
+    expect(doc.querySelectorAll('#costcols col').length).toBe(8);
+    expect(doc.getElementById('costdetail')?.textContent).toContain('¥123.45');
+    expect(doc.getElementById('costdetail')?.textContent).toContain('当天实际 ¥123.45');
+    expect(doc.getElementById('costtypehead')?.textContent).toContain('实际记账');
+    expect(doc.getElementById('costactualnote')?.textContent).toContain('不可相加');
+
+    win.eval(`window.__tripRendererSetActuals(null, document.body)`);
+    expect(doc.getElementById('costhead')?.textContent).not.toContain('实际记账');
+    expect(doc.querySelectorAll('#costcols col').length).toBe(7);
+    expect(doc.getElementById('costactualnote')?.textContent).toBe('');
+    page.window.close();
   });
 });

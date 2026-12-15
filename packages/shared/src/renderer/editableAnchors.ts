@@ -1,5 +1,5 @@
 /**
- * 可编辑锚点注解器（**DOM 侧**，M2）。
+ * 可编辑锚点注解器（**DOM 侧**，M2 / M11）。
  * ---------------------------------------------------------------
  * 【为什么在 DOM 侧打标，而不是让渲染器发 `data-eid`】
  * `renderDayCards` 的源码会被逐字内联进导出 HTML 的运行时 `<script id="trip-renderer">`
@@ -7,53 +7,48 @@
  * 所以稳定锚点改在**挂载后的 DOM 上**追加：
  * - 渲染产物字符串里**不出现**任何 `data-eid`（基线逐字节不变、指纹不变）；
  * - 由宿主在挂载后调用 `annotateEditableAnchors(root, data)` 把锚点写到真实节点上；
- * - 渲染器自己重渲染（点日期 / 方式 chip 时替换 `#daylist` 的 innerHTML）后，
+ * - 渲染器自己重渲染（点日期 chip 时替换 `#daylist` 的 innerHTML）后，
  *   由 `MutationObserver` **重新打标**，保证「筛完不丢锚点」。
+ *
+ * 【M11：改按节点 key 反推，不再按「第几个 `<li>`」对齐】
+ * 日卡片改成「时段分组 → 节点」结构后，位置配对会错位（空时段不渲染、
+ * 末尾还多了「当天其他」组）。节点 key 本身就把天 / 类型 / 时段编进去了
+ * （`d2-meal-breakfast` / `d2-slot-morning`），直接按它翻译成 eid，
+ * 与 DOM 里有多少个 `<li>` 无关。
  *
  * 【R-6 约束】本模块**顶层不执行任何 DOM 访问**，只导出函数；DOM 类型来自全局
  * `lib.dom`，运行期只在被调用时才接触 `document` 侧对象。
- *
- * 【打标顺序的唯一真源】`h2` / `ol.slots > li` / `.daynote` 的顺序一律来自
- * `projection.expectedDayNodes()`（与 `renderDayCards` 同序），Web 端不得另写一套顺序判断。
  */
 
 import type { TripData } from '../types/index.js';
-import { EID_ATTRIBUTE, expectedDayNodes, type EidDescriptor } from './projection.js';
+import { EID_ATTRIBUTE } from './projection.js';
+
+/** 节点 key：`d<天>-meal-<餐次>` / `d<天>-slot-<时段>`（段与景点另走 eid 规则）。 */
+const NODE_KEY_PATTERN = /^d(\d+)-(meal|slot)-([a-z]+)$/;
 
 /**
- * 取某天内层节点序列里**只属于 `<li>`** 的锚点（餐食 / 时段正文）。
+ * 把节点 key 翻译成 `data-eid`（餐食 / 时段正文）。
  *
- * @param data 行程数据
- * @param dayNo 行程日
- * @returns 与 `ol.slots > li` 一一对应的锚点序列
+ * @param nodeKey DOM 上的 `data-live-node`
+ * @returns eid；不是餐食 / 时段节点（交通段、景点）时返回空串
  */
-function liDescriptors(data: TripData, dayNo: number): EidDescriptor[] {
-  return expectedDayNodes(data, dayNo).filter(
-    (node) => node.kind === 'meal' || node.kind === 'slot',
-  );
-}
-
-/**
- * 把一个 `<li>` 描述符渲染成 eid 字符串。
- *
- * @param dayNo 行程日
- * @param descriptor 餐食 / 时段描述符
- * @returns 对应 `data-eid` 值（其它类型返回空串，交由调用方跳过）
- */
-function liEid(dayNo: number, descriptor: EidDescriptor): string {
-  if (descriptor.kind === 'meal') return `day:${dayNo}:meal:${descriptor.meal_slot}`;
-  if (descriptor.kind === 'slot') return `day:${dayNo}:slot:${descriptor.slot_key}`;
-  return '';
+function nodeEid(nodeKey: string): string {
+  const match = NODE_KEY_PATTERN.exec(nodeKey);
+  if (!match) return '';
+  const dayNo = match[1];
+  const kind = match[2];
+  const slot = match[3];
+  if (kind === 'meal') return `day:${dayNo}:meal:${slot}`;
+  return `day:${dayNo}:slot:${slot}`;
 }
 
 /**
  * 给单张日卡片的 DOM 节点打标（幂等；只改属性、不增删节点）。
  *
  * @param article 日卡片元素
- * @param data 行程数据
  * @param dayNo 行程日
  */
-function annotateArticle(article: Element, data: TripData, dayNo: number): void {
+function annotateArticle(article: Element, dayNo: number): void {
   // 日卡片容器。
   article.setAttribute(EID_ATTRIBUTE, `day:${dayNo}`);
 
@@ -61,15 +56,9 @@ function annotateArticle(article: Element, data: TripData, dayNo: number): void 
   const title = article.querySelector('h2');
   if (title) title.setAttribute(EID_ATTRIBUTE, `day:${dayNo}:title`);
 
-  // 时段 / 餐食 `<li>`：按 expectedDayNodes 的 <li> 序列顺序对齐。
-  const liNodes = article.querySelectorAll('ol.slots > li');
-  const descriptors = liDescriptors(data, dayNo);
-  const limit = Math.min(liNodes.length, descriptors.length);
-  for (let index = 0; index < limit; index += 1) {
-    const node = liNodes[index];
-    const descriptor = descriptors[index];
-    if (!node || !descriptor) continue;
-    const eid = liEid(dayNo, descriptor);
+  // 餐食 / 时段正文：按节点 key 直接翻译（与 DOM 结构无关）。
+  for (const node of article.querySelectorAll('[data-live-node]')) {
+    const eid = nodeEid(node.getAttribute('data-live-node') ?? '');
     if (eid !== '') node.setAttribute(EID_ATTRIBUTE, eid);
   }
 
@@ -94,17 +83,18 @@ function annotateArticle(article: Element, data: TripData, dayNo: number): void 
  * 给一段已挂载的行程 DOM 打上稳定锚点，并在渲染器重渲染后自动重打。
  *
  * @param root 已挂载渲染产物的宿主元素（包含 `#daylist`）
- * @param data 行程数据（唯一真源）
+ * @param _data 行程数据（锚点语义由 `projection.ts` 定义；M11 起锚点按节点 key 反推，
+ *   不再按位置配对，因此本参数保留仅为调用点兼容）
  * @returns cleanup：断开观察器（在宿主卸载时调用）
  */
-export function annotateEditableAnchors(root: HTMLElement, data: TripData): () => void {
+export function annotateEditableAnchors(root: HTMLElement, _data: TripData): () => void {
   const annotateNow = (): void => {
     const daylist = root.querySelector<HTMLElement>('#daylist');
     if (!daylist) return;
     for (const article of daylist.querySelectorAll('article.daycard')) {
       const dayNo = Number(article.getAttribute('data-d'));
       if (!Number.isInteger(dayNo) || dayNo < 1) continue;
-      annotateArticle(article, data, dayNo);
+      annotateArticle(article, dayNo);
     }
   };
 

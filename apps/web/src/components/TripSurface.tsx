@@ -5,13 +5,17 @@
  * 本组件**不做任何行程内容渲染**，只负责：
  * 1. 调用共享包的 `renderTripHtml()` 得到完整 HTML 文档；
  * 2. 通过 `src/lib/cssScope.ts` 给渲染器 CSS 加作用域，避免污染 App 外壳；
- * 3. 把 body 内容挂载到 DOM，并**执行共享包生成的同一段运行时脚本**
- *    （日期/方式筛选、Tab 激活态、侧栏折叠、地图数据交接）；
+ * 3. 把 body 内容挂载到 DOM，并以**本组件的宿主元素**为界启动渲染器运行时
+ *    （日期筛选、费用筛选、Tab 激活态、侧栏折叠、地图数据交接、当前筛选态回传）；
  * 4. 把渲染器输出的 `#map` 容器交给 `MapView`（地图本身不是渲染器的一部分）。
  *
  * ⛔ **绝不允许**在此处或任何页面里用 React 组件"重画"行程 HTML ——
- * 那会破坏「App 里看到的 = AI 侧预览的 = 导出的 HTML」这一核心承诺
- * 。
+ * 那会破坏「App 里看到的 = AI 侧预览的 = 导出的 HTML」这一核心承诺。
+ *
+ * 【为什么运行时以宿主元素为界，而不是全局 document】
+ * 同一页可能挂多个实例（草稿审核的「滑动对照」就挂两个）。渲染器运行时以
+ * 传入的 root 为界寻址与派发事件，宿主也就只监听自己的元素 —— 两个实例
+ * 不会互相覆盖内容，点筛选也不会串台。
  */
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
@@ -19,13 +23,45 @@ import { createPortal } from 'react-dom';
 import {
   annotateEditableAnchors,
   buildPlaceCard,
+  segmentMatchesFilter as sharedSegmentMatchesFilter,
+  type CostActuals,
   type MapPayload,
   type RenderLayout,
 } from '@tripatlas/shared/renderer';
 import type { StyleTokenMap } from '@tripatlas/shared/styles';
 import type { TripData } from '@tripatlas/shared/types';
-import { activateTripRuntime, buildTripArtifacts, mirrorBodyClass } from '../lib/tripRender';
+import {
+  activateTripRuntime,
+  bootTripRuntime,
+  buildTripArtifacts,
+  mirrorBodyClass,
+  setTripRuntimeActuals,
+} from '../lib/tripRender';
 import { MapView } from './MapView';
+
+/** 渲染器筛选态（宿主侧镜像；值来自渲染器自己，宿主不另存一份）。 */
+export interface TripRenderState {
+  /** 行程日期筛选（0 = 全部）。 */
+  day: number;
+  /** 费用日期筛选（0 = 全部）。 */
+  cday: number;
+  /** 费用类型筛选（空串 = 全部）。 */
+  ctype: string;
+  /** 当前点中的看点 key（空串 = 未选）。 */
+  spot: string;
+}
+
+/** 节点被点击时的事件细节（供「记一笔」定位）。 */
+export interface TripNodeDetail {
+  /** 节点 key。 */
+  key: string;
+  /** 第几天。 */
+  day_no: number;
+  /** 时段（空串 = 当天其他）。 */
+  slot: string;
+  /** 节点类型（meal / slot / segment / spot）。 */
+  kind: string;
+}
 
 /** 同源渲染宿主属性。 */
 export interface TripSurfaceProps {
@@ -35,7 +71,7 @@ export interface TripSurfaceProps {
   styleTokens?: StyleTokenMap;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
-  /** 是否允许加载真实地图（分享页也开启；无 key 时自动降级为公开瓦片示意图）。 */
+  /** 是否允许加载真实地图（分享页也开启；无 key 时自动降级为示意图）。 */
   enableMap?: boolean;
   /**
    * 是否渲染地图区域（默认 true）。
@@ -56,6 +92,19 @@ export interface TripSurfaceProps {
    * - `standalone`：完整双栏（用于独立预览 / 分享页整屏展示）。
    */
   layout?: RenderLayout;
+  /**
+   * 「实际记账」列的数据（**只有登录态且传了就出现**）。
+   *
+   * 【为什么是可选 prop】导出 HTML / 分享页拿不到账单，不能也不该有这个列；
+   * 钱只在 JS 里传，不进 `TripData`、不进 HTML 字符串。
+   */
+  actuals?: CostActuals | null;
+  /** 首次启动时回放的筛选态（宿主从上次的事件里记住的值）。 */
+  initialState?: TripRenderState | null;
+  /** 筛选态变化（供宿主记住并在重挂时回放）。 */
+  onStateChange?: (state: TripRenderState) => void;
+  /** 点中某个行程节点（「记一笔」叠加层据此定位）。 */
+  onNodeSelect?: (detail: TripNodeDetail) => void;
 }
 
 /**
@@ -77,54 +126,56 @@ export function parseMapPayload(text: string | null | undefined): MapPayload | n
   }
 }
 
-/** 渲染器 `trip:filter` 事件的 detail（day_no / mode / category 都可能缺省）。 */
+/** 渲染器 `trip:filter` 事件的 detail（字段都可能缺省）。 */
 export interface TripFilterDetail {
   day_no?: number;
-  mode?: string;
   /** 费用页的「类型」筛选。 */
   category?: string;
   /** 费用页的「日期」筛选（与类型取交集）。 */
   cost_day_no?: number;
   /**
-   * 费用筛选允许的日期集合（宿主算出，供降级示意图收敛线段）。
-   * 字段**存在**即表示费用筛选在生效：空数组 = 类型与日期交集为空（不放松约束）。
+   * 费用筛选命中的日期集合（渲染器用 `costFilterDays` 算出，宿主直接消费）。
+   * 字段**存在**即表示费用筛选在生效：空数组 = 交集为空（不放松约束）。
    */
   days?: number[];
 }
 
-/** 是否带有效筛选条件：day_no 为正数，或 mode / category / cost_day_no 非空。 */
+/** 是否带有效筛选条件（行程日期 / 费用日期 / 费用类型 / 命中日期集合）。 */
 export function hasTripFilter(filter: TripFilterDetail | undefined | null): boolean {
   return (
     (typeof filter?.day_no === 'number' && filter.day_no > 0) ||
-    (typeof filter?.mode === 'string' && filter.mode !== '') ||
+    (typeof filter?.cost_day_no === 'number' && filter.cost_day_no > 0) ||
     (typeof filter?.category === 'string' && filter.category !== '') ||
-    (typeof filter?.cost_day_no === 'number' && filter.cost_day_no > 0)
+    Array.isArray(filter?.days)
   );
 }
 
 /**
- * 按日期 / 方式筛选交通段 —— 与客户端 `TripHtmlView` 保持同一套规则。
+ * 按筛选条件收敛交通段（地图与示意图共用同一套口径）。
  *
- * - `day_no` 有效：只保留该天的段；
- * - `mode` 有效：只保留该方式的段；
- * - 两者都无效：返回全部段。
+ * 实现委托共享渲染器的 `segmentMatchesFilter`，不再在宿主里维护第二套判定。
+ *
+ * @param payload 地图载荷
+ * @param filter 渲染器给的筛选态
  */
 export function segmentsForFilter(
   payload: MapPayload,
   filter: TripFilterDetail | undefined | null,
 ): MapPayload['segments'] {
-  const byDay = typeof filter?.day_no === 'number' && filter.day_no > 0;
-  const byMode = typeof filter?.mode === 'string' && filter.mode !== '';
-  // `days` 字段存在即表示费用筛选在生效：空数组 = 类型与日期交集为空，一条段都不留。
-  const hasDays = Array.isArray(filter?.days);
-  const daySet = new Set(hasDays ? filter.days : []);
-  if (!byDay && !byMode && !hasDays) return payload.segments;
-  return payload.segments.filter(
-    (segment) =>
-      (!byDay || segment.day_no === filter.day_no) &&
-      (!byMode || segment.mode === filter.mode) &&
-      (!hasDays || daySet.has(segment.day_no)),
+  if (!hasTripFilter(filter)) return payload.segments;
+  return payload.segments.filter((segment) =>
+    sharedSegmentMatchesFilter(segment, filter ?? null),
   );
+}
+
+/**
+ * 宿主元素 + 运行时启动参数（`__tripBoot`）。
+ *
+ * 【为什么要挂在元素上】见 effect 里的注释：脚本异步执行，宿主与自动启动两条路
+ * 必须拿到同一份参数，否则「筛选态回放」会随机丢失。
+ */
+interface TripHostWithBoot extends HTMLElement {
+  __tripBoot?: { state: object | null; actuals: unknown };
 }
 
 /** 同源渲染宿主。 */
@@ -137,6 +188,10 @@ export function TripSurface({
   hostRef,
   height,
   layout = 'embedded',
+  actuals = null,
+  initialState = null,
+  onStateChange,
+  onNodeSelect,
 }: TripSurfaceProps): JSX.Element {
   const internalRef = useRef<HTMLDivElement | null>(null);
   const targetRef = hostRef ?? internalRef;
@@ -151,16 +206,16 @@ export function TripSurface({
    * 所以替换前记录、替换后恢复（渲染器自带的筛选重画同理受益）。
    */
   const sideScrollRef = useRef(0);
-  /**
-   * 渲染器筛选（日期 / 方式 chip）触发的聚焦点。
-   *
-   * 【为什么由宿主接这个事件】筛选状态机在渲染器运行时里（唯一真源），
-   * 它筛完会 `emit('trip:filter', {day_no, mode})`。地图是宿主接管的部分，
-   * 所以「筛到 D2 / 飞机就把地图收到对应范围」这件事只能在宿主做 ——
-   * 不能让渲染器知道地图，也不能让地图自己再存一份筛选状态。
-   */
+  /** 渲染器筛选态的最新镜像：重挂（换 data）时回放，保证 chip 与内容一致。 */
+  const stateRef = useRef<TripRenderState>(
+    initialState ?? { day: 0, cday: 0, ctype: '', spot: '' },
+  );
+  /** 回调走 ref：effect 只在数据/布局变化时重挂，不该因回调换身份重挂。 */
+  const callbackRef = useRef({ onStateChange, onNodeSelect });
+  callbackRef.current = { onStateChange, onNodeSelect };
+
   const [filterKeys, setFilterKeys] = useState<string[]>([]);
-  /** 当前筛选条件（日期 / 方式 / 费用类型），降级示意图用它只画相关线段与落点。 */
+  /** 当前筛选条件（日期 / 费用），降级示意图用它只画相关线段与落点。 */
   const [filterDetail, setFilterDetail] = useState<TripFilterDetail>({});
   /** 点「看点」聚焦的单个地点；空串 = 不聚焦。 */
   const [spotKey, setSpotKey] = useState('');
@@ -177,8 +232,10 @@ export function TripSurface({
     const host = targetRef.current;
     if (!host) return undefined;
 
-    // 0) 换 data 之前先把上一次的滚动位置接上（上一次的清理函数已经存好）。
-    //    挂载首帧 `sideScrollRef` 为 0，不做任何写入 → 行为与以前完全一致。
+    // 0) 把启动参数（上次的筛选态 / 实际记账数据）挂在根元素上：
+    //    动态插入的 `<script>` 由浏览器**排队**执行，宿主这次同步启动可能赶在脚本
+    //    安装之前 —— 那时由运行时的自动启动接手，读这里同一份参数，行为一致。
+    (host as TripHostWithBoot).__tripBoot = { state: stateRef.current, actuals };
 
     // 1) 挂载共享包产出的 body 内容。
     host.innerHTML = artifacts.fragment;
@@ -186,7 +243,7 @@ export function TripSurface({
     // 2) 执行共享包生成的**同一段**运行时脚本（React 的 innerHTML 不会自动执行 script）。
     activateTripRuntime(host);
 
-    // 2.1) 恢复 `#side` 滚动位置（新元素，必须在替换 + 运行时首屏重画之后设）。
+    // 2.1) 恢复 `#side` 滚动位置（新元素，必须在替换之后设）。
     const nextSide = host.querySelector<HTMLElement>('#side');
     if (nextSide && sideScrollRef.current > 0) nextSide.scrollTop = sideScrollRef.current;
 
@@ -197,7 +254,13 @@ export function TripSurface({
     // 3) 折叠态镜像：渲染器把状态写在 `document.body.collapsed` 上。
     const cleanupMirror = mirrorBodyClass(host);
 
-    // 4) 取出地图数据并清空地图占位（地图由 MapView 接管）。
+    // 4) 以本宿主为界启动运行时，并回放上次的筛选态（chip 高亮与内容必须一致）。
+    const bridge = bootTripRuntime(host, {
+      state: stateRef.current,
+      actuals,
+    });
+
+    // 5) 取出地图数据并清空地图占位（地图由 MapView 接管）。
     const mapScript = host.querySelector('#trip-map-data');
     setPayload(parseMapPayload(mapScript?.textContent));
     const mapContainer = host.querySelector<HTMLElement>('#map');
@@ -220,52 +283,39 @@ export function TripSurface({
       // 是一个**全新**元素，不复位就等于「每改一个字弹回第 1 天」（见 sideScrollRef）。
       const side = host.querySelector<HTMLElement>('#side');
       if (side) sideScrollRef.current = side.scrollTop;
+      bridge?.destroy?.();
       detachAnchors();
       cleanupMirror();
       host.innerHTML = '';
       setMapElement(null);
     };
+    // actuals 不进依赖：它是「数据更新」而不是「重新挂载」的触发条件（见下方 effect）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifacts.fragment, targetRef, showMapArea]);
 
-  /** 监听渲染器的筛选事件 → 算出日期/方式涉及的地点，交给地图聚焦。 */
+  /** 实际记账数据变化：只换列数据，不重挂行程（重挂会丢滚动位置与就地编辑焦点）。 */
   useEffect(() => {
-    if (!payload) return undefined;
+    const host = targetRef.current;
+    if (!host) return;
+    setTripRuntimeActuals(host, actuals ?? null);
+  }, [actuals, targetRef, artifacts.fragment]);
+
+  /** 监听渲染器的筛选 / 聚焦事件 → 算出涉及的地点，交给地图聚焦。 */
+  useEffect(() => {
+    const host = targetRef.current;
+    if (!host || !payload) return undefined;
     const onFilter = (event: Event): void => {
       const detail = (event as CustomEvent<TripFilterDetail>).detail ?? {};
       // 筛选变化时先退出单点看点与路段聚焦，否则旧焦点会盖住新筛选的视野。
       setSpotKey('');
       setSegmentKeys([]);
-      // 日期、方式、费用类型可以各自单独选中；全为空才清空聚焦。
       if (!hasTripFilter(detail)) {
         setFilterDetail({});
         setFilterKeys([]);
         return;
       }
-      // 费用筛选（类型 ∩ 日期）没有坐标，能落到地图的是「交集涉及的日期」。
-      // days 字段存在即表示费用筛选生效；空数组 = 类型与日期交集为空。
-      const byCategory = typeof detail.category === 'string' && detail.category !== '';
-      const costDay = typeof detail.cost_day_no === 'number' && detail.cost_day_no > 0 ? detail.cost_day_no : 0;
-      let categoryDays: number[] | undefined;
-      if (byCategory || costDay > 0) {
-        const days = byCategory
-          ? new Set(
-              data.budget_items
-                .filter((item) => item.category === detail.category)
-                .map((item) => item.day_no),
-            )
-          : null;
-        if (costDay > 0) {
-          // 费用日期与费用类型取交集：类型里没有这一天 → 交集为空（空数组）。
-          categoryDays = days && !days.has(costDay) ? [] : [costDay];
-        } else {
-          categoryDays = [...days!];
-        }
-      }
-      const scopedDetail: TripFilterDetail =
-        categoryDays !== undefined ? { ...detail, days: categoryDays } : detail;
-
       const keys = new Set<string>();
-      for (const segment of segmentsForFilter(payload, scopedDetail)) {
+      for (const segment of segmentsForFilter(payload, detail)) {
         keys.add(segment.from_key);
         keys.add(segment.to_key);
       }
@@ -274,15 +324,26 @@ export function TripSurface({
         const day = data.days.find((item) => item.day_no === detail.day_no);
         for (const key of day?.place_keys ?? []) keys.add(key);
       }
-      if (categoryDays !== undefined && categoryDays.length > 0) {
-        const days = new Set(categoryDays);
+      if (Array.isArray(detail.days) && detail.days.length > 0) {
+        const days = new Set(detail.days);
         for (const day of data.days) {
           if (!days.has(day.day_no)) continue;
           for (const key of day.place_keys) keys.add(key);
         }
       }
-      setFilterDetail(scopedDetail);
+      setFilterDetail(detail);
       setFilterKeys([...keys]);
+    };
+    const onState = (event: Event): void => {
+      const detail = (event as CustomEvent<TripRenderState>).detail;
+      if (!detail) return;
+      stateRef.current = detail;
+      callbackRef.current.onStateChange?.(detail);
+    };
+    const onNode = (event: Event): void => {
+      const detail = (event as CustomEvent<TripNodeDetail>).detail;
+      if (!detail || !detail.key) return;
+      callbackRef.current.onNodeSelect?.(detail);
     };
     const onFocus = (event: Event): void => {
       const detail = (event as CustomEvent<{ place_key?: string }>).detail;
@@ -298,15 +359,41 @@ export function TripSurface({
       setSpotKey('');
       setSegmentKeys(keys);
     };
-    document.addEventListener('trip:filter', onFilter);
-    document.addEventListener('trip:focus', onFocus);
-    document.addEventListener('trip:focus-segment', onSegmentFocus);
-    return () => {
-      document.removeEventListener('trip:filter', onFilter);
-      document.removeEventListener('trip:focus', onFocus);
-      document.removeEventListener('trip:focus-segment', onSegmentFocus);
+    /**
+     * 只认「自己这一份」的事件：运行时在 `root` 上派发（`bubbles: true`），
+     * 因此本宿主与 document 都能收到。同页多实例时，别的宿主派发的事件
+     * `event.target` 是**它**的元素 —— 直接忽略，否则点筛选会串台。
+     * 直接派发在 document 上的事件（旧测试 / 外部脚本）仍然接受。
+     */
+    const own = (event: Event): boolean => event.target === host || event.target === document;
+    const guarded = (handler: (event: Event) => void) => (event: Event): void => {
+      if (own(event)) handler(event);
     };
-  }, [payload, data]);
+    const filterListener = guarded(onFilter);
+    const stateListener = guarded(onState);
+    const nodeListener = guarded(onNode);
+    const focusListener = guarded(onFocus);
+    const segmentListener = guarded(onSegmentFocus);
+    host.addEventListener('trip:filter', filterListener);
+    host.addEventListener('trip:state', stateListener);
+    host.addEventListener('trip:node', nodeListener);
+    host.addEventListener('trip:focus', focusListener);
+    host.addEventListener('trip:focus-segment', segmentListener);
+    // 直接派发在 document 上的同名事件（外部脚本 / 旧测试走的那条路）同样接受。
+    document.addEventListener('trip:filter', filterListener);
+    document.addEventListener('trip:focus', focusListener);
+    document.addEventListener('trip:focus-segment', segmentListener);
+    return () => {
+      host.removeEventListener('trip:filter', filterListener);
+      host.removeEventListener('trip:state', stateListener);
+      host.removeEventListener('trip:node', nodeListener);
+      host.removeEventListener('trip:focus', focusListener);
+      host.removeEventListener('trip:focus-segment', segmentListener);
+      document.removeEventListener('trip:filter', filterListener);
+      document.removeEventListener('trip:focus', focusListener);
+      document.removeEventListener('trip:focus-segment', segmentListener);
+    };
+  }, [payload, data, targetRef, artifacts.fragment]);
 
   return (
     <>
@@ -325,7 +412,8 @@ export function TripSurface({
         ? createPortal(
             <MapView
               payload={payload}
-              focusKeys={filterKeys.length > 0 ? filterKeys : focusKeys}
+              focusKeys={hasTripFilter(filterDetail) ? filterKeys : focusKeys}
+              empty={hasTripFilter(filterDetail) && filterKeys.length === 0}
               filter={filterDetail}
               spotKey={spotKey}
               segmentKeys={segmentKeys}

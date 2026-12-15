@@ -215,7 +215,7 @@ export function AiDrawer({ open, onClose, trip, planId, permissions }: AiDrawerP
         {/* 想干什么（场景卡） */}
         <Box>
           <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>想干什么</Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+          <Box className="ta-chipgrid">
             {SCENARIO_ORDER.map((id) => (
               <Box
                 key={id}

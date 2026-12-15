@@ -6,5 +6,6 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     environment: 'node',
     globals: false,
+    setupFiles: ['./test/helpers/zlib-zstd-shim.ts'],
   },
 });

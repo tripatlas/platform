@@ -3,10 +3,11 @@
  * ---------------------------------------------------------------
  * 【要证明的事】
  * `renderTripHtml(buildReferenceTrip())` 的**默认产物**（默认 options）
- * 与历史基线**逐字节相同**：sha256 = `5228fd79…`，字节数 = `212013`。
+ * 与当前基线**逐字节相同**：sha256 = `a5e86d2da1a4…`，字节数 = `268651`。
  *
- * 这条是 M2 的核心门禁：投影层 / 稳定 id 的加入**不得**改变默认导出字节。
- * ⚠️ 若变红，**说明渲染器默认产物被改了**，应查根因 —— **不许**为了变绿改期望值。
+ * 这条是渲染产物的核心门禁：除有意的渲染器版本升级（如 M11 / renderer 1.2）外
+ * 默认导出字节不得漂移。⚠️ 若变红，**先查根因**；只有确认是有意变更时，
+ * 才用 `scripts/render-baseline.mjs` 重生成后同步常量与文档。
  *
  * 【数据来源】与 `scripts/render-baseline.mjs` 完全一致：
  * `src/__fixtures__/reference-sample.json` + `migrateLegacyToTripData(legacy, { travelers: 3 })`。
@@ -20,10 +21,10 @@ import { renderTripHtml } from '../../src/renderer/index.js';
 import { loadLegacyFixture } from '../helpers/fixture.js';
 
 /** 基线固定 sha256（与 apps/web `test/render-baseline.test.ts` 同值）。 */
-const BASELINE_SHA256 = '5228fd79429c0095c3f7961b3cbb111afdf809c40aae78966cdf894bcb5b2e5a';
+const BASELINE_SHA256 = 'a5e86d2da1a44111fabd1714486e73b0439c99b05a468a740fa36c46f51a8fff';
 
 /** 基线固定字节数。 */
-const BASELINE_BYTES = 212013;
+const BASELINE_BYTES = 268651;
 
 /** 计算 sha256（十六进制小写）。 */
 function sha256(text: string): string {
@@ -36,11 +37,11 @@ describe('M2 · 默认产物逐字节不变（核心门禁）', () => {
   const { data } = migrateLegacyToTripData(legacy, { travelers: 3 });
   const html = renderTripHtml(data);
 
-  it('字节数与基线一致（212013）', () => {
+  it('字节数与基线一致（268651）', () => {
     expect(Buffer.byteLength(html, 'utf8')).toBe(BASELINE_BYTES);
   });
 
-  it('sha256 与基线一致（5228fd79…）', () => {
+  it('sha256 与基线一致（a5e86d2da1a4…）', () => {
     expect(sha256(html)).toBe(BASELINE_SHA256);
   });
 

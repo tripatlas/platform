@@ -104,7 +104,9 @@ export function buildPrompt(plan: PromptPlanInput, extra = ''): string {
   lines.push('【内容要求（8 个维度，缺一不可）】');
   lines.push('1. 地点 places[]：key / name / lat / lng / crs（坐标系）/ type / address / open_note');
   lines.push('2. 地点补充 place_infos{}：desc / food / guide_url / ticket_note / dress_note');
-  lines.push('3. 每日安排 days[]：day_no / date / title / place_keys / slots(上午·下午·晚上) / meal_ids / note');
+  lines.push(
+    '3. 每日安排 days[]：day_no / date / title / place_keys / slots(上午·下午·晚上，按发生顺序写清当天所有交通段与景点) / meal_ids / note',
+  );
   lines.push('4. 餐食 meals{}：id / day_no / slot / text（每天 3 餐）');
   lines.push('5. 交通段 segments[]：day_no / mode / from_key / to_key / name / how / duration / cost_text / alert');
   lines.push('6. 公交/班线明细 transit_details{}：ref（形如 `3|from_key>to_key`）/ line / first_last / ticket_channel');
@@ -114,13 +116,17 @@ export function buildPrompt(plan: PromptPlanInput, extra = ''): string {
   lines.push('');
 
   lines.push('【口径要求】');
-  lines.push('- 坐标一律 GCJ-02（与高德一致），取值范围经纬 -90~90 / -180~180');
-  lines.push('- 每个地点必须声明 crs：GCJ-02 写 "gcj02"；若使用 WGS-84 坐标必须显式写 "wgs84"，平台会在入口转换为 GCJ-02；未标注按 GCJ-02 处理');
+  lines.push('- 坐标默认使用中国常用地图坐标（crs 写 "gcj02"），取值范围经纬 -90~90 / -180~180');
+  lines.push('- 每个地点必须声明 crs："gcj02" 为默认；若使用 WGS-84 坐标必须显式写 "wgs84"，平台会在入口转换；未标注按 "gcj02" 处理');
   lines.push('- 口碑取舍只用三值枚举：必去 / 值得去 / 可跳过');
   lines.push('- 预算 low/high 单位为**元**，且恒有 low ≤ high');
   lines.push('- 住宿类预算按「间」计价（per_group），不随人数翻倍；其余按「人」计价（per_person）');
   lines.push('- 金额、班次、门票等不确定的信息必须标注「需现场确认」');
   lines.push('- 不得凭空编造精确到分的票价；宁可写区间并标注参考值');
+  lines.push(
+    '- 每天的 slots（上午 / 下午 / 晚上）必须按发生顺序写到当天每一段交通的起点与终点名称、以及每一个景点名称（用可辨识的完整名称，不要只写「出发」「前往」）；同一时段多处内容按先发生先写的顺序排列，并尽量写清时:分',
+  );
+  lines.push('- 每天三餐齐全：meals 必须含 breakfast / lunch / dinner 各一条');
   lines.push('');
 
   lines.push('【输出格式】');
@@ -146,4 +152,5 @@ export const COMMON_MISTAKES: readonly string[] = [
   '日期超出计划的出发/返回区间 → 命中 DATE_OUT_OF_PLAN_RANGE，进 L2 预检',
   '金额写成负数或带小数 → 命中 NUM_NEGATIVE_AMOUNT / NUM_FRACTION_YUAN',
   '枚举值写成自由文本（如 place.type = "castle"）→ 命中 ENUM_INVALID_PLACE_TYPE',
+  '某天只写一段正文 / 漏写三餐 / 写成「全天自由活动」→ 交通段与景点归不进时段，会掉到「当天其他」',
 ];

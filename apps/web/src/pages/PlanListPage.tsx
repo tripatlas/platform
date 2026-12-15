@@ -104,7 +104,7 @@ export function PlanListPage(): JSX.Element {
             size="small"
             value={sort}
             onChange={(event) => setSort(event.target.value as 'created_at' | 'start_date')}
-            sx={{ width: 132 }}
+            sx={{ width: { xs: '100%', sm: 132 } }}
             SelectProps={{ inputProps: { 'data-testid': 'plan-sort' } }}
           >
             <MenuItem value="created_at">最新创建</MenuItem>

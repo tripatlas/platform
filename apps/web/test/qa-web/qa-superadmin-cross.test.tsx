@@ -159,7 +159,7 @@ describe('QA · 超管 × 计划角色 · UI 叠加行为', () => {
     expect(screen.queryByTestId('export-button')).toBeNull();
     expect(screen.queryByTestId('import-button')).toBeNull();
     expect(screen.queryByTestId('delete-plan')).toBeNull();
-    expect(screen.getByTestId('trip-render-host')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('trip-render-host')).toBeTruthy());
 
     fireEvent.click(screen.getByTestId('detail-more'));
     await waitFor(() => expect(screen.getByRole('menu')).toBeTruthy());

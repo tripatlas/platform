@@ -49,6 +49,14 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     expect(runtime).toContain('function renderCostSummary');
     expect(runtime).toContain('function renderCostDetail');
     expect(runtime).toContain('function renderCostTypeSummary');
+    // M11：时段投影 / 费用筛选推导 / 实际列机制必须整条链内联，否则导出页 ReferenceError。
+    expect(runtime).toContain('function planDayNodes');
+    expect(runtime).toContain('function costFilterDays');
+    expect(runtime).toContain('function actualOfCategoryInDays');
+    expect(runtime).toContain('function actualTotalText');
+    expect(runtime).toContain('function formatCents');
+    expect(exported).not.toContain('实际记账');
+    expect(exported).not.toContain('已记账单金额');
     // 不允许把渲染逻辑换成"只有压缩产物、没有函数定义"
     expect(runtime).not.toMatch(/eval\(/);
     expect(runtime).not.toContain('new Function');

@@ -122,7 +122,7 @@ describe('G · 三个 Tab 与骨架结构', () => {
   });
 });
 
-describe('G · 行程筛选联动（日期 / 方式都作用于日卡片）', () => {
+describe('G · 行程筛选联动（只按日期）', () => {
   const ctx = buildRenderContext();
 
   it('日期筛选只保留当天', () => {
@@ -131,17 +131,10 @@ describe('G · 行程筛选联动（日期 / 方式都作用于日卡片）', ()
     expect(days).toEqual([2]);
   });
 
-  it('方式筛选只保留含该方式交通段的日子', () => {
-    const mode = trip.segments[0]?.mode;
-    expect(mode).toBeDefined();
-    const expected = trip.days
-      .filter((day) => trip.segments.some((segment) => segment.day_no === day.day_no && segment.mode === mode))
-      .map((day) => day.day_no);
-    const html = renderDayCards(ctx, trip, { mode });
+  it('不带筛选时所有日都在', () => {
+    const html = renderDayCards(ctx, trip);
     const days = [...html.matchAll(/data-d="(\d+)"/g)].map((match) => Number(match[1]));
-    expect(days).toEqual(expected);
-    expect(days.length).toBeGreaterThan(0);
-    expect(days.length).toBeLessThan(trip.days.length);
+    expect(days).toEqual(trip.days.map((day) => day.day_no));
   });
 
   it('看点带地点 key，宿主可以据此联动地图', () => {
@@ -151,12 +144,12 @@ describe('G · 行程筛选联动（日期 / 方式都作用于日卡片）', ()
     expect(keys.every((key) => trip.places.some((place) => place.key === key))).toBe(true);
   });
 
-  it('日期 + 方式取交集，其他日子不出现', () => {
-    const segment = trip.segments.find((item) => item.day_no === 2) ?? trip.segments[0];
-    expect(segment).toBeDefined();
-    const html = renderDayCards(ctx, trip, { day_no: segment!.day_no, mode: segment!.mode });
-    const days = [...html.matchAll(/data-d="(\d+)"/g)].map((match) => Number(match[1]));
-    expect(days).toEqual([segment!.day_no]);
+  it('筛选栏只有「日期」：不再有方式 chip 与图例', () => {
+    const html = renderTripHtml(trip);
+    expect(html).toContain('data-day="0"');
+    expect(html).not.toContain('全部方式');
+    expect(html).not.toContain('id="typebar"');
+    expect(html).not.toContain('id="legend"');
   });
 });
 

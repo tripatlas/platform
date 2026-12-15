@@ -20,7 +20,7 @@
 export const CONTRACT_VERSION = '1.0';
 
 /** 当前渲染器版本。 */
-export const RENDERER_VERSION = '1.1';
+export const RENDERER_VERSION = '1.2';
 
 /** 本包能够直接解析（无需迁移）的契约版本。 */
 export const SUPPORTED_CONTRACT_VERSIONS: readonly string[] = [CONTRACT_VERSION];

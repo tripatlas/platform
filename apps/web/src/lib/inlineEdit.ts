@@ -158,7 +158,7 @@ export function attachInlineEdit(
   };
 
   /**
-   * 给一天卡片补上「可拖拽」与行尾「+」按钮（幂等：已存在就跳过）。
+   * 给一天卡片补上「可拖拽」与页脚「+」按钮（幂等：已存在就跳过）。
    *
    * @param card 日卡片
    */
@@ -170,7 +170,8 @@ export function attachInlineEdit(
 
     const dayNo = Number(card.getAttribute('data-d'));
     if (!Number.isInteger(dayNo) || dayNo < 1) return;
-    const box = card.querySelector('.spots');
+    // 「+」挂在当天卡片页脚（行程改版后不再有单独的「看点」区块）。
+    const box = card.querySelector('.dayfoot');
     if (!box) return;
     if (box.querySelector(`[data-testid="${ADD_PLACE_TESTID}"]`)) return;
 

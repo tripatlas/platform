@@ -57,7 +57,7 @@ describe('腾讯地图适配器', () => {
     expect(adapter.getMapAdapter().id).toBe('tencent');
     expect(adapter.getMapAdapter().isConfigured()).toBe(true);
     expect(adapter.getTmapKey()).toBe('tmap-key');
-    expect(adapter.mapBackendLabel()).toBe('腾讯地图');
+    expect(adapter.mapBackendLabel()).toBe('地图');
   });
 
   it('直连时脚本 URL 带 key，加载失败返回 null', async () => {

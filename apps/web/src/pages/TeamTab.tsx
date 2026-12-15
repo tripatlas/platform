@@ -276,7 +276,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
         </div>
       ) : null}
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <div className="ta-row" style={{ marginBottom: 10 }}>
           <b style={{ fontSize: 14 }}>团队与权限</b>
           <Chip size="small" label={`成员 (${rows.filter((m) => m.status === 'active').length})`} />
           <div style={{ flex: 1 }} />
@@ -322,15 +322,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
           {rows.map((member) => (
             <div
               key={member.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '8px 10px',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--card)',
-              }}
+              className="ta-memberrow"
               data-testid={`member-row-${member.id}`}
             >
               <span>👤 {member.display_name}</span>
@@ -353,7 +345,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                     onChange={(event) =>
                       void handleRoleChange(member.id, event.target.value as MemberRole)
                     }
-                    sx={{ width: 110 }}
+                    sx={{ width: { xs: 92, sm: 110 }, flex: 'none' }}
                     SelectProps={{
                       inputProps: { 'data-testid': `member-role-${member.id}` },
                     }}
@@ -411,7 +403,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
             return (
               <div
                 key={link.id}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}
+                className="ta-sharelinkrow"
                 data-testid={`share-link-${link.id}`}
               >
                 <span>

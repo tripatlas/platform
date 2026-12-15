@@ -6,13 +6,13 @@
  * 任何一个标记被删除/改名，导入时都会立刻被发现并降级到 P2 通道。
  *
  * 【两种布局（`layout`）】
- * - `standalone`（默认）：独立打开的导出 HTML —— 左栏 + 右侧地图的桌面双栏，
- *   与参考设计（`docs/2027春节云南行程规划.html`）保持一致；
+ * - `standalone`（默认）：独立打开的导出 HTML —— 左栏 + 右侧地图的桌面双栏；
  * - `embedded`：被 App / Web 页面嵌进一个定高容器 —— `#app` 改为填满父容器，
  *   隐藏渲染器自带的标题与「收起」按钮（宿主已经有页面标题与导航），
  *   地图退成圆角卡片，避免出现「两层导航 + 两条滚动条」。
  *
- * 两种布局共用同一套内容与配色，差别只在**容器尺寸与导航归属**。
+ * 【筛选栏只有「日期」】需求明确去掉「方式」筛选与图例块 —— 方式图例解释的是
+ * 彩色走线，而走线配色在示意地图内部已有自己的小图例（`SketchMap`）。
  */
 
 import type { TripData } from '../types/index.js';
@@ -21,14 +21,16 @@ import { tokensToDeclarations } from '../styles/tokens.js';
 import type { RenderContext } from './context.js';
 import { renderMapSvg } from './mapSketch.js';
 import {
+  renderCostColgroup,
   renderCostDetail,
+  renderCostHead,
   renderCostScope,
   renderCostSummary,
+  renderCostTypeHead,
   renderCostTypeSummary,
   renderDayCards,
   renderDecisions,
   renderKpis,
-  renderLegend,
   renderReminderList,
   renderRouteBar,
   renderStayList,
@@ -51,7 +53,8 @@ export type RenderLayout = 'standalone' | 'embedded';
  * - 配色一律走 CSS 变量（L3 令牌层），AI 改变量即可换肤；
  * - Tab 切换用 **radio + CSS** 实现（无 JS 也能切），保证 React 挂载场景可用；
  * - 折叠态用 `body.collapsed`（同时提供 `:has(#collapse-toggle:checked)` 无 JS 兜底）；
- * - ≤900px 单列：地图变成顶部卡片、筛选吸顶、页面单层滚动。
+ * - ≤900px 单列：地图变成顶部卡片、筛选吸顶、页面单层滚动；
+ * - 表格窄屏不横向溢出：列宽百分比 + 项目/说明允许换行（不靠横向滚动条）。
  *
  * 该 CSS 属于**受保护的 L2 层**：AI 不得修改（指纹会立刻发现）。
  */
@@ -78,7 +81,7 @@ html,body{margin:0;padding:0;height:100%;font-family:-apple-system,BlinkMacSyste
 #side::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:6px;border:3px solid var(--bg)}
 #side::-webkit-scrollbar-track{background:transparent}
 
-/* 吸顶头部：标题 + 分段 Tab + 筛选 + 图例 */
+/* 吸顶头部：标题 + 分段 Tab + 日期筛选 */
 .sidehead{position:sticky;top:var(--trip-sticky-top,0px);z-index:20;background:var(--card);padding:14px 18px 10px;border-bottom:1px solid var(--line);box-shadow:var(--shadow-sm)}
 #sidetoggle{position:absolute;top:14px;right:14px;z-index:2;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--card);color:var(--sub);font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;cursor:pointer;line-height:1.4;font-family:inherit;transition:background .16s,border-color .16s,color .16s}
 #sidetoggle:hover{background:var(--soft);border-color:var(--accent-line);color:var(--accent)}
@@ -112,10 +115,6 @@ h1{font-size:19px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em;line-heig
 .chips button{flex:none;padding:4px 10px;font-size:12px;line-height:1.5;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--body-ink);cursor:pointer;font-family:inherit;font-weight:600;transition:background .16s,border-color .16s,color .16s}
 .chips button:hover{border-color:var(--accent-line);background:var(--soft);color:var(--accent)}
 .chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.legend{display:none;flex-wrap:wrap;gap:4px 12px;margin:6px 0 0;padding-left:36px}
-.legend.on{display:flex}
-.lg{font-size:11px;color:var(--sub);white-space:nowrap;display:inline-flex;align-items:center}
-.sw{display:inline-block;width:14px;height:4px;margin-right:5px;border-radius:2px;flex:none}
 /* 宽屏下日期条单行横滑（避免第 9、10 天单独掉到第二行） */
 @media (min-width:901px){
   #daybar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
@@ -129,7 +128,7 @@ ${tabRules}
 .secttl::before{content:"";flex:none;width:3px;height:14px;border-radius:2px;background:var(--accent)}
 .tiny{font-size:11.5px;color:var(--sub);line-height:1.7;margin:8px 2px 0}
 
-/* ══════════ 行程：路线概览 + 日卡片 ══════════ */
+/* ══════════ 行程：路线概览 + 日卡片（时段 → 节点） ══════════ */
 .routecard{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);padding:14px 16px;margin:14px 0 4px;box-shadow:var(--shadow-sm)}
 .routebar{font-size:13px;color:var(--warn-ink);line-height:1.85;font-weight:600}
 .routebar i{font-style:normal;color:var(--accent);margin:0 6px;font-weight:700}
@@ -140,21 +139,29 @@ ${tabRules}
 .daycard{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);margin-top:12px;padding:16px 18px;box-shadow:var(--shadow-sm)}
 .dayhd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .dbadge{flex:none;background:var(--accent);color:#fff;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;letter-spacing:.02em;line-height:1.4}
-.dayhd h2{font-size:15px;margin:0;font-weight:700;line-height:1.5;letter-spacing:-.01em}
+.dayhd h2{font-size:15px;margin:0;font-weight:700;line-height:1.5;letter-spacing:-.01em;min-width:0;overflow-wrap:anywhere}
 .slots{list-style:none;margin:0;padding:0}
-.slot{display:flex;gap:12px;font-size:13px;line-height:1.8;padding:7px 0}
-.slot+.slot{border-top:1px dashed var(--line)}
-.slot .lab{flex:none;width:32px;color:var(--accent);font-weight:700;font-size:12px;line-height:1.95}
-.slot p{margin:0;color:var(--body-ink);flex:1;min-width:0}
-.slot.meal{background:var(--warn);border-radius:10px;padding:8px 10px;margin:6px 0;border-top:0}
-.slot.meal p{color:var(--warn-ink)}
-.slot .mlab{flex:none;width:32px;color:var(--city);font-weight:700;font-size:12px;line-height:1.95}
+.livegrp{padding:2px 0 4px}
+.livegrp+.livegrp{border-top:1px dashed var(--line);margin-top:6px;padding-top:8px}
+.livegrphead{display:flex;align-items:center;gap:8px;min-height:22px}
+.livegrphead .lab{flex:none;width:34px;color:var(--accent);font-weight:700;font-size:12px;line-height:1.9;white-space:nowrap}
+.livegrphead .grpsum{flex:1;min-width:0;font-size:11.5px;color:var(--sub);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.livenodes{list-style:none;margin:0;padding:0}
+.livenode{font-size:13px;line-height:1.8;padding:5px 0}
+.livenode+.livenode{border-top:1px dashed var(--line)}
+.noderow{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.livenode.sub .noderow{padding-left:40px}
+.nodelab{flex:none;min-width:34px;font-size:11.5px;font-weight:700;color:var(--muted);line-height:1.95;white-space:nowrap}
+.livebody{flex:1;min-width:0}
+.livenode p{margin:0;color:var(--body-ink);overflow-wrap:anywhere}
+.livenode.meal .livebody p{color:var(--warn-ink)}
+.livenode.meal .nodelab{color:var(--city)}
+.livenode.meal .livebody{background:var(--warn);border-radius:10px;padding:4px 10px}
+.livedetail{list-style:none;margin:4px 0 0;padding:0 0 0 42px;font-size:11.5px;color:var(--sub);line-height:1.7}
+.livedetail li{overflow-wrap:anywhere}
 .daynote{margin-top:10px;padding:10px 12px;background:var(--soft);border-radius:10px;font-size:12px;color:var(--body-ink);line-height:1.75}
-.dayfoot{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
-.footrow{display:flex;gap:10px;font-size:12.5px;line-height:1.8}
-.footlab{flex:none;width:32px;color:var(--muted);font-weight:700;font-size:12px;line-height:1.95}
-.footrow>div{flex:1;min-width:0;color:var(--body-ink)}
-.spots{display:flex;flex-wrap:wrap;gap:6px}
+.dayfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
+.daysum{flex:1;min-width:0;font-size:12px;color:var(--sub);line-height:1.8}
 .spot{font-size:12px;line-height:1.5;border:1px solid var(--soft-line);background:var(--soft);border-radius:8px;padding:2px 8px;color:var(--accent);white-space:nowrap}
 .spot-link{cursor:pointer}
 .spot-link:hover,.spot-link:focus-visible{border-color:var(--accent);outline:none}
@@ -163,13 +170,11 @@ ${tabRules}
 .spot .vd{font-style:normal;color:var(--sub);font-size:11px;margin-left:4px}
 .spot.skip{color:var(--muted);border-color:var(--line);background:var(--bg)}
 .spot.skip .st{color:var(--muted)}
-.daysegs{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
-.segfold{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--accent)}
-.seglist{margin-top:8px}
-.mini{--c:var(--city);display:block;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;padding:8px 10px;margin-bottom:6px}
-.mini .top{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;color:var(--ink);font-weight:600}
-.mini .mini-mode{flex:none;font-size:10.5px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:1px 7px}
-.mini .meta2{font-size:11.5px;color:var(--sub);margin-top:4px;line-height:1.6}
+.mini{--c:var(--city);display:block;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;padding:6px 10px}
+.mini .top{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;color:var(--ink);font-weight:600;min-width:0}
+.mini .top>span:last-child{min-width:0;overflow-wrap:anywhere}
+.mini .mini-mode{flex:none;font-size:10.5px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:1px 7px;white-space:nowrap}
+.mini .meta2{font-size:11.5px;color:var(--sub);margin-top:3px;line-height:1.6}
 .mini .how2,.mini .line2{font-size:11.5px;color:var(--body-ink);margin-top:4px;line-height:1.7}
 .mini .line2 b,.mini .how2 b{color:var(--accent)}
 .mini .time2{font-size:11.5px;color:var(--warn-ink);margin-top:4px;line-height:1.7}
@@ -178,6 +183,11 @@ ${tabRules}
 .mini .buy2 b{color:var(--accent)}
 .mini .cny2{font-size:11.5px;color:var(--warn-ink);background:var(--warn);border-radius:6px;padding:4px 8px;margin-top:4px;line-height:1.65}
 .t-air{--c:var(--air)}.t-road{--c:var(--road)}.t-city{--c:var(--city)}.t-walk{--c:var(--walk)}.t-within{--c:var(--within)}
+details.more2{margin-top:4px}
+details.more2>summary{font-size:11.5px;color:var(--accent);cursor:pointer;list-style:none;outline:none}
+details.more2>summary::-webkit-details-marker{display:none}
+details.more2>summary::before{content:"▸ ";font-size:11px}
+details.more2[open]>summary::before{content:"▾ "}
 
 /* ══════════ 费用：自适应 + 数字列对齐 ══════════ */
 .tablewrap{border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:10px;overflow:hidden}
@@ -189,6 +199,8 @@ th:not(:first-child),td:not(:first-child){text-align:right}
 tbody tr:last-child td{border-bottom:0}
 tr.sum td{background:var(--warn);color:var(--warn-ink);font-weight:700}
 tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-size:11px;letter-spacing:.02em;text-align:left}
+tr.empty td{color:var(--sub);text-align:left}
+td.act{color:var(--accent);font-weight:700}
 .scope{background:var(--warn);border:1px solid #fed7aa;border-radius:12px;padding:10px 12px;font-size:12px;color:var(--warn-ink);line-height:1.8;margin:12px 0 8px}
 .costsum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 4px}
 .costsum>div{background:var(--soft);border-radius:10px;padding:10px 4px;text-align:center;min-width:0}
@@ -203,13 +215,13 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0}
 .kpi{background:var(--soft);border-radius:10px;padding:8px 10px;min-width:0}
 .kpi b{display:block;color:var(--accent);font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
-.kpi span{display:block;font-size:11px;color:var(--body-ink);line-height:1.45;margin-top:2px}
+.kpi span{display:block;font-size:11px;color:var(--body-ink);line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
 .kpis+.routebar{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
 .staycard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow-sm)}
 .stayhd{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:8px}
 .stayrow{display:flex;gap:10px;font-size:12.5px;line-height:1.75;margin-top:4px}
 .stayrow>b{flex:none;width:66px;color:var(--muted);font-weight:700;font-size:12px}
-.stayrow>div{flex:1;min-width:0;color:var(--body-ink)}
+.stayrow>div{flex:1;min-width:0;color:var(--body-ink);overflow-wrap:anywhere}
 .tips{margin:0;padding-left:20px;font-size:12.5px;color:var(--body-ink);line-height:1.85}
 .tips li+li{margin-top:4px}
 .tips b{color:var(--accent)}
@@ -217,7 +229,7 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
 /* ══════════ 地图容器（仅占位 + 序列化数据，SDK 由宿主注入） ══════════ */
 #map{flex:1;height:100vh;min-width:0;background:var(--bg);position:relative;overflow:hidden}
 .maphint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:12.5px;color:var(--muted);text-align:center;line-height:1.9;padding:0 24px}
-/* 导出行程示意图（内联 SVG，零 key、零外网） */
+/* 导出行程地图（内联 SVG + 公开栅格瓦片，零外网依赖也能看点位与连线） */
 .mpsvg{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
 .mpsvg__stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
 .mpsvg__canvas{max-width:100%;max-height:100%;width:auto;height:auto}
@@ -235,7 +247,6 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
 .mpsvg__lg i{width:14px;height:4px;border-radius:2px;display:inline-block}
 .mpsvg__canvas{flex:1;width:100%;min-height:0}
 .mpsvg__lb{font-size:11px;fill:var(--sub);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
-.mpsvg__foot{padding:0 14px 8px;font-size:11px;color:var(--muted)}
 
 /* ══════════ 嵌入模式：填满宿主容器，导航归属宿主 ══════════ */
 #app[data-layout="embedded"]{height:100%;min-height:0}
@@ -243,7 +254,6 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
 #app[data-layout="embedded"] .sidehead{padding:10px 14px 8px}
 #app[data-layout="embedded"] h1,#app[data-layout="embedded"] .sub,#app[data-layout="embedded"] #sidetoggle{display:none}
 #app[data-layout="embedded"] .panel{padding:4px 14px 40px}
-#app[data-layout="embedded"] .legend{padding-left:0}
 #app[data-layout="embedded"] #map{height:auto;margin:14px 14px 14px 0;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--card);box-shadow:var(--shadow-sm)}
 
 /* ══════════ 窄屏（≤900px）：单列 + 地图顶部卡片 + 单层滚动 ══════════ */
@@ -261,8 +271,11 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
   .sub{padding-right:0;margin-bottom:10px}
   .kpis,.costsum{grid-template-columns:repeat(2,1fr)}
   .daycard{padding:14px}
-  .slot{font-size:12.5px}
-  .legend{padding-left:0}
+  .livenode{font-size:12.5px}
+  .livenode.sub .noderow{padding-left:10px}
+  .livedetail{padding-left:10px}
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .costtable{font-size:11px}
 }
 
 @media (max-width:420px){
@@ -270,9 +283,12 @@ tr.daygrp td{background:var(--soft);color:var(--accent);font-weight:700;font-siz
   .tab{font-size:12px;padding:5px 4px}
   .chips button{font-size:11.5px;padding:3px 9px}
   .dayhd h2{font-size:14px}
-  .slot{font-size:12px;gap:10px}
-  .slot .lab,.slot .mlab,.footlab{width:28px;font-size:11.5px}
-  .costsum b{font-size:13px}
+  .livegrphead .lab,.nodelab{font-size:11.5px}
+  .dayfoot{gap:6px}
+  .costsum b,.kpi b{font-size:13px}
+  .costtable{font-size:10.5px}
+  .costtable th,.costtable td{padding:5px 3px}
+  .daycard{padding:12px}
 }
 
 @media (prefers-reduced-motion:reduce){
@@ -325,16 +341,6 @@ export function renderSkeleton(
     ),
   ].join('');
 
-  const modeChips = [
-    `<button type="button" class="chip on" data-mode="">全部方式</button>`,
-    ...ctx.segmentModeOrder.map(
-      (mode) =>
-        `<button type="button" class="chip" data-mode="${mode}">${escapeHtml(
-          ctx.segmentModeLabels[mode] ?? mode,
-        )}</button>`,
-    ),
-  ].join('');
-
   const costDayChips = [
     `<button type="button" class="chip on" data-cday="0">全部</button>`,
     ...data.days.map(
@@ -364,13 +370,11 @@ export function renderSkeleton(
   stateInputs.push(`<input class="tabstate" type="checkbox" id="collapse-toggle">`);
 
   /**
-   * 行程筛选与图例：与参考设计一致，放在**吸顶头部**里，
-   * 滚动行程时日期 / 方式筛选始终可用（否则长行程里想换一天要滚回顶部）。
+   * 行程筛选：只留「日期」，放在**吸顶头部**里 —— 滚动行程时换一天要够得着，
+   * 否则长行程里想换一天得滚回顶部。
    */
   const tripFilters =
-    `<div class="frow" id="dayfrow"><span class="flab">日期</span><div class="chips" id="daybar">${dayChips}</div></div>` +
-    `<div class="frow" id="typefrow"><span class="flab">方式</span><div class="chips" id="typebar">${modeChips}</div></div>` +
-    `<div class="legend on" id="legend">${renderLegend(ctx)}</div>`;
+    `<div class="frow" id="dayfrow"><span class="flab">日期</span><div class="chips" id="daybar">${dayChips}</div></div>`;
 
   const panels: string[] = [];
 
@@ -392,13 +396,14 @@ export function renderSkeleton(
         `<div class="costsum" id="costsum" data-sk="costsum">${renderCostSummary(ctx, data)}</div>` +
         `<div class="secttl">费用明细</div>` +
         `<div class="tablewrap"><table class="costtable">` +
-        `<colgroup><col style="width:9%"><col style="width:12%"><col style="width:21%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:31%"></colgroup>` +
-        `<thead><tr><th>日期</th><th>类型</th><th>费用项目</th><th>节俭</th><th>舒适</th><th>均价</th><th>情况说明</th></tr></thead>` +
+        `<colgroup id="costcols">${renderCostColgroup()}</colgroup>` +
+        `<thead id="costhead">${renderCostHead()}</thead>` +
         `<tbody id="costdetail" data-sk="costdetail">${renderCostDetail(ctx, data)}</tbody>` +
         `</table></div>` +
+        `<div id="costactualnote"></div>` +
         `<div class="secttl">分类汇总</div>` +
         `<div class="tablewrap"><table class="costtable">` +
-        `<thead><tr><th>类型</th><th>节俭合计</th><th>舒适合计</th><th>预计均价</th></tr></thead>` +
+        `<thead id="costtypehead">${renderCostTypeHead()}</thead>` +
         `<tbody id="costtypesum" data-sk="costtypesum">${renderCostTypeSummary(ctx, data)}</tbody>` +
         `</table></div>` +
         `</section>`,

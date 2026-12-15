@@ -13,6 +13,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../src/data/repository', () => ({
+  listExpenses: vi.fn(async () => []),
+  computeShares: vi.fn(() => []),
+  createExpense: vi.fn(async () => undefined),
+  sharesToRecord: vi.fn(() => ({})),
   listVersions: vi.fn(async () => []),
   listMembers: vi.fn(async () => []),
   saveItineraryVersion: vi.fn(async () => {

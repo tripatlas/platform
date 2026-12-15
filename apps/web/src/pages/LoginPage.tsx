@@ -68,16 +68,8 @@ export function LoginPage(): JSX.Element {
    */
   if (bootstrapError) {
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 16,
-        }}
-      >
-        <Paper variant="outlined" sx={{ p: 4, width: '100%', maxWidth: 420 }}>
+      <div className="ta-auth-wrap">
+        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 4 }, width: '100%', maxWidth: 420 }}>
           <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>无法连接服务器</div>
           <div className="ta-notice ta-notice--danger" data-testid="bootstrap-error">
             无法连接服务器，请稍后重试：{bootstrapError.message}
@@ -141,16 +133,8 @@ export function LoginPage(): JSX.Element {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <Paper variant="outlined" sx={{ p: 4, width: '100%', maxWidth: 380 }}>
+    <div className="ta-auth-wrap">
+      <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 4 }, width: '100%', maxWidth: 380 }}>
         <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent)', marginBottom: 2 }}>
           TripAtlas
         </div>

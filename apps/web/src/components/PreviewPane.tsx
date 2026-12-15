@@ -150,8 +150,20 @@ export function PreviewPane({ draft, baseVersion }: PreviewPaneProps): JSX.Eleme
         </div>
       ) : null}
 
+      {/* 窄屏下降级：滑动对照太窄时给左右切换按钮（桌面隐藏） */}
+      {view === 'slider' ? (
+        <div className="ta-preview-mobile-switch" data-testid="preview-mobile-switch">
+          <button type="button" className="ta-chip" onClick={() => switchView('before')}>
+            只看改前
+          </button>
+          <button type="button" className="ta-chip" onClick={() => switchView('after')}>
+            只看改后
+          </button>
+        </div>
+      ) : null}
+
       {/* 渲染区 */}
-      <div data-testid="preview-body" style={{ position: 'relative', height: 560, border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
+      <div data-testid="preview-body" className="ta-preview-body">
         {view === 'after' ? (
           <div data-testid="preview-after" style={{ height: '100%' }}>
             <TripSurface

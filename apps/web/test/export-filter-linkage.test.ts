@@ -29,21 +29,18 @@ function renderedDays(): number[] {
 }
 
 describe('导出 HTML 的筛选联动', () => {
-  it('日期 / 方式筛选会重渲染下方的日卡片', () => {
+  it('日期筛选会重渲染下方的日卡片；筛选栏不再有方式与图例', () => {
     mountExportedHtml();
     const trip = buildReferenceTrip();
     expect(renderedDays().length).toBe(trip.days.length);
+    expect(document.querySelector('#typebar')).toBeNull();
+    expect(document.querySelector('#legend')).toBeNull();
 
     document.querySelector<HTMLButtonElement>('#daybar button[data-day="2"]')!.click();
     expect(renderedDays()).toEqual([2]);
 
     document.querySelector<HTMLButtonElement>('#daybar button[data-day="0"]')!.click();
-    const mode = trip.segments[0]!.mode;
-    document.querySelector<HTMLButtonElement>(`#typebar button[data-mode="${mode}"]`)!.click();
-    const expected = trip.days
-      .filter((day) => trip.segments.some((segment) => segment.day_no === day.day_no && segment.mode === mode))
-      .map((day) => day.day_no);
-    expect(renderedDays()).toEqual(expected);
+    expect(renderedDays()).toEqual(trip.days.map((day) => day.day_no));
   });
 
   it('费用日期 / 类型筛选会重渲染费用明细与汇总', () => {

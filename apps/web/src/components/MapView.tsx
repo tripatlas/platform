@@ -3,9 +3,11 @@
  * ---------------------------------------------------------------
  * 【红线 · 地图可降级】
  * - 首选：高德 / 腾讯在线地图（由 `src/lib/mapAdapter.ts` 的适配器决定，靠凭证启用）；
- * - 降级形态**唯一**：`key 缺失 / SDK 初始化失败 / 5s 未就绪 / 离线` 一律渲染
+ * - 降级形态**唯一**：凭证缺失 / 引擎没起来 / 5s 未就绪 / 离线 一律渲染
  *   **自带示意图**（`SketchMap`：公开瓦片 + SVG 点线），**不白屏、不报错**；
  *   瓦片也拉不到时只剩 SVG 点线，仍可看行程。
+ * - 用户可见文案只有两档：`地图` / `示意图`，失败统一为「在线地图暂不可用，显示示意图」——
+ *   不向用户解释凭证、供应商、坐标系这些他们既改不了也不关心的事。
  * - 供应商可替换：实际渲染委托给 `src/lib/mapAdapter.ts` 的适配器。
  *
  * 【为什么降级只留示意图（不再给「地点列表」）】只给一串「地点 · 坐标」时，
@@ -33,7 +35,9 @@ export interface MapViewProps {
   payload: MapPayload | null;
   /** 需要聚焦的地点 key。 */
   focusKeys?: string[];
-  /** 渲染器当前的日期 / 方式 / 费用类型筛选（降级示意图据此只画相关线段）。 */
+  /** 筛选生效但交集为空：地图区域直接给空态，不回退成全量。 */
+  empty?: boolean;
+  /** 渲染器当前的日期 / 费用类型筛选（降级示意图据此只画相关线段）。 */
   filter?: MapFilter;
   /** 单点聚焦（点击「看点」时传入地点 key）。 */
   spotKey?: string;
@@ -53,6 +57,7 @@ export interface MapViewProps {
 export function MapView({
   payload,
   focusKeys = [],
+  empty = false,
   filter,
   spotKey = '',
   segmentKeys = [],
@@ -77,7 +82,7 @@ export function MapView({
     onSelectPlace?.(key);
   };
 
-  /** 聚焦优先级：单点看点 > 交通段两端 > 日期/方式筛选。 */
+  /** 聚焦优先级：单点看点 > 交通段两端 > 日期/费用筛选。 */
   const focusTarget = (): string[] => {
     if (spotKey) return [spotKey];
     if (segmentKeys.length > 0) return segmentKeys;
@@ -100,18 +105,25 @@ export function MapView({
   /** 初始化地图（`payload` / `enableMap` / 重试计数变化时重建；Tab 切换只改显隐）。 */
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !payload) return undefined;
+    if (!container || !payload || empty) {
+      if (empty) {
+        setDegraded(true);
+        setReason('示意图');
+        setRetrying(false);
+      }
+      return undefined;
+    }
     const adapter = getMapAdapter();
     if (!enableMap) {
       setDegraded(true);
-      setReason('本页关闭了在线地图，使用公开瓦片示意图');
+      setReason('示意图');
       setRetrying(false);
       return undefined;
     }
     // 统一口径：只看「当前适配器是否配置好」（不允许各处自己判断 key）。
     if (!isMapConfigured()) {
       setDegraded(true);
-      setReason('未配置在线地图凭证（高德 / 腾讯二选一）：下面是示意图 + 高德公开瓦片（不需要 key）');
+      setReason('示意图');
       setRetrying(false);
       return undefined;
     }
@@ -125,7 +137,7 @@ export function MapView({
         }
         if (!instance) {
           setDegraded(true);
-          setReason('在线底图加载失败（离线或网络受限）：下面是示意图 + 公开瓦片');
+          setReason('在线地图暂不可用，显示示意图');
           setRetrying(false);
           return;
         }
@@ -147,7 +159,7 @@ export function MapView({
         // 适配器内部一般自己兜住了；万一漏了也不能让页面白屏
         if (!cancelled) {
           setDegraded(true);
-          setReason('在线底图初始化异常，下面是自带示意图');
+          setReason('在线地图暂不可用，显示示意图');
           setRetrying(false);
         }
       });
@@ -157,7 +169,7 @@ export function MapView({
       instanceRef.current?.destroy();
       instanceRef.current = null;
     };
-  }, [payload, enableMap, retryNonce]);
+  }, [payload, enableMap, retryNonce, empty]);
 
   /**
    * 重新加载在线地图。
@@ -221,6 +233,14 @@ export function MapView({
     return (
       <div className="ta-map-fallback" data-testid="map-fallback">
         <div className="ta-map-fallback__head">暂无地点数据</div>
+      </div>
+    );
+  }
+
+  if (empty) {
+    return (
+      <div className="ta-map-fallback" data-testid="map-fallback" data-empty="true">
+        <div className="ta-map-fallback__head">当前筛选下没有可画的地点</div>
       </div>
     );
   }

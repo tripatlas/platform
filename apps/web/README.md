@@ -21,7 +21,7 @@
 | 组件库 | MUI 5（Emotion） |
 | 原子化样式 | Tailwind 3（**关闭 preflight**，见下方「样式」） |
 | 数据来源 | 服务端 REST（`VITE_API_BASE_URL`，留空即同源 `window.location.origin`） |
-| 会话存储 | `localStorage`（仅存登录令牌与用户，不含业务数据）。另有设备本地看板 UI 状态（`tripatlas.live.*`），同样不含业务数据 |
+| 会话存储 | `localStorage`（仅存登录令牌与用户，不含业务数据）。另有设备本地行程 UI 状态（`tripatlas.live.<planId>`：定位 / 出行方式 / 跳过 / 其他说明，兼容旧数据 `notes` → `others`），同样不含业务数据 |
 | 路由 | React Router 6 |
 | 测试 | Vitest 2 + Testing Library + jsdom |
 
@@ -40,12 +40,12 @@ apps/web/
 │   ├── theme.ts            MUI 主题（色值全部取自共享包的 BASE_TOKENS）
 │   ├── styles/
 │   │   └── global.css      全局样式（无 CSS reset，颜色一律走 CSS 变量）
-│   ├── pages/              12 个页面组件
+│   ├── pages/              页面组件
 │   │   ├── LoginPage.tsx           登录
 │   │   ├── PlanListPage.tsx        计划列表
 │   │   ├── PlanFormPage.tsx        计划创建向导（3 步）
-│   │   ├── PlanDetailPage.tsx      计划详情外壳（页级 Tab + 版本切换 + 导出）
-│   │   ├── ItineraryTab.tsx        行程 Tab
+│   │   ├── PlanDetailPage.tsx      计划详情外壳（页级 Tab：行程 / 记账 / 团队 + 版本切换 + 导出）
+│   │   ├── ItineraryTab.tsx        行程 Tab（同源渲染 + 节点「记一笔」叠加层 + 实际记账列）
 │   │   ├── ExpenseTab.tsx          记账 Tab
 │   │   ├── TeamTab.tsx             团队 Tab（成员 + 分享链接）
 │   │   ├── TemplatePage.tsx        模板生成（提示词 / HTML 模板 / 契约附录）
@@ -53,24 +53,26 @@ apps/web/
 │   │   ├── SharePage.tsx           匿名只读分享页
 │   │   ├── AdminPage.tsx           平台管理（仅超级管理员可见）
 │   │   └── NotFoundPage.tsx        404
-│   ├── components/         12 个组件
+│   ├── components/         组件
 │   │   ├── AppShell.tsx            顶栏 + 内容区
-│   │   ├── TripSurface.tsx         同源渲染宿主（行程内容的唯一挂载点）
-│   │   ├── MapView.tsx             地图视图（可降级为地点列表）
+│   │   ├── TripSurface.tsx         同源渲染宿主（行程内容的唯一挂载点；宿主级运行时 + 筛选态回放）
+│   │   ├── RecordOverlay.tsx       「记一笔」DOM 叠加层 + Portal 面板（节点 / 时段 / 当天三级小计）
+│   │   ├── MapView.tsx             地图视图（在线地图 / 强制降级为自带示意图，用户文案只有地图 / 示意图）
 │   │   ├── Timeline.tsx            时间轴（按天 / 按阶段）
 │   │   ├── ExpenseForm.tsx         记一笔（口径提示 + 分摊预览）
 │   │   ├── SettlementPanel.tsx     结算清单（净额表 + 最少转账）
 │   │   ├── ImportPrecheckPanel.tsx 导入预检面板（只显示 L2 级问题）
 │   │   ├── SandboxPreview.tsx      沙箱只读预览
-│   │   ├── SketchMap.tsx           纯 SVG 示意地图（MapView 的离线替代视图）
+│   │   ├── SketchMap.tsx           自带示意地图（MapView 的降级视图；与导出页同一份瓦片/投影实现）
 │   │   ├── Icon.tsx                图标集
 │   │   ├── EmptyState.tsx          空状态（每个空态都有主行动）
 │   │   └── VersionSwitcher.tsx     行程版本切换
-│   ├── hooks/              5 个
+│   ├── hooks/              hooks
 │   │   ├── useSession.tsx          会话上下文（启动校验 /api/me + 登录态）
 │   │   ├── usePermissions.ts       计划级 15 条能力 + 平台级超管
 │   │   ├── useItineraryEditing.ts  就地编辑缓冲（30s 窗口 / 乐观更新 / 撤销）
-│   │   ├── useTripShell.ts         行程外壳状态（版本摘要 + 按需详情 / 筛选 / 折叠 / 聚焦）
+│   │   ├── useTripShell.ts         行程外壳状态（版本摘要 + 按需详情 / 日期筛选 / 折叠 / 聚焦）
+│   │   ├── useLiveRecord.ts        「记一笔」本地 UI 态 + 账单两级归集 + createExpense/recordDay
 │   │   └── useAsyncData.ts         轻量异步读取（loading / error / reload）
 │   ├── api/                10 个领域模块
 │   │   ├── client.ts               传输层 + 认证（唯一接触 fetch 处）
@@ -98,13 +100,14 @@ apps/web/
 │       ├── tripRender.ts           同源渲染的挂载封装
 │       ├── cssScope.ts             渲染器 CSS 的作用域隔离
 │       ├── capabilities.ts         能力矩阵（纯函数）
-│       ├── mapAdapter.ts           地图适配器注册表
-│       ├── promptTemplate.ts       AI 提示词模板
+│       ├── mapAdapter.ts           地图适配器注册表（mapBackendLabel 只返回「示意图 / 地图」）
+│       ├── expenseActuals.ts       账单（分）→ 宿主注入的「实际记账」列描述符（按行程日对齐）
+│       ├── promptTemplate.ts       AI 提示词模板（含每日三段正文写全交通/景点与三餐要求）
 │       ├── emptyTrip.ts            空行程骨架
 │       ├── clipboard.ts / date.ts / format.ts
 ├── scripts/
 │   └── generate-render-baseline.ts   生成渲染基线快照
-└── test/                  59 个测试文件 + `qa-web/`（独立复核）+ `support/` + setup.ts
+└── test/                  全部用例（`vitest run`）+ `qa-web/`（独立复核）+ `support/` + setup.ts
     ├── support/fakeServer.ts        内存 REST 假服务端（拦截 fetch，wire 形状对齐服务端）
     ├── same-source-render.test.tsx   同源渲染与共享包产物一致
     ├── permissions.test.tsx          权限矩阵（纯函数 + UI 行为）
@@ -169,9 +172,9 @@ npm run preview      # 预览 dist/
 | 高德 | 在 `.env.local` 里填 `VITE_AMAP_KEY`；2021-12-02 之后申请的 key **必须**同时填 `VITE_AMAP_SECURITY_CODE`（jscode），否则控制台报 `INVALID_USER_SCODE` 不出图。 |
 | 腾讯 | 在 `.env.local` 里填 `VITE_TMAP_KEY`，脚本自动带上 `&key=...` 直连。页面被注入 `window._TMapSecurityConfig.serviceHost` 的代理环境仍兼容（此时脚本不追加 key，由代理附加）。 |
 
-运行期 SDK 加载失败 / 5 秒超时 / 初始化异常时仍降级为**示意图（公开瓦片，免 key）**，不报错、不白屏。
-当前使用哪个底图，可用 `src/lib/mapAdapter.ts` 的 `mapBackendLabel()` 读取
-（页头展示底图信息时接这一处即可）。
+运行期 SDK 加载失败 / 5 秒超时 / 初始化异常时仍降级为**自带示意图**，不报错、不白屏。
+用户可见文案只有两档：`地图` / `示意图`，失败统一显示「在线地图暂不可用，显示示意图」；
+`mapBackendLabel()` 也只返回这两档（不暴露供应商 / 凭证 / 瓦片 / 坐标系统等实现细节）。
 
 ---
 
@@ -216,9 +219,23 @@ npx vitest run test/app-e2e.test.tsx test/server-unreachable.test.tsx
 
 **不允许另写 React 组件重画行程 HTML。** 「App 里看到的 = AI 侧预览的 = 导出的 HTML」这个承诺只靠这一条保证 —— 一旦 fork 出第二套模板，导出的文件与用户在 App 里看到的内容就会悄悄分叉。
 
-筛选同样只有一份状态机：时间轴的点击动作会转发到渲染器自己的筛选 chip，而不是另建一份筛选状态。
+筛选同样只有一份状态机：运行时以宿主根元素为界（`window.__tripRendererBoot(root, {state, actuals})`），
+行程子 Tab 只有「日期」筛选、费用子 Tab 是「日期 × 类型」取交集；空交集不回退成全量。
+宿主只镜像筛选态并在 `innerHTML` 重建后回放（`TripSurface` 的 `stateRef`），不另存第二份筛选。
 
-相关测试：`test/same-source-render.test.tsx`（断言挂载后的 DOM 与共享包产物逐字节一致）。
+「记一笔」叠加层（`useLiveRecord` + `RecordOverlay`）不重画行程内容，只在渲染器产出的
+`[data-live-node]` 上注入按钮与小计，写的是与「记账」Tab 同一份 `Expense`（备注前缀
+`[nodeKey]`），本地 UI 态兼容旧键 `tripatlas.live.<planId>`。「实际记账」列的数据由
+`lib/expenseActuals.ts` 在宿主侧准备（整数分），经 `TripSurface.actuals` 注入渲染器；
+导出 / 分享不注入 → 连列名都不会出现在产物里。
+
+响应式约定：全站只用 `900px` / `420px` 两档断点；页面栅格走 `.ta-grid2` / `.ta-pair` /
+`.ta-grid-auto`（不写内联固定 `gridTemplateColumns`），表格统一包 `.ta-tablewrap`；
+`test/responsive-structure.test.ts` 做结构机检，真溢出需在 375/390/768/1024/1440 真浏览器复核。
+
+相关测试：`test/same-source-render.test.tsx`（断言挂载后的 DOM 与共享包产物逐字节一致）、
+`test/tripitinerary-filter.test.tsx`、`test/cost-filter-consistency.test.tsx`、
+`test/record-overlay.test.tsx`、`test/expense-actuals.test.ts`。
 
 **跨端对拍基线**：`src/test/__snapshots__/trip-render-reference.html` 存着参考行程的
 渲染基线快照（`renderTripHtml()` 的**原始完整 HTML 文档**）。
@@ -267,7 +284,6 @@ npx vite-node scripts/generate-render-baseline.ts
 ## 已知限制
 
 - **票据上传 / 成员邀请接受页 / 账单编辑弹窗**的界面尚未接入（对应的接口封装已就绪）。
-- **地图「点击地点 → 聚焦」**尚未与渲染器事件打通，目前只有适配器层面的聚焦能力。
 - **高德 / 腾讯 SDK 的真实加载路径未在 jsdom 中验证**（测试只覆盖降级路径与脚本 URL），真实地图需在浏览器里配置对应 key 后确认。
-- **像素级视觉门禁尚未建立**：已有结构级断言（DOM 与共享包产物逐字节一致），但缺少跨端的截图比对。
+- **像素级视觉门禁尚未建立**：已有结构级断言（DOM 与共享包产物逐字节一致）与响应式结构机检，但缺少真浏览器截图 / 溢出比对（需在 375/390/768/1024/1440 五档人工复核）。
 - **超管侧的「平台计划只读详情」**未接入界面。

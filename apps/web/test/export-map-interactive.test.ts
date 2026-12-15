@@ -33,19 +33,21 @@ describe('导出 HTML 交互地图', () => {
     expect(document.querySelectorAll('.mpsvg__zoom button').length).toBe(3);
   });
 
-  it('日期 / 方式筛选会同时收敛导出地图上的线段', () => {
+  it('行程日期筛选会收敛导出地图上的线段，回全部日期恢复', () => {
     mountExportedHtml();
 
     const lineCount = (): number => document.querySelectorAll('.mpsvg__overlay line').length;
     const before = lineCount();
     expect(before).toBeGreaterThan(1);
 
-    document.dispatchEvent(new CustomEvent('trip:filter', { detail: { mode: 'air' } }));
+    const dayChip = document.querySelector<HTMLButtonElement>('#daybar button[data-day="1"]');
+    expect(dayChip).not.toBeNull();
+    dayChip!.click();
     const after = lineCount();
     expect(after).toBeGreaterThan(0);
     expect(after).toBeLessThan(before);
 
-    document.dispatchEvent(new CustomEvent('trip:filter', { detail: {} }));
+    document.querySelector<HTMLButtonElement>('#daybar button[data-day="0"]')!.click();
     expect(lineCount()).toBe(before);
   });
 

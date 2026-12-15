@@ -14,6 +14,10 @@ let failNext = true;
 vi.mock('../src/data/repository', () => {
   let seq = 0;
   return {
+    listExpenses: vi.fn(async () => []),
+    computeShares: vi.fn(() => []),
+    createExpense: vi.fn(async () => undefined),
+    sharesToRecord: vi.fn(() => ({})),
     listVersions: vi.fn(async () => []),
     listMembers: vi.fn(async () => []),
     saveItineraryVersion: vi.fn(

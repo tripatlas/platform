@@ -17,8 +17,25 @@
 
 ## 进行中 / 外部依赖（不在本清单重复）
 
-- **Web 端数据层去 Dexie、改为服务端数据库直读**：另一条工作线进行中（涉及 `apps/web` 与
-  `apps/server` 部分文件），本清单不重复登记；完成后以当前代码与各 README 为准。
+- **Web 端数据层去 Dexie、改为服务端数据库直读**：已完成（见提交历史与各 README），不再作为待办。
+
+- **客户端仓 `applyRendererFilter({ mode })` 静默失效（P2，已知遗留）**
+  - 现状 / 证据：M11 移除了行程筛选栏的「方式」行与 `#typebar`，渲染器不再响应方式筛选；
+    客户端仓调用 `applyRendererFilter({ mode })` 仍按旧结构查找 `#typebar button[data-mode=...]`，
+    点击落空但不报错（客户端仓当前暂停开发，不改其业务源码）。
+  - 影响：仅影响客户端仓；Web / 导出 HTML 的日期筛选不受影响。
+  - 建议方案：恢复客户端开发时删除 `mode` 分支并改用日期筛选（`DayFilter` 已无 `mode`），
+    同步跨仓基线后跑 `verify:cross-repo`。
+  - 验收方式：客户端仓 `#typebar` / mode 调用为 0；跨仓基线对拍通过。
+
+- **响应式真浏览器机检（P2，待人工/工具补）**
+  - 现状 / 证据：`jsdom` 没有布局引擎（`scrollWidth === clientWidth === 0`），
+    `apps/web/test/responsive-structure.test.ts` 只能机检结构约定（无内联固定栅格、
+    表格有 `.ta-tablewrap`、断点只有 900/420）。
+  - 影响：真实横向溢出、遮挡、触控尺寸仍需人工在 375 / 390 / 768 / 1024 / 1440 五档复核。
+  - 建议方案：逐页在 DevTools 五档检查 `document.scrollingElement.scrollWidth <= clientWidth + 1`，
+    重点检查行程/费用表、TeamTab 成员行、Admin 表格、记录面板与底部 Tab Bar。
+  - 验收方式：五档逐页无横向溢出、弹窗/抽屉可关闭可提交、底部导航不遮正文末行。
 
 ---
 

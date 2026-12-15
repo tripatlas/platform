@@ -12,10 +12,14 @@
  * 3. 幂等、不自触发死循环；
  * 4. 反向门禁：`renderTripFragment` 产物里**不出现** `data-eid`（id 没漏进字符串/指纹）。
  *
- * @vitest-environment jsdom
+ * 不使用 vitest 自带的 jsdom 测试环境：它会在 setup 之前加载根目录 jsdom 31，
+ * 而它依赖的 undici 8 在 Node 22.14 上初始化失败；这里在 Node 环境下手动起一个
+ * JSDOM（先经由 zlib shim）并把必要全局对象挂到 globalThis。
  */
+import '../helpers/zlib-zstd-shim.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { JSDOM } from 'jsdom';
 
 import { describe, expect, it } from 'vitest';
 
@@ -29,7 +33,16 @@ import {
   renderTripFragment,
 } from '../../src/renderer/index.js';
 
-// jsdom 环境会把 `import.meta.url` 变成 http（无法读盘），故这里用 cwd 读 fixture。
+const dom = new JSDOM('<!doctype html><html><body></body></html>');
+const globals = globalThis as unknown as Record<string, unknown>;
+globals['window'] = dom.window;
+globals['document'] = dom.window.document;
+globals['HTMLElement'] = dom.window.HTMLElement;
+globals['Element'] = dom.window.Element;
+globals['Node'] = dom.window.Node;
+globals['MutationObserver'] = dom.window.MutationObserver;
+
+// 手动 JSDOM 下用 cwd 定位 fixture（与 vitest 的 jsdom 环境无关）。
 const FIXTURE_PATH = path.resolve(process.cwd(), 'src/__fixtures__/reference-sample.json');
 const trip = migrateLegacyToTripData(
   JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')),
