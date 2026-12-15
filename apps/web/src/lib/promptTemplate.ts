@@ -102,7 +102,7 @@ export function buildPrompt(plan: PromptPlanInput, extra = ''): string {
   lines.push('');
 
   lines.push('【内容要求（8 个维度，缺一不可）】');
-  lines.push('1. 地点 places[]：key / name / lat / lng（GCJ-02）/ type / address / open_note');
+  lines.push('1. 地点 places[]：key / name / lat / lng / crs（坐标系）/ type / address / open_note');
   lines.push('2. 地点补充 place_infos{}：desc / food / guide_url / ticket_note / dress_note');
   lines.push('3. 每日安排 days[]：day_no / date / title / place_keys / slots(上午·下午·晚上) / meal_ids / note');
   lines.push('4. 餐食 meals{}：id / day_no / slot / text（每天 3 餐）');
@@ -115,6 +115,7 @@ export function buildPrompt(plan: PromptPlanInput, extra = ''): string {
 
   lines.push('【口径要求】');
   lines.push('- 坐标一律 GCJ-02（与高德一致），取值范围经纬 -90~90 / -180~180');
+  lines.push('- 每个地点必须声明 crs：GCJ-02 写 "gcj02"；若使用 WGS-84 坐标必须显式写 "wgs84"，平台会在入口转换为 GCJ-02；未标注按 GCJ-02 处理');
   lines.push('- 口碑取舍只用三值枚举：必去 / 值得去 / 可跳过');
   lines.push('- 预算 low/high 单位为**元**，且恒有 low ≤ high');
   lines.push('- 住宿类预算按「间」计价（per_group），不随人数翻倍；其余按「人」计价（per_person）');

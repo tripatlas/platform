@@ -21,6 +21,7 @@ import { findIdempotentResult, recordIdempotentResult } from '../../lib/idempote
 import { writeAudit } from '../../lib/audit.js';
 import {
   createVersion,
+  normalizeTripPayloadCrs,
   sanitizeTripPayload,
   toVersionSummary,
   type ItineraryServiceDeps,
@@ -445,6 +446,9 @@ export async function createDraft(
   const issues: DraftIssue[] = [...(input.issues ?? [])];
   if (sanitized.ledgerFields.length > 0) issues.push(ledgerIssue(sanitized.ledgerFields));
 
+  // 入口一次 CRS 归一化：显式 WGS-84 的坐标转成 GCJ-02，其余原样（不按范围猜测）。
+  const payload = normalizeTripPayloadCrs(sanitized.payload);
+
   const draftId = newId('draft');
   const createdAt = nowIso();
   const expiresAt = addDaysIso(createdAt, DRAFT_TTL_DAYS);
@@ -459,7 +463,7 @@ export async function createDraft(
       id: draftId,
       planId,
       baseVersionNo,
-      payloadJson: JSON.stringify(sanitized.payload),
+      payloadJson: JSON.stringify(payload),
       issuesJson: issues.length > 0 ? JSON.stringify(issues) : null,
       sourceChannel: input.source_channel,
       status: 'pending',

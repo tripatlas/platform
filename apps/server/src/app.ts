@@ -193,6 +193,7 @@ export function createApp(context: AppContext): Express {
     memberRepo: context.members,
     invitations: context.invitations,
     plans: context.plans,
+    expenses: context.expenses,
     logger,
   };
   // 【为什么统一挂在 `/api/plans` 而不是 `app.use('/api/plans/:planId', router)`】

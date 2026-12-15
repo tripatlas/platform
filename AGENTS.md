@@ -6,6 +6,20 @@ Web 前端的实现细节见 `apps/web/README.md`，共享包见 `packages/share
 
 ---
 
+## 0. 代码即文档
+
+本仓**不以仓库外文档为真源**：可核对的文档只有仓库内的代码、类型、测试、注释、
+`README.md`、`AGENTS.md` 与 `TODO.md`（待办入口见仓库根 `TODO.md`）。
+
+- 注释解释**为什么**（约束、顺序、踩过的坑），不解释「是什么」；行为变更时同步改注释，
+  行为已不存在就把注释与代码一起删掉，不留过时描述与死代码。
+- 行为 / 接口 / 配置变更时同步更新 `README.md`、本文件与 `TODO.md` 的对应条目。
+- 不引用仓库外或本机的文档路径；跨仓协作只提仓库名 + 相对路径 + 环境变量名。
+- 新增能力前先 grep 本仓 `apps/**`、`packages/shared` 与另一宿主（客户端仓），
+  确认同一能力是否已有唯一实现（见 §8）。
+
+---
+
 ## 1. 仓库结构
 
 三个包，**一个真源**：
@@ -53,13 +67,16 @@ npm run dev && npm test && npm run build
 | `src/app.ts` | 装配：中间件顺序、路由挂载（`/api/plans` 前缀的成因写在注释里） |
 | `src/index.ts` | 启动：选驱动 → 迁移 → 种子超管 → 优雅停机 |
 | `src/db/` | 驱动抽象（`driver/types.ts`）、迁移执行器、`migrations/*.sql` |
-| `src/modules/<域>/` | `routes` / `service` / `repository` 三层：`auth` `plans` `itinerary` `expenses` `members` `receipts` `share` `sync` `admin` |
+| `src/modules/<域>/` | `routes` / `service` / `repository` 三层：`auth` `plans` `itinerary` `drafts` `ai` `expenses` `members` `receipts` `share` `sync` `admin` |
 | `src/middleware/` | auth、RBAC、限流、校验、错误处理、静态托管 |
 | `src/lib/` | 审计、幂等、能力表、加密、缓存、超管守卫 |
 
 Web 前端：`src/components/TripSurface.tsx` 是行程渲染的**唯一挂载点**，
 `src/lib/tripRender.ts` 负责取 body / 执行共享包生成的运行时脚本，
 `src/lib/cssScope.ts` 给渲染器 CSS 加作用域。页面只编排，不复刻渲染模板。
+Web 端数据访问统一经 `src/data/repository.ts` 一个门面（服务端数据库直读，经 `src/api/*`
+做 wire ↔ DTO 映射）：页面不得绕开仓储直接调 `api/*`，也不得在组件里另写业务算法；
+读走 REST、写 `await` 且失败冒泡，**没有本地库、没有离线队列、没有本地模式**。
 
 ---
 
@@ -79,22 +96,36 @@ Web 前端：`src/components/TripSurface.tsx` 是行程渲染的**唯一挂载�
 
 ---
 
-## 5. 渲染器：源码即产物
+## 5. 渲染器：源码即产物（构建期生成运行时脚本）
 
-导出 HTML 里的运行时脚本是用 `Function.prototype.toString()` 把**函数源码本身**
-内联进去的（`packages/shared/src/renderer/runtime.ts` 的 `INLINE_RENDERERS` / `INLINE_ENGINE` 名单）。
+`<script id="trip-renderer">` 的内容不再在运行期用 `Function.prototype.toString()` 拼函数源码，
+而是由 `packages/shared/scripts/gen-runtime-script.mjs` 在**构建期**用 esbuild 把
+`src/renderer/runtimeProgram.ts` 打成**未压缩 ESM**，执行一次 `buildRuntimeScriptFromSource()`，
+把结果固化成字符串常量 `src/renderer/runtimeScript.generated.ts`。
 
-后果：
+后果与约束：
 
-- 改这些函数的**函数体、参数、内部注释、格式**，都会改变导出 HTML 的字节；
-- 基线快照（`apps/web/src/test/__snapshots__/trip-render-reference.html`，客户端仓有同名同路径的一份）
-  与指纹门禁、跨仓对拍会立刻失败 —— 这不是噪声，是设计；
-- 内联函数里**不得引用**未列入内联名单的私有 helper，否则浏览器端 `ReferenceError`。
-  金额护栏统一走 `assertIntegerAmount`（已在名单里）。
+- **勿手改生成物**：`npm run build` 会先跑生成脚本；`npm run check:runtime`
+  （`--check`）是过期门禁（生成物与源码不一致即退出码 1）。改运行时行为改
+  `runtimeProgram.ts`（及其引用的引擎函数），不要改 `runtimeScript.generated.ts`。
+- 改 `runtimeProgram.ts` 或它打包进来的金额 / 分摊 / 渲染函数会改变
+  `<script id="trip-renderer">` 的字节与骨架 Manifest 的 `runtime_hash`
+  → **基线快照与固定常量必须重新生成**（这是预期行为，不是回归）。
+- 运行时包内**不得引用**未被打包进去的私有 helper，否则浏览器端会 `ReferenceError`。
+  金额护栏统一走 `assertIntegerAmount`（运行时包已包含）。
 - 渲染器里存在一些**签名统一但参数未使用**的导出（如 `render*(ctx, data)` 中的 `ctx`）：
-  它们是被内联脚本按固定位置调用的契约，不要为了「消 unused」去改签名。
-- 基线只能由脚本产出：Web 端 `npx vite-node scripts/generate-render-baseline.ts`，
-  客户端仓用 `node scripts/verify-shared-render.mjs --write`。**不要手改快照**。
+  它们是被运行时脚本按固定位置调用的契约，不要为了「消 unused」去改签名。
+- 基线只能由脚本产出，**不要手改快照**：
+  - 共享包参考值：`node packages/shared/scripts/render-baseline.mjs`（打印 sha256 / 字节数）；
+  - Web 端：`cd apps/web && npx vite-node scripts/generate-render-baseline.ts`；
+  - 客户端仓：`cd client && node scripts/verify-shared-render.mjs --write`。
+  - 重新生成后同步固定常量：`apps/web/test/render-baseline.test.ts` 的
+    `BASELINE_SHA256` / `BASELINE_BYTES`、`packages/shared/test/renderer/baseline-byte-identity.test.ts`
+    的 `BASELINE_SHA256` / `BASELINE_BYTES`、客户端仓 `src/test/cross-repo-visual.test.ts` 的
+    `BASELINE_SHA256` 与 `scripts/verify-cross-repo.mjs` 的 `EXPECTED_BASELINE_SHA256`。
+    `apps/web/test/qa-independent-verification.test.tsx` 读取 Web 端常量文件，无需另改。
+  - 两仓基线快照必须逐字节相同；跨仓对拍由客户端仓
+    `npm run verify:cross-repo -- <平台仓根目录>` 执行。
 
 ---
 
@@ -137,12 +168,13 @@ Web 前端：`src/components/TripSurface.tsx` 是行程渲染的**唯一挂载�
 - 删导出后跑一遍 `typecheck` + `lint`，把随之失效的 import 一起清掉。
 - 本仓已标注的预留面（注释里写了用途，不要因为 grep 不到调用点就删）：
   - 服务端：`validateQuery` / `validateParams`（`middleware/validate.ts`）、
-    `migrationsDirExists`、`requestLogFields`、`clientIp`、`newUuid`、`addDaysIso`、
-    `adminMask`、`issueShareToken`，以及 `createExpense` / `saveReceipt` 的 `memberId` 参数；
-  - Web：`isRemoteAvailable`、`restoreMember`、`restoreShareLink`（撤销移除的落点）、
-    `adminResetPassword`（A15 客户端绑定）、`useSuperAdmin`、`VIEWER_CAPABILITIES`、
-    `getCapability`、`getAuthToken`；
-  - `useSyncEngine(planId)` 的参数为 pull 范围预留。
+    `migrationsDirExists`（预留：CLI 前置检查）、`requestLogFields`、`clientIp`、`newUuid`、
+    `adminMask`（预留：脱敏工具集中出口）、`issueShareToken`（保留给未来「重发链接」），
+    以及 `createExpense` / `saveReceipt` 的 `memberId` 参数；
+  - Web：`adminResetPassword`（A15 客户端绑定）、`useSuperAdmin`、`VIEWER_CAPABILITIES`、
+    `getCapability`、`getAuthToken`（`api/ai.ts` 使用）。
+    （`isRemoteAvailable`、`restoreMember`、`restoreShareLink`、`useSyncEngine` 已随去 Dexie
+    改动移除，不再属于预留面；待办与未实现能力统一登记在 `TODO.md`。）
 - **同一能力只允许一处实现**：新增前先 grep 三处——本仓 `apps/**`、`packages/shared`、另一宿主（Web / 客户端）。
   多宿主各自落地时必须把规则收敛到共享包，宿主只做薄适配；不允许「各写一套也能跑」。
   已存在的重复（如段筛选规则、静态示意图、聚焦逻辑）按此原则逐步收敛，不要在新改动里再加第 N 套。
@@ -162,8 +194,8 @@ Web 前端：`src/components/TripSurface.tsx` 是行程渲染的**唯一挂载�
 - **幂等键**：同步通道的 `client_mutation_id` 要区分「自己的键」与「别人的键」，
   只看「键是否存在」会让撞键方的账静默丢失。
 - **乐观锁**：`revision = revision + 1` 写在 SET 子句里，写进 WHERE 会恒不成立。
-- **本地模式不预置数据**：Web 端未探测到后端时降级为本地模式，空库起步，
-  不要为了「看着有内容」塞演示数据。
+- **Web 端没有本地模式**：Web 端数据访问直接读写服务端数据库（`src/data/repository.ts`），
+  不设本地库、离线队列或降级数据；本地离线库（Dexie）只属于客户端仓，且空库起步。
 - **超管**：最后一个超管不可被回收；授予/回收都要理由 + 二次确认 + 审计。
 
 ---
@@ -172,9 +204,11 @@ Web 前端：`src/components/TripSurface.tsx` 是行程渲染的**唯一挂载�
 
 1. `packages/shared`：`npm run build`、`npm test`。
 2. `apps/server`：`typecheck` + `lint` + `test`。
-3. `apps/web`：`typecheck` + `test`（动了渲染或共享包则确认基线未漂移）。
+3. `apps/web`：`typecheck` + `test`（数据层用内存假服务端 `test/support/fakeServer.ts`，
+   不引真实后端；动了渲染或共享包则确认基线未漂移）。
 4. 结构性禁令未被绕过（分享隔离 / 审计只增 / 无方言分支）。
 5. 本次是否顺手留下了复述型注释、过时描述或死代码（对照 §7 / §8 自查）。
-6. 本次是否引入重复实现或补丁套补丁？新增测试是否只断言「元素存在」而未验证真实行为？
-7. 提交信息只写**改了什么、为什么**；**不要**加 `Co-Authored-By` 之类署名 trailer
+6. 行为 / 接口 / 配置变更是否同步了对应 `README.md` / `AGENTS.md` / `TODO.md`？
+7. 本次是否引入重复实现或补丁套补丁？新增测试是否只断言「元素存在」而未验证真实行为？
+8. 提交信息只写**改了什么、为什么**；**不要**加 `Co-Authored-By` 之类署名 trailer
    （包括 AI / 编码工具的署名）。作者身份由 `git config` 决定，不在消息里重复声明。

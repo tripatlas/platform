@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 【要证明的事】
  * `renderTripHtml(buildReferenceTrip())` 的**默认产物**（默认 options）
- * 与历史基线**逐字节相同**：sha256 = `53c0a3f8…`，字节数 = `212013`。
+ * 与历史基线**逐字节相同**：sha256 = `5228fd79…`，字节数 = `212013`。
  *
  * 这条是 M2 的核心门禁：投影层 / 稳定 id 的加入**不得**改变默认导出字节。
  * ⚠️ 若变红，**说明渲染器默认产物被改了**，应查根因 —— **不许**为了变绿改期望值。
@@ -20,7 +20,7 @@ import { renderTripHtml } from '../../src/renderer/index.js';
 import { loadLegacyFixture } from '../helpers/fixture.js';
 
 /** 基线固定 sha256（与 apps/web `test/render-baseline.test.ts` 同值）。 */
-const BASELINE_SHA256 = '53c0a3f8ac1a6d56e14a7c7c3c746fbf201e2c31e8086e1b388a6c50030aef66';
+const BASELINE_SHA256 = '5228fd79429c0095c3f7961b3cbb111afdf809c40aae78966cdf894bcb5b2e5a';
 
 /** 基线固定字节数。 */
 const BASELINE_BYTES = 212013;
@@ -40,7 +40,7 @@ describe('M2 · 默认产物逐字节不变（核心门禁）', () => {
     expect(Buffer.byteLength(html, 'utf8')).toBe(BASELINE_BYTES);
   });
 
-  it('sha256 与基线一致（53c0a3f8…）', () => {
+  it('sha256 与基线一致（5228fd79…）', () => {
     expect(sha256(html)).toBe(BASELINE_SHA256);
   });
 

@@ -118,10 +118,10 @@ describe('D · 指纹只覆盖骨架，不含数据', () => {
     const manifest = buildSkeletonManifest(html);
     expect(Object.keys(manifest).sort()).toEqual([
       'anchors',
-      'bundle_hash',
       'contract_version',
       'css_hash',
       'renderer_version',
+      'runtime_hash',
       'shell_hash',
     ]);
     // Manifest 的任何字段都不应包含行程内容
@@ -165,7 +165,7 @@ describe('D · 指纹比对与数据区提取', () => {
   it('Manifest 覆盖 CSS / 渲染器 / 骨架三部分', () => {
     const manifest = buildSkeletonManifest(html);
     expect(manifest.css_hash).toMatch(/^sha256:/);
-    expect(manifest.bundle_hash).toMatch(/^sha256:/);
+    expect(manifest.runtime_hash).toMatch(/^sha256:/);
     expect(manifest.shell_hash).toMatch(/^sha256:/);
     expect(manifest.anchors).toContain('app');
     expect(manifest.anchors).toContain('map');

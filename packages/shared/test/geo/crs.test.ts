@@ -122,6 +122,26 @@ describe('normalizePlaceCrs', () => {
     expect(out.crs).toBe('gcj02');
   });
 
+  it('WGS-84 的大小写 / 连接符变体都能识别并转换', () => {
+    for (const crs of ['WGS84', 'wgs-84', 'WGS-84', 'wgs_84', 'WGS 84']) {
+      const place = { key: 'p', name: '点', type: 'spot' as const, lat: 39.9075, lng: 116.39723, crs };
+      const out = normalizePlaceCrs(place);
+      expect(out.crs).toBe('gcj02');
+      expect(out.lat).not.toBe(place.lat);
+      expect(out.lng).not.toBe(place.lng);
+    }
+  });
+
+  it('GCJ-02 变体不触发转换（坐标原样保留）', () => {
+    for (const crs of ['GCJ02', 'gcj-02', 'GCJ-02', 'GCJ_02']) {
+      const place = { key: 'p', name: '点', type: 'spot' as const, lat: 22.01, lng: 100.8, crs };
+      const out = normalizePlaceCrs(place);
+      expect(out.lat).toBe(22.01);
+      expect(out.lng).toBe(100.8);
+      expect(out.crs).toBe('gcj02');
+    }
+  });
+
   it('不修改入参对象', () => {
     const place = { key: 'p', name: '点', type: 'spot' as const, lat: 39.9075, lng: 116.39723, crs: 'wgs84' as const };
     const snapshot = { ...place };

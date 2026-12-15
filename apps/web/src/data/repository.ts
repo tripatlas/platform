@@ -436,14 +436,28 @@ export async function transferPlanOwnership(
   }
 }
 
-/** 移除成员（软删除：成员状态置为 exited）。 */
-export async function removeMember(planId: string, memberId: string): Promise<void> {
+/**
+ * 移除成员（软删除：成员状态置为 exited）。
+ *
+ * 有未结清余额时服务端要求二次确认：`confirm = true` 才落 `exited`。
+ */
+export async function removeMember(planId: string, memberId: string, confirm = false): Promise<void> {
   const member = await db.members.get(memberId);
   if (!member) return;
   await db.members.put({ ...member, status: 'exited' });
   if (currentMode === 'remote') {
-    void memberApi.remove(planId, memberId).catch(() => undefined);
+    void memberApi.remove(planId, memberId, confirm).catch(() => undefined);
   }
+}
+
+/**
+ * 读取结算余额（移除成员前的未结清余额强提示用；薄透传服务端结算结果）。
+ */
+export async function getSettlementBalances(
+  planId: string,
+): Promise<Array<{ member_id: string; due: number; paid: number; net: number }>> {
+  const settlement = await expenseApi.settlement(planId);
+  return settlement.balances;
 }
 
 /** 恢复成员（预留：撤销移除时用；当前 UI 未接线）。 */

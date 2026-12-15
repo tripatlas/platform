@@ -126,16 +126,30 @@ export interface CrsPlaceLike {
   /** 经度。 */
   lng?: number | undefined;
   /** 来源坐标系（缺省 = gcj02）。 */
-  crs?: 'gcj02' | 'wgs84' | 'unknown' | undefined;
+  crs?: string | undefined;
+}
+
+/**
+ * 归一化 CRS 标记后是否表示 WGS-84。
+ *
+ * 上游（AI / 导入侧）可能写成 `WGS84` / `wgs-84` / `WGS_84` / `WGS 84`，
+ * 大小写与连接符不该让「显式声明 WGS-84」退化成未知。
+ *
+ * @param value 原始 `crs` 标记。
+ */
+function isWgs84Marker(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, '') === 'wgs84';
 }
 
 /**
  * 把一个地点的坐标纠偏成 GCJ-02（**纯函数、不可变**）。
  *
  * 口径：
- * - `crs === 'wgs84'` → 用 `wgs84ToGcj02` 转换，`crs` 置为 `'gcj02'`；
- * - `crs === 'gcj02'` / `'unknown'` / 缺省 → 坐标**原样保留**（视为已是 GCJ-02），
- *   `crs` 置为 `'gcj02'`；
+ * - 显式声明 WGS-84（`wgs84` / `WGS-84` 等变体）且坐标齐全
+ *   → 用 `wgs84ToGcj02` 转换，`crs` 置为 `'gcj02'`；
+ * - 其余（`gcj02` / `unknown` / 缺省）→ 坐标**原样保留**（视为已是 GCJ-02），
+ *   `crs` 置为 `'gcj02'`；**不按坐标范围猜测**，避免境内边界误判。
  * - 无坐标（lat/lng 缺失）→ 坐标不动，`crs` 置为 `'gcj02'`。
  *
  * @param place 原始地点
@@ -145,7 +159,7 @@ export function normalizePlaceCrs<T extends CrsPlaceLike>(
   place: T,
 ): Omit<T, 'crs'> & { crs: 'gcj02' } {
   const hasCoords = typeof place.lat === 'number' && typeof place.lng === 'number';
-  if (place.crs === 'wgs84' && hasCoords) {
+  if (isWgs84Marker(place.crs) && hasCoords) {
     const converted = wgs84ToGcj02(place.lat as number, place.lng as number);
     return {
       ...place,

@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 期望值来源：
  * - 推荐方案与理由 原则 3：模板骨架带结构指纹，导入时比对，指纹不符即判定为 P2 降级路径；
- * - 骨架 Manifest 与指纹算法：Manifest = css_hash + bundle_hash + shell_hash + anchors + 版本号；
+ * - 骨架 Manifest 与指纹算法：Manifest = css_hash + runtime_hash + shell_hash + anchors + 版本号；
  * - 契约版本兼容策略：「指纹**包含**版本号；版本相同但指纹不同 = 文件被改（而非版本演进）」
  *   → 由此推出：**同一 renderer_version 的指纹必须与行程数据无关**（否则 App 无法持有"官方指纹"）；
  * - `src/contract/fingerprint.ts` 自身的契约注释：「本实现把 Manifest 定义为**数据无关**的五元组」。
@@ -169,7 +169,7 @@ describe('QA-F · 声明 == 复算（推荐方案与理由 原则 3 / 骨架 Man
   it('Manifest 覆盖 CSS / 渲染器 JS / 骨架结构 / 锚点 / 版本号（骨架 Manifest 与指纹算法）', () => {
     const manifest = buildSkeletonManifest(html);
     expect(manifest.css_hash).toMatch(/^sha256:/);
-    expect(manifest.bundle_hash).toMatch(/^sha256:/);
+    expect(manifest.runtime_hash).toMatch(/^sha256:/);
     expect(manifest.shell_hash).toMatch(/^sha256:/);
     expect(manifest.anchors).toContain('app');
     expect(manifest.anchors).toContain('map');

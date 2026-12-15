@@ -483,6 +483,52 @@ export async function getMine(
   };
 }
 
+/** 单成员结算余额摘要（移除成员前的未结清校验用）。 */
+export interface MemberBalance {
+  /** 成员 id。 */
+  member_id: string;
+  /** 应承担份额合计（分）。 */
+  due: number;
+  /** 已付款合计（分）。 */
+  paid: number;
+  /** 净额（分）：应收为正 / 应付为负。 */
+  net: number;
+  /** 应付金额（分）。 */
+  to_pay: number;
+  /** 应收金额（分）。 */
+  to_receive: number;
+}
+
+/**
+ * 复算单个成员的当前余额（复用本文件 `aggregate` 与共享包 `settle`，不另写算法）。
+ *
+ * @param deps 依赖（只需要账单与成员仓储）。
+ * @param planId 计划 id。
+ * @param memberId 目标成员 id。
+ * @returns 余额摘要（`net` 应收为正 / 应付为负）。
+ */
+export async function getMemberBalance(
+  deps: Pick<ExpenseServiceDeps, 'expenses' | 'members'>,
+  planId: string,
+  memberId: string,
+): Promise<MemberBalance> {
+  const memberRows = await deps.members.listByPlan(planId);
+  const all = await deps.expenses.listAllByPlan(planId);
+  const { shares, payers } = aggregate(all, memberRows);
+  const result = settle(shares, payers);
+  const due = result.due[memberId] ?? 0;
+  const paid = result.paid[memberId] ?? 0;
+  const net = result.net[memberId] ?? 0;
+  return {
+    member_id: memberId,
+    due,
+    paid,
+    net,
+    to_pay: net < 0 ? -net : 0,
+    to_receive: net > 0 ? net : 0,
+  };
+}
+
 /* ── 内部工具 ───────────────────────────────────────────────────────────── */
 
 /**

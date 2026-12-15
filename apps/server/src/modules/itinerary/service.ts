@@ -5,6 +5,7 @@
  * 【幂等】I03 接受 `client_mutation_id`，重复提交返回首次结果。
  */
 import { CONTRACT_VERSION, RENDERER_VERSION } from '@tripatlas/shared';
+import { normalizeTripCrs, type CrsPlaceLike } from '@tripatlas/shared/geo';
 import { derivePhasesForTrip } from '@tripatlas/shared/parser';
 import type { Phase, TripData } from '@tripatlas/shared';
 
@@ -187,9 +188,11 @@ export async function createVersion(
     );
   }
 
-  const data = sanitized as unknown as TripData;
+  // 入口一次 CRS 归一化：显式 WGS-84 的坐标转成 GCJ-02，其余原样（不按范围猜测）。
+  const payload = normalizeTripPayloadCrs(sanitized);
+  const data = payload as unknown as TripData;
   const phases = safeDerivePhases(data);
-  const fingerprint = `sha256:${sha256(canonicalJson(sanitized))}`;
+  const fingerprint = `sha256:${sha256(canonicalJson(payload))}`;
 
   const reportInput =
     typeof input.import_report === 'object' && input.import_report !== null
@@ -218,11 +221,11 @@ export async function createVersion(
       id: versionId,
       planId,
       versionNo,
-      dataJson: JSON.stringify(sanitized),
+      dataJson: JSON.stringify(payload),
       phasesJson: JSON.stringify(phases),
       fingerprint,
-      contractVersion: typeof sanitized['contract_version'] === 'string' ? (sanitized['contract_version'] as string) : CONTRACT_VERSION,
-      rendererVersion: typeof sanitized['renderer_version'] === 'string' ? (sanitized['renderer_version'] as string) : RENDERER_VERSION,
+      contractVersion: typeof payload['contract_version'] === 'string' ? (payload['contract_version'] as string) : CONTRACT_VERSION,
+      rendererVersion: typeof payload['renderer_version'] === 'string' ? (payload['renderer_version'] as string) : RENDERER_VERSION,
       source: input.source ?? 'import',
       importLevel: input.import_level ?? null,
       importReportJson: JSON.stringify(importReport),
@@ -367,6 +370,22 @@ export function sanitizeTripPayload(payload: Record<string, unknown>): TripPaylo
   for (const key of ledgerFields) delete sanitized[key];
 
   return { payload: sanitized, ledgerFields, unknownFields: fatalFields };
+}
+
+/**
+ * 对行程载荷做入口 CRS 归一化（**不可变**，只处理 `places` 数组）。
+ *
+ * 上游（AI 生成 / 旧客户端 / MCP）可能返回显式声明 WGS-84 的坐标；
+ * 入口转成 GCJ-02 后全链路不再做坐标系换算。未标记 / unknown 一律原样保留。
+ *
+ * @param payload 已净化的行程载荷。
+ * @returns 归一化后的载荷（原对象不被修改）。
+ */
+export function normalizeTripPayloadCrs(payload: Record<string, unknown>): Record<string, unknown> {
+  const places = payload['places'];
+  if (!Array.isArray(places)) return payload;
+  const normalized = normalizeTripCrs({ places: places as CrsPlaceLike[] });
+  return { ...payload, places: normalized.places };
 }
 
 /** 安全推导阶段（数据不完整时降级为空数组，不让导入整体失败）。 */

@@ -7,6 +7,8 @@
  * 【公开花名册】每次成员增删改都会重写 `plans.public_roster_json`
  * —— 分享模块只读这一列，从而在数据访问层也保持与成员域的物理隔离。
  */
+import { formatCents } from '@tripatlas/shared/money';
+
 import type { Database } from '../../db/driver/types.js';
 import { writeAudit } from '../../lib/audit.js';
 import { newShareToken, sha256 } from '../../lib/crypto.js';
@@ -14,6 +16,8 @@ import { AppError } from '../../lib/errors.js';
 import { newId, nowIso } from '../../lib/ids.js';
 import { hasCapability, ROLE_RANK, type PlanRole } from '../../lib/capabilities.js';
 import type { Logger } from '../../logger.js';
+import type { ExpenseRepository } from '../expenses/repository.js';
+import { getMemberBalance } from '../expenses/service.js';
 import type { PlanRepository } from '../plans/repository.js';
 import { InvitationRepository, MemberRepository, type MemberRow } from './repository.js';
 
@@ -27,6 +31,8 @@ export interface MemberServiceDeps {
   invitations: InvitationRepository;
   /** 计划仓储（维护公开花名册）。 */
   plans: PlanRepository;
+  /** 账单仓储（移除成员前复算未结清余额）。 */
+  expenses: ExpenseRepository;
   /** 日志器。 */
   logger: Logger;
 }
@@ -252,11 +258,15 @@ export async function updateMemberRole(
 /**
  * 移除成员（M05）。
  *
+ * 目标成员有未结清余额时必须带 `confirm`（`?confirm=true`）二次确认；
+ * 未确认直接抛 409 `MEMBER_UNSETTLED_BALANCE`，不改变成员状态。
+ *
  * @param deps 依赖。
  * @param planId 计划 id。
  * @param role 当前角色。
  * @param memberId 目标成员 id。
  * @param actor 审计上下文。
+ * @param confirm 是否已二次确认未结清余额仍要移除。
  */
 export async function removeMember(
   deps: MemberServiceDeps,
@@ -264,6 +274,7 @@ export async function removeMember(
   role: PlanRole,
   memberId: string,
   actor: { userId: string; platformRole: string; ip: string; userAgent: string | null; requestId: string | null },
+  confirm = false,
 ): Promise<void> {
   if (!hasCapability(role, 'member:manage')) {
     throw AppError.forbidden({ capability: 'member:manage', actual_role: role }, '当前角色不可移除成员');
@@ -277,6 +288,33 @@ export async function removeMember(
     throw AppError.forbidden({ reason: 'role_not_higher' }, '不能移除角色不低于自己的成员');
   }
 
+  const activeTarget = target.status === 'active';
+  const balance = activeTarget ? await getMemberBalance(deps, planId, memberId) : null;
+  const unsettled = balance !== null && balance.net !== 0;
+  if (unsettled && !confirm) {
+    const amountText = balance.to_pay > 0 ? `应付 ${formatCents(balance.to_pay)}` : `应收 ${formatCents(balance.to_receive)}`;
+    throw new AppError(
+      409,
+      'MEMBER_UNSETTLED_BALANCE',
+      {
+        member_id: memberId,
+        display_name: target.display_name,
+        net: balance.net,
+        to_pay: balance.to_pay,
+        to_receive: balance.to_receive,
+      },
+      `成员「${target.display_name}」尚有未结清余额（${amountText}），移除后账目仍保留，请二次确认`,
+    );
+  }
+
+  const beforeSnapshot = unsettled && balance
+    ? {
+        role: target.role,
+        display_name: target.display_name,
+        balance: { net: balance.net, to_pay: balance.to_pay, to_receive: balance.to_receive },
+      }
+    : { role: target.role, display_name: target.display_name };
+
   await deps.db.transaction(async (tx) => {
     await deps.members.markLeft(planId, memberId);
     await tx.exec('UPDATE plans SET revision = revision + 1, updated_at = ? WHERE id = ?', [nowIso(), planId]);
@@ -287,9 +325,9 @@ export async function removeMember(
       targetType: 'member',
       targetId: memberId,
       result: 'success',
-      beforeSnapshot: { role: target.role, display_name: target.display_name },
+      beforeSnapshot,
       afterSnapshot: { status: 'left' },
-      reason: null,
+      reason: unsettled ? '成员尚有未结清余额，已二次确认移除' : null,
       ip: actor.ip,
       userAgent: actor.userAgent,
       requestId: actor.requestId,

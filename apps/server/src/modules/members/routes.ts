@@ -7,7 +7,7 @@
  * | M02 | POST | `/api/plans/:planId/members/invitations` | C12 |
  * | M03 | POST | `/api/invitations/:token/accept` | 登录（受 max_uses 限制） |
  * | M04 | PATCH | `/api/plans/:planId/members/:memberId` | C12（owner 不可被改角色/移除） |
- * | M05 | DELETE | `/api/plans/:planId/members/:memberId` | C12 |
+ * | M05 | DELETE | `/api/plans/:planId/members/:memberId` | C12（有未结清余额需 `?confirm=true`） |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -117,13 +117,22 @@ export function createMembersRouter(deps: MemberRouteDeps, rbac: RbacDeps): Rout
     requireAuth(rbac),
     requireCapability(rbac, 'member:manage'),
     async (req: Request, res: Response) => {
-      await removeMember(deps, String(req.params['planId']), req.planRole!, String(req.params['memberId']), {
-        userId: req.user!.id,
-        platformRole: req.user!.platform_role,
-        ip: req.ip ?? 'unknown',
-        userAgent: req.header('user-agent') ?? null,
-        requestId: req.requestId,
-      });
+      const confirmParam = req.query['confirm'];
+      const confirm = confirmParam === 'true' || confirmParam === '1';
+      await removeMember(
+        deps,
+        String(req.params['planId']),
+        req.planRole!,
+        String(req.params['memberId']),
+        {
+          userId: req.user!.id,
+          platformRole: req.user!.platform_role,
+          ip: req.ip ?? 'unknown',
+          userAgent: req.header('user-agent') ?? null,
+          requestId: req.requestId,
+        },
+        confirm,
+      );
       res.status(204).end();
     },
   );

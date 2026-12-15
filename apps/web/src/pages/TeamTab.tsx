@@ -5,7 +5,7 @@
  * - 分享内容**只含行程**，不含任何账单与成员账目信息。
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
@@ -26,6 +26,7 @@ import TextField from '@mui/material/TextField';
 import { useAsyncData } from '../hooks/useAsyncData';
 import {
   createShareLink,
+  getSettlementBalances,
   inviteMember,
   listMembers,
   listShareLinks,
@@ -37,6 +38,7 @@ import {
 import { copyText } from '../lib/clipboard';
 import { MEMBER_ROLE_DESCRIPTIONS, MEMBER_ROLE_LABELS } from '../lib/capabilities';
 import { formatRelative } from '../lib/date';
+import { money } from '../lib/format';
 import type { Permissions } from '../hooks/usePermissions';
 import type { ShareMode } from '../data/types';
 import type { Member, MemberRole } from '@tripatlas/shared/types';
@@ -94,6 +96,21 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferTarget, setTransferTarget] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  /** 待移除的成员（打开确认弹窗）；`null` = 关闭。 */
+  const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
+  /** 目标成员的未结清余额摘要（`null` = 无余额信息或净额为 0）。 */
+  const [removeBalance, setRemoveBalance] = useState<{
+    net: number;
+    to_pay: number;
+    to_receive: number;
+  } | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  /** 余额请求序号 + 目标：每次打开 / 关闭弹窗递增，旧请求回来时据此丢弃。 */
+  const removeRequestRef = useRef<{ seq: number; memberId: string | null }>({
+    seq: 0,
+    memberId: null,
+  });
 
   const rows = members ?? [];
   // 撤销的链接记录仍在服务端（审计可追溯），但不再出现在「可用分享链接」列表里。
@@ -113,10 +130,52 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
     await reload();
   };
 
-  /** 移除成员。 */
-  const handleRemove = async (memberId: string): Promise<void> => {
-    await removeMember(planId, memberId);
-    await reload();
+  /** 关闭移除确认弹窗并让尚未返回的余额请求失效。 */
+  const closeRemove = (): void => {
+    removeRequestRef.current = { seq: removeRequestRef.current.seq + 1, memberId: null };
+    setRemoveTarget(null);
+  };
+
+  /** 打开移除确认弹窗，并尝试拉取目标成员的结算余额。 */
+  const openRemove = async (member: Member): Promise<void> => {
+    const seq = removeRequestRef.current.seq + 1;
+    removeRequestRef.current = { seq, memberId: member.id };
+    setRemoveTarget(member);
+    setRemoveBalance(null);
+    setRemoveError(null);
+    try {
+      const balances = await getSettlementBalances(planId);
+      // 目标已切换 / 弹窗已关闭时丢弃旧请求，避免把 A 的余额显示到 B 的弹窗上。
+      if (removeRequestRef.current.seq !== seq || removeRequestRef.current.memberId !== member.id) {
+        return;
+      }
+      const targetBalance = balances.find((item) => item.member_id === member.id);
+      if (targetBalance && targetBalance.net !== 0) {
+        setRemoveBalance({
+          net: targetBalance.net,
+          to_pay: targetBalance.net < 0 ? -targetBalance.net : 0,
+          to_receive: targetBalance.net > 0 ? targetBalance.net : 0,
+        });
+      }
+    } catch {
+      // 余额拉取失败不阻塞确认；服务端仍会拦未确认的未结清移除。
+    }
+  };
+
+  /** 确认移除成员（始终带 confirm=true，未结清余额已二次确认）。 */
+  const handleRemoveConfirm = async (): Promise<void> => {
+    if (!removeTarget) return;
+    setRemoveBusy(true);
+    setRemoveError(null);
+    try {
+      await removeMember(planId, removeTarget.id, true);
+      closeRemove();
+      await reload();
+    } catch (cause) {
+      setRemoveError(cause instanceof Error ? cause.message : '移除成员失败');
+    } finally {
+      setRemoveBusy(false);
+    }
   };
 
   /** 转移所有权。 */
@@ -254,7 +313,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                   <Button
                     size="small"
                     color="error"
-                    onClick={() => void handleRemove(member.id)}
+                    onClick={() => void openRemove(member)}
                     data-testid={`member-remove-${member.id}`}
                   >
                     移除
@@ -373,6 +432,65 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
           <Button onClick={() => setInviteOpen(false)}>取消</Button>
           <Button variant="contained" onClick={() => void handleInvite()}>
             邀请
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 移除成员确认（未结清余额强提示 + 二次确认） */}
+      <Dialog
+        open={removeTarget !== null}
+        onClose={() => {
+          if (!removeBusy) closeRemove();
+        }}
+        maxWidth="xs"
+        fullWidth
+        data-testid="remove-member-dialog"
+      >
+        <DialogTitle>移除成员</DialogTitle>
+        <DialogContent>
+          {removeBalance ? (
+            <div
+              className="ta-notice ta-notice--danger"
+              data-testid="remove-balance-warning"
+              style={{ fontWeight: 600, marginTop: 8 }}
+            >
+              成员「{removeTarget?.display_name}」尚有未结清余额（
+              {removeBalance.to_pay > 0
+                ? `应付 ${money(removeBalance.to_pay)}`
+                : `应收 ${money(removeBalance.to_receive)}`}
+              ）。移除后账目仍保留，仍可继续结算。
+            </div>
+          ) : (
+            <div data-testid="remove-member-plain" style={{ marginTop: 8 }}>
+              确认将「{removeTarget?.display_name}」移出本计划？移除后对方不再出现在成员列表。
+            </div>
+          )}
+          {removeError ? (
+            <div
+              className="ta-notice ta-notice--danger"
+              data-testid="remove-member-error"
+              style={{ marginTop: 10 }}
+            >
+              {removeError}
+            </div>
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => closeRemove()}
+            disabled={removeBusy}
+            data-testid="remove-cancel"
+          >
+            取消
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => void handleRemoveConfirm()}
+            disabled={removeBusy}
+            data-testid="remove-confirm"
+          >
+            {removeBusy ? '移除中…' : '确认移除'}
           </Button>
         </DialogActions>
       </Dialog>

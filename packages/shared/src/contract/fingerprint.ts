@@ -12,7 +12,7 @@
  * | 字段 | 覆盖对象 | 变化意味着 |
  * |---|---|---|
  * | `css_hash` | `<style id="trip-css">`（L2 固定 CSS，**不含** `:root` 令牌块） | 渲染器 CSS 被改 |
- * | `bundle_hash` | `<script id="trip-renderer">`（L2 渲染器 JS） | 渲染器逻辑被改（AI 违规改骨架） |
+ * | `runtime_hash` | `<script id="trip-renderer">`（L2 运行时 JS） | 渲染器逻辑被改（AI 违规改骨架） |
  * | `shell_hash` | 骨架**结构**（带 `data-sk` 标记的元素序列 + 结构属性） | 骨架节点被增删改名 |
  * | `anchors` | 骨架关键锚点 id 集合 | 关键节点缺失 |
  * | `contract_version` / `renderer_version` | 版本号 | 版本演进 |
@@ -68,8 +68,8 @@ export interface SkeletonManifest {
   renderer_version: string;
   /** L2 固定 CSS 哈希。 */
   css_hash: string;
-  /** L2 渲染器 JS 哈希。 */
-  bundle_hash: string;
+  /** L2 运行时 JS 哈希。 */
+  runtime_hash: string;
   /** 骨架结构哈希。 */
   shell_hash: string;
   /** 骨架锚点 id 集合（排序去重）。 */
@@ -327,7 +327,7 @@ export function buildSkeletonManifest(
     contract_version: contractVersion,
     renderer_version: rendererVersion,
     css_hash: `${FINGERPRINT_PREFIX}${sha256Hex(normalizeSource(css))}`,
-    bundle_hash: `${FINGERPRINT_PREFIX}${sha256Hex(normalizeSource(bundle))}`,
+    runtime_hash: `${FINGERPRINT_PREFIX}${sha256Hex(normalizeSource(bundle))}`,
     shell_hash: `${FINGERPRINT_PREFIX}${sha256Hex(canonicalJson(shell))}`,
     anchors: extractAnchors(region),
   };
@@ -357,7 +357,7 @@ function readVersionFromHtml(
 export function computeFingerprintFromManifest(manifest: SkeletonManifest): string {
   const canonical = canonicalJson({
     anchors: [...manifest.anchors].sort(),
-    bundle_hash: manifest.bundle_hash,
+    runtime_hash: manifest.runtime_hash,
     contract_version: manifest.contract_version,
     css_hash: manifest.css_hash,
     renderer_version: manifest.renderer_version,
