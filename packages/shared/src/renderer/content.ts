@@ -16,7 +16,7 @@
  * 新增内联函数时**必须**同步 `runtimeProgram.ts` 的 `INLINE_RENDERERS`，
  * 否则浏览器端会 ReferenceError（回归用例见 `test/renderer/export-selfcontained.test.ts`）。
  *
- * 【日卡片排版（M11）】
+ * 【日卡片排版】
  * 一天的正文按「早餐 → 上午 → 午餐 → 下午 → 晚餐 → 晚上」展开，交通段与景点
  * 插入它们所属的时段（归属由 `../live` 的 `planDayNodes()` 判定，导出页、Web、App 共用）；
  * 判不出时段的落到「当天其他」。空时段不渲染。

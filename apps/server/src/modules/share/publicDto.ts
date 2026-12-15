@@ -331,9 +331,9 @@ function pickTransitDetails(value: unknown): Record<string, TransitDetail> {
 /**
  * 挑选预算估算项（行程域，**不是**实际支出）。
  *
- * `includeNotes=false` 时**不产出** `note` 键（而不是留空串占位）——
- * 旧 Web 端 `buildPublicPlanDto` 会同时剥掉 `days[].note` 与 `budget_items[].note`，
- * Web 改为只读本 DTO 后，这里不剥就等于把备注泄漏重新引回来。
+ * `includeNotes=false` 时**不产出** `note` 键（不留空串占位）——
+ * Web 端直接渲染本 DTO，`days[].note` 与 `budget_items[].note` 都必须剥离，
+ * 否则备注会随公开分享泄漏。
  */
 function pickBudgetItems(value: unknown, includeNotes: boolean): BudgetItem[] {
   return arr(value).map((raw) => {

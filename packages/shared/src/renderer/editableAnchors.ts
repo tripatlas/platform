@@ -1,18 +1,18 @@
 /**
- * 可编辑锚点注解器（**DOM 侧**，M2 / M11）。
+ * 可编辑锚点注解器（**DOM 侧**）。
  * ---------------------------------------------------------------
  * 【为什么在 DOM 侧打标，而不是让渲染器发 `data-eid`】
  * `renderDayCards` 的源码会被逐字内联进导出 HTML 的运行时 `<script id="trip-renderer">`
  * （同源渲染），因此**改它的函数体会改变导出字节与指纹** —— 与「默认输出逐字节不变」红线冲突。
- * 所以稳定锚点改在**挂载后的 DOM 上**追加：
+ * 所以稳定锚点在**挂载后的 DOM 上**追加：
  * - 渲染产物字符串里**不出现**任何 `data-eid`（基线逐字节不变、指纹不变）；
  * - 由宿主在挂载后调用 `annotateEditableAnchors(root, data)` 把锚点写到真实节点上；
  * - 渲染器自己重渲染（点日期 chip 时替换 `#daylist` 的 innerHTML）后，
  *   由 `MutationObserver` **重新打标**，保证「筛完不丢锚点」。
  *
- * 【M11：改按节点 key 反推，不再按「第几个 `<li>`」对齐】
- * 日卡片改成「时段分组 → 节点」结构后，位置配对会错位（空时段不渲染、
- * 末尾还多了「当天其他」组）。节点 key 本身就把天 / 类型 / 时段编进去了
+ * 【按节点 key 反推 eid】
+ * 日卡片是「时段分组 → 节点」结构，空时段不渲染、末尾还有「当天其他」组，
+ * 按 `<li>` 位置配对会错位。节点 key 本身把天 / 类型 / 时段编进去了
  * （`d2-meal-breakfast` / `d2-slot-morning`），直接按它翻译成 eid，
  * 与 DOM 里有多少个 `<li>` 无关。
  *
@@ -83,8 +83,8 @@ function annotateArticle(article: Element, dayNo: number): void {
  * 给一段已挂载的行程 DOM 打上稳定锚点，并在渲染器重渲染后自动重打。
  *
  * @param root 已挂载渲染产物的宿主元素（包含 `#daylist`）
- * @param _data 行程数据（锚点语义由 `projection.ts` 定义；M11 起锚点按节点 key 反推，
- *   不再按位置配对，因此本参数保留仅为调用点兼容）
+ * @param _data 行程数据（锚点语义由 `projection.ts` 定义；锚点按节点 key 反推，
+ *   与位置无关，本参数保留用于签名统一）
  * @returns cleanup：断开观察器（在宿主卸载时调用）
  */
 export function annotateEditableAnchors(root: HTMLElement, _data: TripData): () => void {

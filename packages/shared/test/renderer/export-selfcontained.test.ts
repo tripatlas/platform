@@ -49,7 +49,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     expect(runtime).toContain('function renderCostSummary');
     expect(runtime).toContain('function renderCostDetail');
     expect(runtime).toContain('function renderCostTypeSummary');
-    // M11：时段投影 / 费用筛选推导 / 实际列机制必须整条链内联，否则导出页 ReferenceError。
+    // 时段投影 / 费用筛选推导 / 实际列机制必须整条链内联，否则导出页 ReferenceError。
     expect(runtime).toContain('function planDayNodes');
     expect(runtime).toContain('function costFilterDays');
     expect(runtime).toContain('function actualOfCategoryInDays');

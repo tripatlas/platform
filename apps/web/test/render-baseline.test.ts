@@ -5,9 +5,7 @@
  * Web 端渲染出来的参考行程 HTML，与本仓归档的基线快照**逐字节相同**；
  * 且基线本身**没有被静默改写**（固定 sha256）。
  *
- * 【为什么要有这份基线】
- * 移动端仓库存了一份同名同路径的基线快照，两份**逐字节相同**——
- * 这把「同源渲染」从**构造性保证**升级为**显式对拍**：
+ * 【基线的意义】
  * 任一端改动渲染器输出（或改了迁移参数导致数据漂移），
  * 对拍门禁都会立刻失败，而不是等到用户看到不一致。
  *
@@ -16,17 +14,12 @@
  * `src/data/referenceTrip.ts` 导出的 `buildReferenceTrip()` ——
  * 与本测试同一条构造路径，因此基线与测试对拍的数据不可能漂移。
  *
- * 【本测试只依赖 apps/web 这里的文件】
- * 跨仓比对由移动端仓的用例负责；这里只保证本仓的基线是
- * 「同一份 fixture + 同一个渲染器 + 同一份迁移参数」的产物。
- *
  * 【基线过期了怎么办】若本文件变红而你并没有改过前端代码，
  * 多半是**共享包的渲染器或金额引擎变了**（金额引擎的代码会被内联进渲染器运行时，
  * 所以金额引擎一改，渲染产物与骨架指纹都会变）。此时按顺序做：
  *   1. 在 `packages/shared` 下 `npm run build`（前端测试**不会**自动重建共享包）；
  *   2. `npx vite-node scripts/generate-render-baseline.ts` 重新生成基线；
- *   3. 把本文件里的 `BASELINE_SHA256` / `BASELINE_BYTES` 同步为新值；
- *   4. **通知移动端线同步它的基线副本**，否则跨仓对拍会红。
+ *   3. 把本文件里的 `BASELINE_SHA256` / `BASELINE_BYTES` 同步为新值。
  */
 
 import { createHash } from 'node:crypto';
@@ -37,11 +30,11 @@ import { describe, expect, it } from 'vitest';
 import { renderTripHtml } from '@tripatlas/shared/renderer';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
 
-/** 基线快照的固定 sha256（与移动端仓那份一致）。 */
-const BASELINE_SHA256 = 'a5e86d2da1a44111fabd1714486e73b0439c99b05a468a740fa36c46f51a8fff';
+/** 基线快照的固定 sha256（与共享包基线同值）。 */
+const BASELINE_SHA256 = '82c3313d04d60363fb6b7b4d284bc8c8153080c00259f18d132dc0c974328b9c';
 
 /** 基线快照的固定字节数。 */
-const BASELINE_BYTES = 268651;
+const BASELINE_BYTES = 268623;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 

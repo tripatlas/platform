@@ -6,7 +6,7 @@
  * 【传输层映射】页面用 UI DTO（`title` / `date_from` / `travelers`），
  * 服务端用契约 DTO（`name` / `start_date` / `headcount`，预算为「分」）。
  * 两套字段不能直接互相 POST —— 服务端 schema 是 `.strict()`，多一个字段就 400。
- * 因此这里集中做一次改名 + 单位换算；页面与仓储都不再各写一份。
+ * 因此这里集中做一次改名 + 单位换算；页面与仓储不各写一份。
  */
 
 import { request } from './client';
@@ -135,7 +135,7 @@ function fromPlanSummaryWire(raw: unknown): PlanSummary {
         ? r['my_role']
         : 'participant',
     member_count: num(r['member_count']) ?? 0,
-    // 防御性映射：运行中的后端可能是旧版（缺这些字段）→ 一律 `?? 0` 兜底。
+    // 防御性映射：响应缺少这些字段时一律 `?? 0` 兜底。
     itinerary_version_count: num(r['itinerary_version_count']) ?? 0,
     latest_version_no: num(r['latest_version_no']) ?? 0,
     expense_total_cents: num(r['expense_total_cents']) ?? 0,

@@ -9,7 +9,7 @@
  *   而「行程正文的呈现权属于渲染器」是产品红线。
  *
  * 因此把「把 TripData 投影成可执行节点」这件事收进共享包：
- * 三端只消费 `LiveNode`，不再直接读行程正文字段。
+ * 三端只消费 `LiveNode`，不直接读行程正文字段。
  *
  * 【它不是渲染器】这里不产出任何 HTML/CSS —— 只做**数据投影**。
  *
@@ -20,11 +20,11 @@
  * 推断不出来的落到当天末尾（`slot` 为 `undefined`，页面显示为「当天其他」）——
  * 宁可不排，不能排错。
  *
- * 【为什么只认「名称前缀 / 完整名称」，而不是「任意后缀」】
- * 早期实现取名称的**全部后缀**做最长命中，于是「长沙黄花国际机场」的片段
- * 「机场」（两字通用词）会命中**任何**一天的正文，一段一天的交通被插到
- * 不相关的时段。现在只认名称前缀（「黄花机场」「植物园」这类中文口语短名
- * 本来就是名称前缀）与完整名称；两字通用词因此不再乱配。
+ * 【只认「名称前缀 / 完整名称」，不认「任意后缀」】
+ * 取全部后缀做最长命中会让「长沙黄花国际机场」的片段「机场」（两字通用词）
+ * 命中任何一天的正文，把不相关的交通插进别的时段。只认名称前缀
+ * （「黄花机场」「植物园」这类中文口语短名本来就是名称前缀）与完整名称；
+ * 两字通用词不参与匹配。
  */
 
 import type { ItineraryDay, PlaceRating, SegmentMode, TripData } from '../types/index.js';
@@ -157,7 +157,7 @@ export const LIVE_SESSION_KEY = 'tripatlas.live.session';
 /** 定位键前缀（`tripatlas.live.loc.<session>.<userId>.<planId>`）。 */
 export const LIVE_LOCATION_KEY_PREFIX = 'tripatlas.live.loc';
 
-/** 旧版看板的本地 UI 态键前缀（`tripatlas.live.<planId>`，只读兼容）。 */
+/** 看板本地 UI 态键前缀（`tripatlas.live.<planId>`）。 */
 export const LIVE_LEGACY_STATE_KEY_PREFIX = 'tripatlas.live.';
 
 /** 最小存储接口（只用到读写两件事；便于测试注入）。 */

@@ -38,7 +38,7 @@
  *
  * 宿主在挂载 `innerHTML` 之前把启动参数挂到根元素的 `__tripBoot` 上：脚本自动启动
  * （以及被重复注入时的清扫）读同一份参数；宿主随后显式 `boot(host, options)` 会接管
- * 同一个根（先销毁自动启动的旧实例再重建），两条路径不会产生双实例。
+ * 同一个根（先销毁自动启动的实例再重建），两条路径不会产生双实例。
  */
 
 import { assertIntegerAmount, avgOf, formatCents, perPerson } from '../money/index.js';
@@ -218,7 +218,7 @@ ${declarations.join('\n')}
    已经装过就不要再装：否则每个脚本各有一份 instances 表，宿主后来的
    setActuals / setState 会发给「最后一次装的那份」，看不见别的宿主启动的实例。
    已有实例时只做一次 autoboot 清扫：同一文档里被替换过的宿主（例如测试里
-   重挂整份导出 HTML）需要重建实例，否则旧实例还攥着已被移除的 DOM。 */
+   重挂整份导出 HTML）需要重建实例，否则已被移除的 DOM 仍被原实例持有。 */
 if (typeof window !== 'undefined' && window.__tripRendererBoot) {
   if (typeof window.__tripRendererAutoboot === 'function') {
     try { window.__tripRendererAutoboot(); } catch (e) {}
@@ -266,7 +266,7 @@ function readJson(root, id) {
 /* ── 单实例 ──────────────────────────────────────────────────────────── */
 function startInstance(root, options) {
   var payload = readJson(root, 'trip-data');
-  // 数据区载荷为 {trip, phases}；兼容直接是 TripData 的旧写法。
+  // 数据区载荷为 {trip, phases}；也接受直接传入 TripData。
   var data = payload && payload.trip ? payload.trip : payload;
   if (!data) return null;
 
@@ -295,8 +295,8 @@ function startInstance(root, options) {
   }
 
   /* 当前筛选的完整态：行程域（day_no）+ 费用域（cost_day_no / category / days）。
-     费用域的 days 由渲染器自己的 costFilterDays 算出 —— 唯一推导实现，
-     宿主（地图）不再自己推一遍，否则「明细三行、地图画五天」。 */
+     费用域的 days 由渲染器自己的 costFilterDays 算出 —— 唯一推导实现；
+     宿主（地图）不自行推导，避免「明细三行、地图画五天」。 */
   function filterState() {
     var cf = costFilter();
     var costActive = !!(cf.day_no || cf.category);
@@ -410,7 +410,7 @@ function startInstance(root, options) {
       notifyHost();
       return;
     }
-    /* 当日交通段也是地图入口：把起终点交给宿主聚焦（还原参考设计的 focusSegment）。 */
+    /* 当日交通段也是地图入口：把起终点交给宿主聚焦（focusSegment）。 */
     var segEl = el.closest ? el.closest('.mini[data-from][data-to]') : null;
     if (segEl) {
       state.spot = '';
@@ -1130,7 +1130,7 @@ function autoboot() {
     var host = roots[i];
     var existing = instanceOf(host);
     if (existing) {
-      // DOM 已被整段替换（root 还在但数据节点变了）→ 旧实例必须销毁重建。
+      // DOM 已被整段替换（root 还在但数据节点变了）→ 已有实例必须销毁重建。
       if (typeof existing.isStale !== 'function' || !existing.isStale()) continue;
       dropInstance(host);
     }

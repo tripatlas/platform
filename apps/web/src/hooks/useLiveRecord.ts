@@ -8,7 +8,7 @@
  *
  * 【本文件负责】
  * 1. 维护设备本地 UI 态（定位 / 出行方式 / 跳过 / 其他说明），
- *    键沿用旧版的 `tripatlas.live.<planId>`，兼容旧数据（`notes` → `others`）；
+ *    存储键为 `tripatlas.live.<planId>`，`notes` 字段归一化为 `others`；
  * 2. 把账单按 `[nodeKey]` 前缀归集到节点，按 `occurred_on` 归集到当天
  *    （无前缀的手写账单只进当天合计，不塞给节点）；
  * 3. 写新账单（与「记账」Tab 同一份 `Expense`，`createExpense`），写后重新拉取。
@@ -58,7 +58,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
 /** 账单备注里的节点前缀（`[d2-meal-lunch] …`）。 */
 const NODE_PREFIX = /^\[([^\]]+)\]/;
 
-/** 本地 UI 态（与旧版 `LiveBoardState` 字段兼容）。 */
+/** 本地 UI 态。 */
 export interface LiveBoardState {
   /** 当前定位到的节点 key（null = 未手动选）。 */
   current: string | null;
@@ -74,12 +74,12 @@ export interface LiveBoardState {
 
 const EMPTY_BOARD: LiveBoardState = { current: null, modes: {}, skipped: {}, others: {} };
 
-/** 本地存储键（沿用旧版前缀，保证升级后旧数据仍读得到）。 */
+/** 本地存储键（按计划隔离）。 */
 export function liveBoardStorageKey(planId: string): string {
   return `tripatlas.live.${planId}`;
 }
 
-/** 读取本地 UI 态（兼容旧写法 `notes` → `others`）。 */
+/** 读取本地 UI 态（缺少 `others` 时读 `notes` 字段）。 */
 export function readLiveBoardState(planId: string): LiveBoardState {
   try {
     const raw = localStorage.getItem(liveBoardStorageKey(planId));
@@ -177,7 +177,7 @@ export interface UseLiveRecordOptions {
   planId: string;
   /** 行程数据（当前版本）。 */
   trip: TripData;
-  /** 当前用户 id（保留给调用方；旧本地键按 plan 隔离）。 */
+  /** 当前用户 id（保留给调用方；本地键按 plan 隔离）。 */
   userId: string;
   /** 是否授权「记一笔」（C05）。 */
   canRecord: boolean;
@@ -250,7 +250,7 @@ export function useLiveRecord({
     setBoard(readLiveBoardState(planId));
   }, [planId]);
 
-  // 旧数据只有 `current`（节点 key）；新数据带 `location`；都没有则用「今天此刻」。
+  // 状态可能只有 `current`（节点 key），也可能带 `location`；都没有则用「今天此刻」。
   const storedLocation = useMemo<LiveLocation | null>(() => {
     if (board.location && typeof board.location.day_no === 'number') return board.location;
     if (board.current) {

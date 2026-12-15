@@ -7,11 +7,10 @@
  * | I02 | GET | `/api/plans/:planId/itinerary/versions/:versionId` | C01 | 是 |
  * | I03 | POST | `/api/plans/:planId/itinerary/versions` | C03 | 幂等键 `client_mutation_id` |
  * | I05 | DELETE | `/api/plans/:planId/itinerary/versions/:versionId` | C03 | 是 |
- *
- * 【I04「激活某个历史版本」已删除】它原地改 `is_active`，等于把真源回退到旧版本，
- * 与 R1「查看与生效分离、回退产生新版本」直接冲突。回退现在走 I03：
- * `POST /versions` 带 `source: 'restore'` + `note: '回退自 vN'`，落成新版本。
  * | I06 | PUT | `/api/plans/:planId/phases` | C03 | revision 乐观锁 |
+ *
+ * 查看与生效分离：没有原地激活某个历史版本的端点；回退走 I03：
+ * `POST /versions` 带 `source: 'restore'` + `note: '回退自 vN'`，落成新版本。
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';

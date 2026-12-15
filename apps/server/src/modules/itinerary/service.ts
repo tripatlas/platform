@@ -375,8 +375,8 @@ export function sanitizeTripPayload(payload: Record<string, unknown>): TripPaylo
 /**
  * 对行程载荷做入口 CRS 归一化（**不可变**，只处理 `places` 数组）。
  *
- * 上游（AI 生成 / 旧客户端 / MCP）可能返回显式声明 WGS-84 的坐标；
- * 入口转成 GCJ-02 后全链路不再做坐标系换算。未标记 / unknown 一律原样保留。
+ * 上游（AI 生成 / 客户端 / MCP）可能返回显式声明 WGS-84 的坐标；
+ * 入口转成 GCJ-02 后全链路不做坐标系换算。未标记 / unknown 一律原样保留。
  *
  * @param payload 已净化的行程载荷。
  * @returns 归一化后的载荷（原对象不被修改）。

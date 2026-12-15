@@ -19,7 +19,7 @@
  * | 4 | script 内容终点 = 第一个 `</script>` |
  * | 5 | 解析失败 → 先尝试 `repairJson()` 修复；仍失败 → 由调用方记 `DATA_JSON_SYNTAX_ERROR` |
  *
- * 兼容：早期草案写法 `<!--TRIP_DATA_START-->` / `<!--TRIP_DATA_END-->` 仍然被识别（别名）。
+ * 别名：`<!--TRIP_DATA_START-->` / `<!--TRIP_DATA_END-->` 与上述标记同样被识别。
  */
 
 import { safeJsonForScript } from './jsonScript.js';

@@ -129,7 +129,7 @@ export function RecordOverlay({
 
   /**
    * 当天视角的展开态：`openKey` 以 `day:` 开头（如 `day:3`），否则是节点 key。
-   * 合成一个 key 是为了筛选重画后只用一个「当前展开项」状态（组件内部不再另存一套）。
+   * 合成一个 key 是为了筛选重画后只用一个「当前展开项」状态（组件内部不另存一套）。
    */
   const dayOpen = openKey.startsWith('day:') ? Number(openKey.slice('day:'.length)) : null;
 

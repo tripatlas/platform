@@ -1,9 +1,9 @@
 /**
  * 投影层：稳定锚点（`data-eid`）↔ `TripData` 字段的**纯函数**映射。
  * ---------------------------------------------------------------
- * 【为什么需要这一层（M3 就地编辑的地基）】
- * 行程页目前只是「渲染产物容器」，没有可编辑锚点。就地编辑需要把用户点中的
- * DOM 节点**稳定映射回** `TripData` 字段，再按字段做不可变更新、交给渲染器重画。
+ * 【为什么需要这一层】
+ * 就地编辑需要把用户点中的 DOM 节点**稳定映射回** `TripData` 字段，
+ * 再按字段做不可变更新、交给渲染器重画。
  * 本模块把这套映射做成**零 DOM 依赖的纯函数**，浏览器与 Node 通用，
  * 因此 App / Web / 导出页可以复用同一套「锚点 → 数据路径」规则。
  *
@@ -181,7 +181,7 @@ function findMeal(
   return undefined;
 }
 
-/** 描述锚点的返回结构（供 M3 的编辑面板展示与判定）。 */
+/** 描述锚点的返回结构（供编辑面板展示与判定）。 */
 export interface EidDescription {
   /** 锚点描述符。 */
   descriptor: EidDescriptor;
@@ -484,7 +484,7 @@ export function applyTextEdit(data: TripData, eid: string, text: string): TripDa
 /**
  * 列出行程中**全部**可编辑锚点（按 DOM 呈现顺序：逐天、逐时段）。
  *
- * 顺序与 `renderDayCards` 的渲染顺序一致，供 M3 顺序遍历 / 定位：
+ * 顺序与 `renderDayCards` 的渲染顺序一致，供顺序遍历 / 定位：
  * `day` → `day-title` → （逐 `daySlotOrder`：`meal` → `slot`）→ `note` → 各 `spot` → 各 `segment`。
  *
  * @param data 行程数据

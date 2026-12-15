@@ -153,7 +153,7 @@ export function SharePage(): JSX.Element {
         {/* ★ 同源渲染：与 App 内、导出 HTML 完全一致。
             「在地图上看」是**链接级开关**（创建者决定）：关掉时分享页不渲染地图区域，
             只留行程文字；开启时加载真实在线地图。
-            预算估算看板已移除：分享页只展示行程，费用口径由行程 Tab 内的费用面板负责。 */}
+            分享页只展示行程，费用口径由行程 Tab 内的费用面板负责。 */}
         <TripSurface data={trip} enableMap={showMap} height="100%" showMapArea={showMap} />
       </div>
     </div>

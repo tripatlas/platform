@@ -26,7 +26,7 @@ export type LogFormat = 'json' | 'pretty';
  *
  * - `env`：来自环境变量（运维显式注入，优先级最高）；
  * - `file`：来自 `DATA_DIR/secrets/` 下已持久化的文件（重启后复用）；
- * - `legacy`：来自旧版共用的 `DATA_DIR/.devkey`（升级兼容，已迁移到分文件）；
+ * - `legacy`：来自共享密钥文件 `DATA_DIR/.devkey`（启动时迁移到分文件）；
  * - `generated`：本次启动**首次生成**并已落盘。
  */
 export type SecretSource = 'env' | 'file' | 'legacy' | 'generated';
@@ -237,7 +237,7 @@ function announceSecret(event: string, variable: string, path: string): void {
 }
 
 /**
- * 解析一个密钥：**环境变量 → 已持久化文件 → 旧版共用密钥 → 首次生成并落盘**。
+ * 解析一个密钥：**环境变量 → 已持久化文件 → 共享密钥文件 → 首次生成并落盘**。
  *
  * 【为什么允许「没填就自动生成」】密钥是**每个部署各不相同的随机串**，
  * 不是「代码里的弱默认值」——生成值 64 字节随机、落在数据卷、权限 0600，
@@ -283,7 +283,7 @@ function resolveSecret(
   const persisted = readSecretFile(filePath);
   if (persisted) return { value: persisted, info: { source: 'file', path: filePath } };
 
-  // 旧版所有密钥共用 `data/.devkey`。升级后首次启动时沿用旧值并迁移到分文件：
+  // 共享密钥文件 `data/.devkey` 存在时沿用其值并迁移到分文件：
   // 直接换新密钥会让既有登录态（以及以密钥为盐的派生数据）整体失效。
   const legacyPath = join(dataDir, '.devkey');
   const legacy = readSecretFile(legacyPath);

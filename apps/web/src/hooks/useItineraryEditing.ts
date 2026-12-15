@@ -11,7 +11,7 @@
  * | 第一次改动起 30 秒 | 期间所有 `apply()` 合并到同一个窗口，不落库 |
  * | 窗口到期 / `flush()` | 落库一次（`source = 'manual'`），成功后清 `pending` |
  * | 落库失败 | `pending` 回滚为 `null`（界面回到真源版本）+ 交 `onError` |
- * | 撤销 | 用 M1 的 `restoreItineraryVersion()` 把**保存前那版**重新落成新版本 |
+ * | 撤销 | 用 `restoreItineraryVersion()` 把**保存前那版**重新落成新版本 |
  *
  * 【为什么撤销走 restore 而不是删版本】R1：删版本会让「当前 = 版本号最大」失效，
  * 且用户看不到「我撤回过」。落新版本既保留痕迹，又让真源单调前进。
@@ -306,7 +306,7 @@ export function useItineraryEditing(options: UseItineraryEditingOptions): Itiner
     await commit();
   }, [commit, enabled]);
 
-  // 卸载时清掉窗口定时器（不再落库：宿主会在卸载前自己 `flush()`）。
+  // 卸载时清掉窗口定时器（不落库：宿主会在卸载前自己 `flush()`）。
   useEffect(() => clearTimer, [clearTimer]);
 
   // 没有 `pending` 时清空「已保存」提示不归这里管：页面按 `canUndo` 展示撤销入口。

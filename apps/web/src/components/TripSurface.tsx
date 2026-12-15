@@ -79,7 +79,7 @@ export interface TripSurfaceProps {
    * 【为什么需要】分享链接有「在地图上看」这个**链接级开关**（R8）：
    * 关掉时分享页只留行程文字。地图列是渲染器骨架的一部分，宿主要是不管它，
    * 就会留下一条 420px 左栏 + 一片空白地图列。因此关掉时隐藏地图容器、
-   * 让左栏吃满整行，并且**不再挂载** `MapView`（不做无意义的地图请求）。
+   * 让左栏吃满整行，并且**不挂载** `MapView`（不做无意义的地图请求）。
    */
   showMapArea?: boolean;
   /** 外部可用的宿主元素引用（用于驱动渲染器筛选）。 */
@@ -153,7 +153,7 @@ export function hasTripFilter(filter: TripFilterDetail | undefined | null): bool
 /**
  * 按筛选条件收敛交通段（地图与示意图共用同一套口径）。
  *
- * 实现委托共享渲染器的 `segmentMatchesFilter`，不再在宿主里维护第二套判定。
+ * 实现委托共享渲染器的 `segmentMatchesFilter`，宿主不维护第二套判定。
  *
  * @param payload 地图载荷
  * @param filter 渲染器给的筛选态
@@ -248,7 +248,7 @@ export function TripSurface({
     if (nextSide && sideScrollRef.current > 0) nextSide.scrollTop = sideScrollRef.current;
 
     // 2.5) 挂载后给 DOM 打稳定锚点（data-eid），并在渲染器重渲染后自动重打。
-    //      就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上（M3），本组件只负责"锚点可靠"。
+    //      就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上，本组件只负责"锚点可靠"。
     const detachAnchors = annotateEditableAnchors(host, data);
 
     // 3) 折叠态镜像：渲染器把状态写在 `document.body.collapsed` 上。
@@ -306,7 +306,7 @@ export function TripSurface({
     if (!host || !payload) return undefined;
     const onFilter = (event: Event): void => {
       const detail = (event as CustomEvent<TripFilterDetail>).detail ?? {};
-      // 筛选变化时先退出单点看点与路段聚焦，否则旧焦点会盖住新筛选的视野。
+      // 筛选变化时先退出单点看点与路段聚焦，否则已有焦点会盖住新筛选的视野。
       setSpotKey('');
       setSegmentKeys([]);
       if (!hasTripFilter(detail)) {
@@ -363,7 +363,7 @@ export function TripSurface({
      * 只认「自己这一份」的事件：运行时在 `root` 上派发（`bubbles: true`），
      * 因此本宿主与 document 都能收到。同页多实例时，别的宿主派发的事件
      * `event.target` 是**它**的元素 —— 直接忽略，否则点筛选会串台。
-     * 直接派发在 document 上的事件（旧测试 / 外部脚本）仍然接受。
+     * 直接派发在 document 上的事件同样接受。
      */
     const own = (event: Event): boolean => event.target === host || event.target === document;
     const guarded = (handler: (event: Event) => void) => (event: Event): void => {
@@ -379,7 +379,7 @@ export function TripSurface({
     host.addEventListener('trip:node', nodeListener);
     host.addEventListener('trip:focus', focusListener);
     host.addEventListener('trip:focus-segment', segmentListener);
-    // 直接派发在 document 上的同名事件（外部脚本 / 旧测试走的那条路）同样接受。
+    // 直接派发在 document 上的同名事件同样接受。
     document.addEventListener('trip:filter', filterListener);
     document.addEventListener('trip:focus', focusListener);
     document.addEventListener('trip:focus-segment', segmentListener);

@@ -118,8 +118,7 @@ function parseJson<T>(text: string | null | undefined, fallback: T): T {
  *
  * 与 Web `repository.safeTravelers` 同口径（非法 / 0 / 非整数 → 1）；若再增第三处
  * 调用则收敛到 shared。这里必须与预算估算共用 —— `summarizeBudget` 的人数只影响
- * 人均分母，但若把 0 带下去，会把「travelers=0 导致列表页崩溃」的历史 BUG-10
- * 从客户端原样搬到服务端。
+ * 人均分母，把 0 带下去会导致除零与列表页崩溃。
  *
  * @param headcount 计划表里的 `headcount`。
  * @returns 必定为正整数。

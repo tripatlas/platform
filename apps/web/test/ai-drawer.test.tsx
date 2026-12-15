@@ -1,5 +1,5 @@
 /**
- * M6b · 「和 AI 改」抽屉 + 任务包（R5 / R7）。
+ * 「和 AI 改」抽屉 + 任务包（R5 / R7）。
  * ---------------------------------------------------------------
  * 验收口径（规格 §2.7 R5 / §2.9 R7）：
  * 1. 场景卡 + 范围 → 开场白含「第 2 天」「太赶」；
@@ -121,7 +121,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('M6b · 场景卡 + 范围', () => {
+describe('场景卡 + 范围', () => {
   it('点「这天太赶了」+ 范围「某一天 D2」→ 开场白含「第 2 天」与「太赶」', async () => {
     renderDrawer();
 
@@ -140,7 +140,7 @@ describe('M6b · 场景卡 + 范围', () => {
   });
 });
 
-describe('M6b · 带走清单', () => {
+describe('带走清单', () => {
   it('取消「预算估算」→ html 里 budget_items 为空，清单该项 included:false', async () => {
     // 先给数据补几条预算，才能验证「清空」而不是「本来就没有」。
     const trip = buildEditTrip();
@@ -164,7 +164,7 @@ describe('M6b · 带走清单', () => {
   });
 });
 
-describe('M6b · 下载与复制', () => {
+describe('下载与复制', () => {
   it('「生成材料」→ createObjectURL / clipboard.writeText 各调用 1 次', async () => {
     renderDrawer();
     fireEvent.click(screen.getByTestId('ai-generate'));
@@ -176,7 +176,7 @@ describe('M6b · 下载与复制', () => {
   });
 });
 
-describe('M6b · 通道分级（可见文案）', () => {
+describe('通道分级（可见文案）', () => {
   it('l1=false 时不出现「直接连」', async () => {
     aiMock.channels.l1 = false;
     renderDrawer();
@@ -198,7 +198,7 @@ describe('M6b · 通道分级（可见文案）', () => {
   });
 });
 
-describe('M6b · taskPackage 纯函数', () => {
+describe('taskPackage 纯函数', () => {
   it("scope='style'：days 为空但样式令牌仍在；fileName 带标题", () => {
     const trip = buildEditTrip();
     const clipped = clipTripForScope(trip, 'style', undefined, true);

@@ -10,7 +10,7 @@
  * 【导入落地口径】I03 的 `payload` 是**扁平的行载荷**（服务端在顶层做净化 +
  * 记账域字段剥离），因此这里把 `trip` 直接作为 `payload` 发送，
  * `source / import_level / note / client_mutation_id` 是**兄弟字段**（`.strict()`，
- * 多一个键就 400）。阶段由服务端从 `trip` 自动派生，前端不再上传 `phases`。
+ * 多一个键就 400）。阶段由服务端从 `trip` 自动派生，前端不上传 `phases`。
  */
 
 import { request } from './client';

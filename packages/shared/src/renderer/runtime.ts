@@ -1,13 +1,12 @@
 /**
  * 运行时脚本（**构建期已生成，运行期只做一次上下文替换**）。
  * ---------------------------------------------------------------
- * 对外仍是 `buildRuntimeScript(ctx) -> string`，但内部不再调用
- * `Function.prototype.toString()` —— 见 `runtimeProgram.ts` 顶部的说明：
- * 压缩后的函数源码里标识符会被改名，运行时内联必然 `ReferenceError`。
- *
- * 现在脚本模板是 `runtimeScript.generated.ts` 里的一个**字符串常量**，
+ * 对外接口是 `buildRuntimeScript(ctx) -> string`，实现是上下文替换：
+ * 脚本模板是 `runtimeScript.generated.ts` 里的一个**字符串常量**，
  * 由 `scripts/gen-runtime-script.mjs` 在构建期从 `runtimeProgram.ts` 生成。
- * 字符串不受压缩器影响，因此 dev / 生产构建 / 导出 HTML 三条路径行为一致。
+ * 不能用 `Function.prototype.toString()` 在运行期拼函数源码：压缩后标识符会被改名，
+ * 运行时内联必然 `ReferenceError`。字符串常量不受压缩器影响，
+ * 因此 dev / 生产构建 / 导出 HTML 三条路径行为一致。
  */
 
 import { safeJsonForScript } from '../contract/jsonScript.js';

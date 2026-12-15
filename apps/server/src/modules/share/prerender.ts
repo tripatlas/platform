@@ -16,7 +16,7 @@
  *
  * 【只读门禁（R-4）】预渲染只用 `publicDto` 的白名单 DTO 作为输入，
  * 内容里**不含**任何编辑 / AI / 采纳入口，也不打 `data-eid` 锚点
- * （锚点是 M3 就地编辑在 DOM 侧加的，预渲染只输出渲染器的静态骨架）。
+ * （锚点由就地编辑在 DOM 侧添加，预渲染只输出渲染器的静态骨架）。
  *
  * 【安全】
  * - 带访问密码的链接**绝不预渲染正文**：只给「口令入口页」，
@@ -237,7 +237,7 @@ export function buildDescription(dto: PublicPlanDTO): string | null {
  * 构造「无内容」的极简状态页（口令入口 / 链接失效）。
  *
  * 【绝不带标题与摘要】失效链接若回显标题，等于把「某人的某个行程」泄漏给任何
- * 拿到旧链接（或从聊天记录里翻到）的人。
+ * 拿到链接（或从聊天记录里翻到）的人。
  *
  * @param options 状态文案。
  * @returns 完整 HTML。
@@ -284,7 +284,7 @@ export function createSharePageRouter(deps: SharePageDeps, logger: Logger): Rout
 
   router.get('/s/:token', async (req: Request, res: Response) => {
     const token = String(req.params['token'] ?? '');
-    /** 统一的「纯文本状态页」发送器（不缓存，避免旧标题被 CDN / 微信留存）。 */
+    /** 统一的「纯文本状态页」发送器（不缓存，避免状态页内容被 CDN / 微信留存）。 */
     const sendState = (status: number, title: string, message: string): void => {
       res.status(status);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');

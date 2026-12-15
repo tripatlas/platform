@@ -44,7 +44,7 @@ export interface MapInstance {
   /** 聚焦若干地点（沿用参考模板的 `fitZoom` 语义：两端必须都在视野内）。 */
   focus: (keys: string[]) => void;
   /**
-   * 按筛选收敛可见路段（还原参考设计的 `lines.setGeometries(show)`）。
+   * 按筛选收敛可见路段（对应 `lines.setGeometries(show)`）。
    * 老适配器没有实现时，MapView 退化为只挪镜头，不会崩。
    */
   applyFilter?: (filter: MapFilter | null) => void;
@@ -599,8 +599,8 @@ export function isMapConfigured(): boolean {
 /**
  * 示意图的展示名（**两档文案之一**）。
  *
- * 【为什么不再写「公开瓦片，免 key」】用户既不能配 key、也不关心底图来源，
- * 他只需要知道「这是示意图」还是「这是地图」。
+ * 【为什么不写「公开瓦片，免 key」】用户不能配 key、也不关心底图来源，
+ * 只需要知道「这是示意图」还是「这是地图」。
  */
 const SKETCH_BACKEND_LABEL = '示意图';
 

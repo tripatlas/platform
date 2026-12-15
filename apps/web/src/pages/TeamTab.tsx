@@ -73,7 +73,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   );
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteRole, setInviteRole] = useState<MemberRole>('participant');
-  /** 邀请链接生成结果（提交后展示，可复制；不再假装立刻多一个成员）。 */
+  /** 邀请链接生成结果（提交后展示、可复制；受邀者接受后才成为成员）。 */
   const [inviteResult, setInviteResult] = useState<InvitationResult | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -109,14 +109,14 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   } | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  /** 余额请求序号 + 目标：每次打开 / 关闭弹窗递增，旧请求回来时据此丢弃。 */
+  /** 余额请求序号 + 目标：每次打开 / 关闭弹窗递增，过期请求回来时据此丢弃。 */
   const removeRequestRef = useRef<{ seq: number; memberId: string | null }>({
     seq: 0,
     memberId: null,
   });
 
   const rows = members ?? [];
-  // 撤销的链接记录仍在服务端（审计可追溯），但不再出现在「可用分享链接」列表里。
+  // 撤销的链接记录保留在服务端，但不出现在「可用分享链接」列表里。
   const shareLinks = (links ?? []).filter((link) => !link.revoked);
   /** 读取错误（任一数据源失败都提示）。 */
   const loadError = membersError ?? linksError;
@@ -167,7 +167,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
     setRemoveError(null);
     try {
       const balances = await getSettlementBalances(planId);
-      // 目标已切换 / 弹窗已关闭时丢弃旧请求，避免把 A 的余额显示到 B 的弹窗上。
+      // 目标已切换 / 弹窗已关闭时丢弃过期请求，避免把 A 的余额显示到 B 的弹窗上。
       if (removeRequestRef.current.seq !== seq || removeRequestRef.current.memberId !== member.id) {
         return;
       }
@@ -427,7 +427,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                   </>
                 ) : (
                   <span className="ta-small ta-muted" style={{ flex: 1, minWidth: 0 }}>
-                    令牌创建于旧版本，无法恢复；撤销后重新创建即可获得可复制链接。
+                    令牌未存密文，无法恢复；撤销后重新创建即可获得可复制链接。
                   </span>
                 )}
                 {permissions.can('C13') ? (

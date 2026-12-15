@@ -139,7 +139,7 @@ export interface ItineraryVersionDetail extends ItineraryVersionSummary {
 }
 
 /**
- * 兼容既有 import（测试大量使用）；新代码优先用 Detail / Summary。
+ * 等价于 {@link ItineraryVersionDetail}；新代码优先显式使用 Detail / Summary。
  *
  * @deprecated 新代码请显式使用 {@link ItineraryVersionDetail} 或 {@link ItineraryVersionSummary}。
  */
@@ -151,7 +151,7 @@ export interface ShareLinkMeta {
   plan_id: string;
   /**
    * 令牌明文 —— 有 `share:manage` 能力的成员可读（服务端存加密密文，可随时复制同一 URL）。
-   * 匿名公开接口只按 token 哈希查找，**不会**反查或返回令牌。旧版本创建、未存密文的
+   * 匿名公开接口只按 token 哈希查找，**不会**反查或返回令牌。未存密文的
    * 链接为 `null`（需重新创建）。
    */
   token?: string | null;

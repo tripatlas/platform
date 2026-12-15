@@ -4,7 +4,7 @@
  * 【为什么是独立的一层，而不是 React 组件】
  * R-1 红线：行程内容只能由 `@tripatlas/shared/renderer` 产出并挂载，
  * React 侧不许"重画"行程 HTML。可编辑能力因此只能叠在**已挂载的真实 DOM** 上：
- * 渲染器已经在 M2 给节点打了稳定锚点 `data-eid`，本模块就只做三件事：
+ * 渲染器在节点上打稳定锚点 `data-eid`，本模块只做三件事：
  *
  * | 粒度 | 实现 |
  * |---|---|
@@ -170,7 +170,7 @@ export function attachInlineEdit(
 
     const dayNo = Number(card.getAttribute('data-d'));
     if (!Number.isInteger(dayNo) || dayNo < 1) return;
-    // 「+」挂在当天卡片页脚（行程改版后不再有单独的「看点」区块）。
+    // 「+」挂在当天卡片页脚（行程没有单独的「看点」区块）。
     const box = card.querySelector('.dayfoot');
     if (!box) return;
     if (box.querySelector(`[data-testid="${ADD_PLACE_TESTID}"]`)) return;
@@ -200,7 +200,7 @@ export function attachInlineEdit(
    * 重连观察器（装饰过程会改 DOM，先断开再改再连，避免自触发死循环）。
    *
    * 【为什么观察 `root` 而不是 `#daylist`】宿主每次换 data 都会把 `host.innerHTML`
-   * 整体替换 —— `#daylist` 会变成**另一个**元素，盯着旧节点的观察器再也收不到消息，
+   * 整体替换 —— `#daylist` 会变成**另一个**元素，盯着被替换节点的观察器再也收不到消息，
    * 于是「改完一处之后 + 按钮与可拖拽属性全没了」。根节点本身始终存在，盯它才可靠。
    */
   const reconnect = (): void => {

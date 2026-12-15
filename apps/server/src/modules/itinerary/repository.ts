@@ -20,7 +20,7 @@ export interface ItineraryVersionRow extends Row {
   source: string;
   import_level: string | null;
   import_report_json: string | null;
-  /** 版本备注（如「回退自 v3」）；迁移 006 之前的历史行读出来是 undefined。 */
+  /** 版本备注（如「回退自 v3」）；缺省时为 undefined。 */
   note: string | null;
   is_active: number;
   created_by: string | null;

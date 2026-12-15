@@ -21,7 +21,7 @@ export const TRIP_SCOPE = '.trip-render-host';
 
 /** 渲染产物。 */
 export interface TripRenderArtifacts {
-  /** 挂载到 DOM 的片段（已移除渲染器 CSS 块，样式改为注入到 `<head>`）。 */
+  /** 挂载到 DOM 的片段（渲染器 CSS 块已剥离，样式注入到 `<head>`）。 */
   fragment: string;
   /** 已加作用域的渲染器 CSS（含宿主布局修正）。 */
   scopedCss: string;
@@ -69,7 +69,7 @@ export function buildTripArtifacts(
   const tokensCss = extractStyleBlock(fragment, 'trip-tokens') ?? '';
   const rendererCss = extractStyleBlock(fragment, 'trip-css') ?? '';
 
-  // 渲染器 CSS 改为注入 <head> 并加作用域，避免污染 App 外壳。
+  // 渲染器 CSS 注入 <head> 并加作用域，避免污染 App 外壳。
   fragment = removeStyleBlock(fragment, 'trip-css');
 
   const scopedCss = scopeCss(rendererCss, TRIP_SCOPE);

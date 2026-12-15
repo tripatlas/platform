@@ -1,7 +1,7 @@
 /**
  * 计划详情页。
  * ---------------------------------------------------------------
- * 页级 Tab：行程 / 记账 / 团队（「在路上」已并入行程）。
+ * 页级 Tab：行程 / 记账 / 团队。
  * 行程 Tab 的内容**完全由同源渲染器产出**（见 `ItineraryTab`）。
  *
  * 【导航层级（三层，三种形态，永不同形相撞）】
@@ -11,10 +11,8 @@
  * L3 筛选 → 渲染器自带的**胶囊 chip**（日期）
  *
  * 【为什么版本切换与导入/导出在页头】
- * 它们原本占一行「工具条」，而那一行里的 D1..D9 与渲染器自己的日期 chip
- * 是同一状态的两套 UI —— 用户看到两个日期选择器，且只能点得动其中一个。
- * 现在工具条整行删除，行程外壳状态（`useTripShell`）提升到页头，
- * 由页头承载版本切换与导入/导出。
+ * 日期选择器只由渲染器自带 chip 提供；版本切换与导入/导出放在页头，
+ * 行程外壳状态（`useTripShell`）也提升到页头，避免多套同状态 UI。
  */
 
 import { useMemo, useState } from 'react';
@@ -114,8 +112,8 @@ export function PlanDetailPage(): JSX.Element {
    *
    * 【行为】已有可用链接就复制它（令牌对创建者一直可见），没有再创建一条，
    * 免得每次点「复制分享链接」都多出一条一次性链接。
-   * 【不再提供「下载单文件 HTML」】那份产物只由「和 AI 改」抽屉产出（见 R9.4），
-   * 用途是交给 AI 改，不是给人分发 —— 从菜单里撤掉入口，能力本身保留。
+   * 【下载单文件 HTML 只由「和 AI 改」抽屉产出】用途是交给 AI 改，
+   * 不放在分享菜单里。
    */
   const handleCopyShareLink = async (): Promise<void> => {
     setShareMenuAnchor(null);
@@ -205,7 +203,7 @@ export function PlanDetailPage(): JSX.Element {
             </Button>
           ) : null}
           {/*
-            「分享」取代了原来的「导出」：导出菜单里**只有**「复制分享链接」一项。
+            「分享」菜单里**只有**「复制分享链接」一项。
             按钮本身仍按 C04（全员可见）渲染，真正的创建 / 撤销权限由 C13 决定，
             无权限时菜单项置灰并给出说明（服务端同样强制）。
           */}
@@ -309,7 +307,7 @@ export function PlanDetailPage(): JSX.Element {
           onChange={(_event, next: DetailTab) => navigate(tabPath(next))}
           data-testid="detail-tabs"
         >
-          {/* 「在路上」已并入「行程」：同一个视图里既看当天怎么走，也能当场记一笔
+          {/* 「行程」视图既看当天怎么走，也能当场记一笔
               （节点上的「记一笔」写的是「记账」Tab 的同一份账单）。 */}
           <Tab label="行程" value="itinerary" />
           <Tab label="记账" value="expenses" />

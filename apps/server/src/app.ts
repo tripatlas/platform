@@ -145,7 +145,7 @@ export function createApp(context: AppContext): Express {
     }
   });
 
-  // H01 /api/health：兼容旧的运维探针（返回版本与驱动名，不含任何敏感信息）。
+  // H01 /api/health：运维探针（返回版本与驱动名，不含任何敏感信息）。
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
       ok: true,

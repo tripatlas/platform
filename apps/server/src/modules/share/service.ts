@@ -47,7 +47,7 @@ export interface ShareServiceDeps {
 export interface ShareLinkMeta {
   id: string;
   plan_id: string;
-  /** 明文令牌；旧版本创建、未存密文的链接为 null（需重新创建）。 */
+  /** 明文令牌；未存密文的链接为 null（需重新创建）。 */
   token: string | null;
   include_budget: boolean;
   show_members: boolean;

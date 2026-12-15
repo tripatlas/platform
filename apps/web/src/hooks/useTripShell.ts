@@ -6,7 +6,7 @@
  * - 历史版本**没有正文**，切到历史版本时才走 I02 按需拉详情；
  * - 两类请求**各自独立竞态序号**（`bundleSeqRef` 管 I01、`detailSeqRef` 管 I02），
  *   过期响应各自丢弃 —— 避免「保存后刷新列表」被「切版本触发详情」把 I01 的
- *   响应误判为过期而丢弃（那会让列表停留在旧数据、新版本不出现在切换器里）。
+ *   响应误判为过期而丢弃（那会让列表停留在过期数据、新版本不出现在切换器里）。
  *
  * 【筛选只有一份状态机】渲染器内部已维护筛选状态（只有日期）；React 侧通过
  * `applyRendererFilter()` 去**点击渲染器自己的 chip**，保证三视图永远同步。
@@ -248,7 +248,7 @@ export function useTripShell(
       setVersion(created);
       setActiveDetail(created);
       setActiveVersion(created);
-      // 让随后的 I01 把「当前选择」认成新版本，避免被自动纠偏弹回旧版。
+      // 让随后的 I01 把「当前选择」认成新版本，避免被自动纠偏回切到原查看版本。
       versionIdRef.current = created.id;
       await reload();
       setVersionId(created.id);

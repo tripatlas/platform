@@ -21,7 +21,7 @@
 | 组件库 | MUI 5（Emotion） |
 | 原子化样式 | Tailwind 3（**关闭 preflight**，见下方「样式」） |
 | 数据来源 | 服务端 REST（`VITE_API_BASE_URL`，留空即同源 `window.location.origin`） |
-| 会话存储 | `localStorage`（仅存登录令牌与用户，不含业务数据）。另有设备本地行程 UI 状态（`tripatlas.live.<planId>`：定位 / 出行方式 / 跳过 / 其他说明，兼容旧数据 `notes` → `others`），同样不含业务数据 |
+| 会话存储 | `localStorage`（仅存登录令牌与用户，不含业务数据）。另有设备本地行程 UI 状态（`tripatlas.live.<planId>`：定位 / 出行方式 / 跳过 / 其他说明），同样不含业务数据 |
 | 路由 | React Router 6 |
 | 测试 | Vitest 2 + Testing Library + jsdom |
 
@@ -118,7 +118,7 @@ apps/web/
     ├── shared-algorithm-parity.test.ts  本地算法与共享包逐位一致
     ├── id-space.test.tsx              id 空间回归（成员 id vs 平台用户 id）
     ├── app-e2e.test.tsx              在线模式端到端冒烟（假服务端跑完整应用）
-    ├── server-unreachable.test.tsx   服务端不可达 → 错误页 + 重试（不再降级本地）
+    ├── server-unreachable.test.tsx   服务端不可达 → 错误页 + 重试
     ├── repository-write-error.test.ts 写失败冒泡到页面（不静默吞错）
     ├── api-client-error.test.ts      传输层错误翻译（ApiError）
     ├── register.test.tsx             登录页的注册入口
@@ -159,7 +159,7 @@ npm run preview      # 预览 dist/
 | `VITE_AMAP_SECURITY_CODE` | 高德**安全密钥**（jscode）。2021-12-02 之后申请的 key **必须**配套，否则控制台报 `INVALID_USER_SCODE`、地图出不来；留空按「明文方式」不设置。 |
 | `VITE_TMAP_KEY` | 腾讯地图 JS API GL 的浏览器端 key。与 `VITE_AMAP_KEY` **必须二选一**。 |
 
-> **本节只描述 Web 端构建期变量。** 客户端仓（Capacitor）已移除 `VITE_API_BASE_URL`、改为登录页运行时输入 —— 两个宿主不同，不是同一变量既死又活。
+> **本节只描述 Web 端构建期变量。**
 
 ### 地图底图怎么配
 
@@ -200,7 +200,7 @@ npx vitest run test/app-e2e.test.tsx test/server-unreachable.test.tsx
 
 - **读**：页面经 `useAsyncData` 呈现 `loading / error`；失败给出「加载失败，请重试」+ 重试按钮。
 - **写**：所有写操作 `await` 服务端结果，失败**冒泡**到页面提示（Snackbar / 红条），
-  **不做静默吞错**（旧实现 `.catch(() => undefined)` 会让“看起来成功、其实没落库”的问题被掩盖）。
+  **不做静默吞错**：失败必须让用户看到，避免“看起来成功、其实没落库”。
 - **服务端不可达**：启动阶段的错误走应用级错误页 + 重试；页面内的读取失败走各页错误态。
 
 ---
@@ -281,9 +281,6 @@ npx vite-node scripts/generate-render-baseline.ts
 
 ---
 
-## 已知限制
+## 待办
 
-- **票据上传 / 成员邀请接受页 / 账单编辑弹窗**的界面尚未接入（对应的接口封装已就绪）。
-- **高德 / 腾讯 SDK 的真实加载路径未在 jsdom 中验证**（测试只覆盖降级路径与脚本 URL），真实地图需在浏览器里配置对应 key 后确认。
-- **像素级视觉门禁尚未建立**：已有结构级断言（DOM 与共享包产物逐字节一致）与响应式结构机检，但缺少真浏览器截图 / 溢出比对（需在 375/390/768/1024/1440 五档人工复核）。
-- **超管侧的「平台计划只读详情」**未接入界面。
+未完成能力与已知限制统一登记在仓库根 [TODO.md](../../TODO.md)，本文不另留清单。

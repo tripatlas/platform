@@ -699,7 +699,7 @@ describe('QA · 反证检查（无 React 重画路径）', () => {
     const allowed = new Set([
       'src/lib/tripRender.ts',
       'src/pages/PlanDetailPage.tsx',
-      // M6b：任务包（「和 AI 改」取材出口）只能经同源渲染器产出单文件 HTML，
+      // 任务包（「和 AI 改」取材出口）只能经同源渲染器产出单文件 HTML，
       // 是合法消费者；本文件只做数据层裁剪，绝不自造外壳。
       'src/lib/taskPackage.ts',
     ]);
