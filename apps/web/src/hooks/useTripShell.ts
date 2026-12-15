@@ -1,28 +1,36 @@
 /**
- * 行程外壳状态（版本 / 筛选 / 折叠 / 地图聚焦）。
+ * 行程外壳状态（版本分层 / 筛选 / 折叠 / 地图聚焦）。
  * ---------------------------------------------------------------
- * 【筛选只有一份状态机】
- * 渲染器内部（`@tripatlas/shared/renderer` 的运行时脚本）已经维护了
- * 「日期 / 方式筛选」的状态。React 侧**不另建一套**筛选状态机，
- * 而是通过 `applyRendererFilter()` 去**点击渲染器自己的 chip**，
- * 从而保证「时间轴 / 地图 / 行程列表」三者永远同步。
+ * 【版本分层（服务端契约）】
+ * - I01 一次取回**摘要列表 + 生效版本正文**（`active` 的 `data/phases` 内联在响应顶层）；
+ * - 历史版本**没有正文**，切到历史版本时才走 I02 按需拉详情；
+ * - 两类请求**各自独立竞态序号**（`bundleSeqRef` 管 I01、`detailSeqRef` 管 I02），
+ *   过期响应各自丢弃 —— 避免「保存后刷新列表」被「切版本触发详情」把 I01 的
+ *   响应误判为过期而丢弃（那会让列表停留在旧数据、新版本不出现在切换器里）。
+ *
+ * 【筛选只有一份状态机】渲染器内部已维护筛选状态；React 侧通过
+ * `applyRendererFilter()` 去**点击渲染器自己的 chip**，保证三视图永远同步。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { ItineraryVersion } from '../data/types';
-import { listVersions, restoreItineraryVersion } from '../data/repository';
+import type { ItineraryVersionDetail, ItineraryVersionSummary } from '../data/types';
+import {
+  getItineraryBundle,
+  getVersionDetail,
+  restoreItineraryVersion,
+} from '../data/repository';
 import { applyRendererFilter } from '../lib/tripRender';
 
 /** 行程外壳状态。 */
 export interface TripShellState {
-  /** 全部版本（按版本号倒序）。 */
-  versions: ItineraryVersion[];
-  /** 当前查看的版本。 */
-  version: ItineraryVersion | null;
-  /** 当前版本 id。 */
+  /** 全部版本摘要（按版本号倒序）。 */
+  versions: ItineraryVersionSummary[];
+  /** 当前查看的版本详情（历史版本按需加载；null = 尚未就绪）。 */
+  version: ItineraryVersionDetail | null;
+  /** 当前查看的版本 id。 */
   versionId: string | null;
-  /** 当前**生效**的版本（版本号最大的那条；回退也产生新版本，所以「最新即生效」）。 */
-  activeVersion: ItineraryVersion | null;
+  /** 当前**生效**的版本摘要（服务端 `is_active`）。 */
+  activeVersion: ItineraryVersionSummary | null;
   /** 是否正在查看历史版本（查看的 ≠ 生效的）。 */
   isViewingHistory: boolean;
   /** 正在落回退版本。 */
@@ -35,8 +43,10 @@ export interface TripShellState {
   collapsed: boolean;
   /** 需要聚焦的地点 key。 */
   focusKeys: string[];
-  /** 数据加载中。 */
+  /** 摘要列表加载中。 */
   loading: boolean;
+  /** 历史版本详情加载中。 */
+  detailLoading: boolean;
   /** 加载错误。 */
   error: Error | null;
 }
@@ -57,16 +67,21 @@ export interface TripShell {
   setCollapsed: (collapsed: boolean) => void;
   /** 请求地图聚焦若干地点。 */
   focusKeys: (keys: string[]) => void;
-  /** 切换版本（只改查看视角，不动真源）。 */
+  /** 切换版本（只改查看视角，不动真源；历史版本按需拉 I02）。 */
   selectVersion: (versionId: string) => void;
   /**
    * 把**当前查看的版本**设为当前 —— 落一个新版本（`source = 'restore'`）。
    *
-   * @returns 新版本；没有可回退的内容时返回 null
+   * @returns 新版本详情；没有可回退的内容时返回 null
    */
-  restoreCurrent: () => Promise<ItineraryVersion | null>;
-  /** 重新加载版本列表。 */
-  reload: () => void;
+  restoreCurrent: () => Promise<ItineraryVersionDetail | null>;
+  /**
+   * 重新加载摘要列表 + 生效版本（I01）。
+   *
+   * **真正可 `await`**：Promise 在 I01 完成（含 setState 落地）后才 resolve，
+   * 供「保存后先刷新列表再切到新版本」使用。
+   */
+  reload: () => Promise<void>;
 }
 
 /**
@@ -80,66 +95,107 @@ export function useTripShell(
   requestedVersionId?: string | null,
 ): TripShell {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [versions, setVersions] = useState<ItineraryVersion[]>([]);
+  const [versions, setVersions] = useState<ItineraryVersionSummary[]>([]);
+  const [version, setVersion] = useState<ItineraryVersionDetail | null>(null);
+  const [activeVersion, setActiveVersion] = useState<ItineraryVersionSummary | null>(null);
   const [versionId, setVersionId] = useState<string | null>(requestedVersionId ?? null);
+  /** 生效版本详情（I01 内联，切回 active 时零额外请求）。 */
+  const [activeDetail, setActiveDetail] = useState<ItineraryVersionDetail | null>(null);
   const [dayFilter, setDayFilterState] = useState<number | null>(null);
   const [modeFilter, setModeFilterState] = useState<string | null>(null);
   const [collapsed, setCollapsedState] = useState(false);
   const [focusKeys, setFocusKeys] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [nonce, setNonce] = useState(0);
 
-  /** 加载版本列表。 */
-  useEffect(() => {
+  /** I01 竞态序号（只与自己的上一次请求比较）。 */
+  const bundleSeqRef = useRef(0);
+  /** I02 竞态序号（只与自己的上一次请求比较）。 */
+  const detailSeqRef = useRef(0);
+  /** 最新 `versionId`（供 I01 选择目标版本时读取，避免把它塞进依赖）。 */
+  const versionIdRef = useRef<string | null>(versionId);
+  versionIdRef.current = versionId;
+  /** 生效版本详情的最新值（供详情 effect 读取，避免把对象引用放进依赖）。 */
+  const activeDetailRef = useRef<ItineraryVersionDetail | null>(activeDetail);
+  activeDetailRef.current = activeDetail;
+
+  /** 加载摘要列表 + 生效版本正文（I01）。返回的 Promise 在请求 + 落地后 resolve。 */
+  const loadBundle = useCallback(async (): Promise<void> => {
     if (!planId) {
       setVersions([]);
-      return undefined;
+      setActiveVersion(null);
+      setActiveDetail(null);
+      setVersion(null);
+      setVersionId(null);
+      setLoading(false);
+      setError(null);
+      return;
     }
-    let cancelled = false;
+    const seq = ++bundleSeqRef.current;
     setLoading(true);
     setError(null);
-    void listVersions(planId)
-      .then((rows) => {
-        if (cancelled) return;
-        setVersions(rows);
+    try {
+      const bundle = await getItineraryBundle(planId);
+      if (seq !== bundleSeqRef.current) return;
+      setVersions(bundle.versions);
+      setActiveVersion(bundle.active);
+      setActiveDetail(bundle.activeDetail);
+      // 目标 id = 当前仍有效的选择 > 生效版本 > 最新版本。
+      const current = versionIdRef.current;
+      const stillValid = current !== null && bundle.versions.some((item) => item.id === current);
+      const target = stillValid ? current : (bundle.active?.id ?? bundle.versions[0]?.id ?? null);
+      setVersionId(target);
+    } catch (cause) {
+      if (seq !== bundleSeqRef.current) return;
+      setError(cause instanceof Error ? cause : new Error(String(cause)));
+    } finally {
+      if (seq === bundleSeqRef.current) setLoading(false);
+    }
+  }, [planId]);
+
+  // planId 变化自然触发一次加载（`loadBundle` 依赖 planId）。
+  useEffect(() => {
+    void loadBundle();
+  }, [loadBundle]);
+
+  /** 路由指定版本变化时同步（仅当确有该值）。 */
+  useEffect(() => {
+    if (requestedVersionId) setVersionId(requestedVersionId);
+  }, [requestedVersionId]);
+
+  /** 解析当前查看版本的详情：生效版本走内联，历史版本走 I02。 */
+  const activeId = activeVersion?.id ?? null;
+  useEffect(() => {
+    if (!planId || !versionId) {
+      setVersion(null);
+      setDetailLoading(false);
+      return undefined;
+    }
+    // 生效版本：直接用内联详情，零额外请求。
+    if (activeId && versionId === activeId && activeDetailRef.current) {
+      setVersion(activeDetailRef.current);
+      setDetailLoading(false);
+      return undefined;
+    }
+    const seq = ++detailSeqRef.current;
+    setDetailLoading(true);
+    void getVersionDetail(planId, versionId)
+      .then((detail) => {
+        if (seq !== detailSeqRef.current) return;
+        setVersion(detail);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause : new Error(String(cause)));
+        if (seq !== detailSeqRef.current) return;
+        setError(cause instanceof Error ? cause : new Error(String(cause)));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (seq === detailSeqRef.current) setDetailLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [planId, nonce]);
-
-  // 路由指定的版本优先；否则取最新版本。
-  const version = useMemo(() => {
-    if (versions.length === 0) return null;
-    if (versionId) {
-      const found = versions.find((item) => item.id === versionId);
-      if (found) return found;
-    }
-    return versions[0] ?? null;
-  }, [versions, versionId]);
-
-  /**
-   * 生效版本 = 版本号最大的那条。
-   *
-   * 【为什么这样定义】R1 要求「回退不原地改、而是产生新版本」，因此
-   * 「最新」与「生效」永远同一条 —— 不需要再单独存一份 `is_active`。
-   */
-  const activeVersion = versions[0] ?? null;
-
-  // 当前生效版本变化时，自动切到它（除非用户显式选了别的版本）。
-  useEffect(() => {
-    if (!version) return;
-    if (versionId && versions.some((item) => item.id === versionId)) return;
-    setVersionId(version.id);
-  }, [version, versionId, versions]);
+    return undefined;
+    // 只在「看哪一版」或「生效版本 id」变化时重取；`activeDetail` 对象换身份不触发。
+  }, [planId, versionId, activeId]);
 
   /** 把筛选动作转发给渲染器（点击渲染器自己的 chip）。 */
   const pushFilter = useCallback((day: number | null, mode: string | null): void => {
@@ -195,37 +251,47 @@ export function useTripShell(
     setVersionId(nextId);
   }, []);
 
-  const restoreCurrent = useCallback(async (): Promise<ItineraryVersion | null> => {
+  /** 重新加载摘要列表 + 生效版本（真 `await`：I01 完成后再 resolve）。 */
+  const reload = useCallback((): Promise<void> => loadBundle(), [loadBundle]);
+
+  const restoreCurrent = useCallback(async (): Promise<ItineraryVersionDetail | null> => {
     if (!planId || !version) return null;
     setRestoring(true);
     try {
+      // I03 直接返回新版本详情（已生效）：先顶上，避免中间闪回。
       const created = await restoreItineraryVersion(planId, version);
-      // 一次拿到新列表再切过去：否则中间会有一帧「版本 id 不在列表里」，
-      // 自动纠偏逻辑会把选中项弹回旧的最新版本。
-      const rows = await listVersions(planId);
-      setVersions(rows);
+      setVersion(created);
+      setActiveDetail(created);
+      setActiveVersion(created);
+      // 让随后的 I01 把「当前选择」认成新版本，避免被自动纠偏弹回旧版。
+      versionIdRef.current = created.id;
+      await reload();
       setVersionId(created.id);
       return created;
     } finally {
       setRestoring(false);
     }
-  }, [planId, version]);
+  }, [planId, version, reload]);
 
-  const reload = useCallback(() => setNonce((value) => value + 1), []);
+  const isViewingHistory = useMemo(
+    () => Boolean(version && activeVersion && version.id !== activeVersion.id),
+    [version, activeVersion],
+  );
 
   return {
     state: {
       versions,
       version,
-      versionId: version?.id ?? null,
+      versionId,
       activeVersion,
-      isViewingHistory: Boolean(version && activeVersion && version.id !== activeVersion.id),
+      isViewingHistory,
       restoring,
       dayFilter,
       modeFilter,
       collapsed,
       focusKeys,
       loading,
+      detailLoading,
       error,
     },
     hostRef,

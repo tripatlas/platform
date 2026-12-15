@@ -52,25 +52,34 @@ function coverOf(id: string): string {
 export function PlanListPage(): JSX.Element {
   const navigate = useNavigate();
   const [sort, setSort] = useState<'created_at' | 'start_date'>('created_at');
-  const { data, loading, reload } = useAsyncData<PlanSummary[]>(
+  const { data, loading, reload, error } = useAsyncData<PlanSummary[]>(
     () => listPlans(sort),
     [sort],
   );
   const [undoId, setUndoId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   /** 软删除计划（10 秒内可撤销）。 */
   const handleDelete = async (planId: string): Promise<void> => {
-    await deletePlan(planId);
-    setUndoId(planId);
-    await reload();
+    try {
+      await deletePlan(planId);
+      setUndoId(planId);
+      await reload();
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : '删除计划失败');
+    }
   };
 
   /** 撤销删除。 */
   const handleUndo = async (): Promise<void> => {
     if (!undoId) return;
-    await restorePlan(undoId);
-    setUndoId(null);
-    await reload();
+    try {
+      await restorePlan(undoId);
+      setUndoId(null);
+      await reload();
+    } catch (cause) {
+      setDeleteError(cause instanceof Error ? cause.message : '撤销删除失败');
+    }
   };
 
   const count = data?.length ?? 0;
@@ -112,6 +121,19 @@ export function PlanListPage(): JSX.Element {
         </div>
       </div>
 
+      {error && !data ? (
+        <div
+          className="ta-notice ta-notice--danger"
+          data-testid="plan-list-error"
+          style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+        >
+          <span style={{ flex: 1 }}>加载失败：{error.message}</span>
+          <Button size="small" variant="outlined" onClick={() => reload()} data-testid="plan-list-retry">
+            重试
+          </Button>
+        </div>
+      ) : null}
+
       {loading && !data ? (
         <div className="ta-plangrid">
           {[0, 1, 2].map((i) => (
@@ -148,6 +170,18 @@ export function PlanListPage(): JSX.Element {
         action={
           <Button color="inherit" size="small" onClick={() => void handleUndo()}>
             撤销
+          </Button>
+        }
+      />
+
+      <Snackbar
+        open={deleteError !== null}
+        autoHideDuration={6000}
+        onClose={() => setDeleteError(null)}
+        message={deleteError ?? ''}
+        action={
+          <Button color="inherit" size="small" onClick={() => setDeleteError(null)}>
+            关闭
           </Button>
         }
       />
@@ -207,7 +241,6 @@ function PlanCard({ plan, onDelete }: { plan: PlanSummary; onDelete: () => void 
 
         <div className="ta-plancard__meta">
           <Chip size="small" label={MEMBER_ROLE_LABELS[plan.my_role]} variant="outlined" />
-          <Chip size="small" label="已同步" color="success" variant="outlined" />
           <span className="ta-muted ta-small">
             {plan.date_from && plan.date_to ? `${plan.date_from} → ${plan.date_to}` : '出发日期待定'}
           </span>

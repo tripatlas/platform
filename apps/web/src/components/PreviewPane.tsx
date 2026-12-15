@@ -18,7 +18,7 @@ import { renderTripDocumentHtml } from '../lib/tripRender';
 import { TripSurface } from './TripSurface';
 import { SandboxPreview } from './SandboxPreview';
 import type { DraftView } from '../api/drafts';
-import type { ItineraryVersion } from '../data/types';
+import type { ItineraryVersionDetail } from '../data/types';
 
 /** 预览视图。 */
 type ViewMode = 'after' | 'before' | 'slider';
@@ -30,8 +30,8 @@ type Side = 'base' | 'after';
 export interface PreviewPaneProps {
   /** 草稿（改后内容 + 影响范围）。 */
   draft: DraftView;
-  /** 基准版本（改前内容）；为 null 表示基准已被删除，只能看改后。 */
-  baseVersion: ItineraryVersion | null;
+  /** 基准版本详情（改前内容）；为 null 表示基准已被删除，只能看改后。 */
+  baseVersion: ItineraryVersionDetail | null;
 }
 
 /** 高亮元素的临时类名（用 outline 呈现，不改变布局）。 */

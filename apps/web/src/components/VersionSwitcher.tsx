@@ -9,12 +9,12 @@
  * （`source = 'restore'`，`note = 回退自 vN`），而不是原地回退。
  */
 
-import type { ItineraryVersion } from '../data/types';
+import type { ItineraryVersionSummary } from '../data/types';
 
 /** 版本切换器属性。 */
 export interface VersionSwitcherProps {
-  /** 全部版本（按版本号倒序）。 */
-  versions: ItineraryVersion[];
+  /** 全部版本摘要（按版本号倒序）。 */
+  versions: ItineraryVersionSummary[];
   /** 当前查看的版本 id。 */
   currentVersionId: string | null;
   /** 当前生效的版本 id（版本号最大那条）。 */

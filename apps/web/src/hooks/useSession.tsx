@@ -1,8 +1,8 @@
 /**
  * 会话上下文。
  * ---------------------------------------------------------------
- * - 启动时先 `initDataLayer()`（探测后端 → 决定 local / remote 模式 → 本地模式播种 fixture），
- *   再恢复会话；
+ * - 启动时 `restoreSession()`：读本地 token → `GET /api/me` 校验并刷新用户；
+ *   `401` 清会话回登录页；服务端不可达 → 暴露 `error`（应用级错误页 + 重试）。
  * - 平台级角色（`super_admin`）与计划内角色（owner/admin/participant）
  *   是**两套独立概念**，不可互相推导。
  */
@@ -16,26 +16,22 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { getDataMode, initDataLayer, type DataMode } from '../data/repository';
 import {
-  loadSession,
+  restoreSession,
   signIn as doSignIn,
   signOut as doSignOut,
   signUp as doSignUp,
   type SignUpInput,
 } from '../data/session';
-import { applySession, setAuthToken } from '../api/client';
 import type { Session } from '../data/types';
 
 /** 会话上下文值。 */
 export interface SessionContextValue {
   /** 当前会话（未登录为 null）。 */
   session: Session | null;
-  /** 初始化中（探测后端 + 恢复会话）。 */
+  /** 初始化中（恢复会话 + 校验令牌）。 */
   loading: boolean;
-  /** 数据层模式。 */
-  mode: DataMode;
-  /** 初始化失败时的错误信息（**非 null 表示数据层不可用**）。 */
+  /** 初始化失败时的错误（**非 null 表示服务端不可达 / 令牌校验异常**）。 */
   error: Error | null;
   /** 是否为平台级超级管理员。 */
   isSuperAdmin: boolean;
@@ -45,7 +41,7 @@ export interface SessionContextValue {
   signUp: (input: SignUpInput) => Promise<void>;
   /** 登出。 */
   signOut: () => Promise<void>;
-  /** 重新初始化数据层（后端恢复后可用）。 */
+  /** 重新初始化会话（应用级错误页「重试」按钮调用）。 */
   refresh: () => Promise<void>;
 }
 
@@ -55,22 +51,18 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }): JSX.Element {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const [mode, setMode] = useState<DataMode>('local');
   const [error, setError] = useState<Error | null>(null);
 
   /**
-   * 初始化数据层并恢复会话。
+   * 恢复会话。
    *
-   * 【健壮性】任何一步失败都**不能**让 App 永久卡在转圈 ——
-   * 必须把错误暴露出来并给出重试入口。
+   * 【健壮性】任何失败都**不能**让 App 永久卡在转圈 —— 必须把错误暴露出来
+   * 并给出重试入口（`refresh`）。
    */
   const bootstrap = useCallback(async (): Promise<void> => {
     setError(null);
     try {
-      await initDataLayer();
-      setMode(getDataMode());
-      const restored = await loadSession();
-      if (restored) applySession(restored);
+      const restored = await restoreSession();
       setSession(restored);
     } catch (cause) {
       setError(cause instanceof Error ? cause : new Error(String(cause)));
@@ -80,34 +72,22 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      await bootstrap();
-      if (cancelled) return;
-    })();
-    return () => {
-      cancelled = true;
-    };
+    void bootstrap();
   }, [bootstrap]);
 
   /** 登录。 */
   const signIn = useCallback(async (email: string, password: string): Promise<void> => {
-    const next = await doSignIn(email, password);
-    applySession(next);
-    setSession(next);
+    setSession(await doSignIn(email, password));
   }, []);
 
   /** 注册（成功后自动登录）。 */
   const signUp = useCallback(async (input: SignUpInput): Promise<void> => {
-    const next = await doSignUp(input);
-    applySession(next);
-    setSession(next);
+    setSession(await doSignUp(input));
   }, []);
 
   /** 登出。 */
   const signOut = useCallback(async (): Promise<void> => {
     await doSignOut();
-    setAuthToken(null);
     setSession(null);
   }, []);
 
@@ -115,7 +95,6 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
     () => ({
       session,
       loading,
-      mode,
       error,
       isSuperAdmin: session?.user.platform_role === 'super_admin',
       signIn,
@@ -123,7 +102,7 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
       signOut,
       refresh: bootstrap,
     }),
-    [session, loading, mode, error, signIn, signUp, signOut, bootstrap],
+    [session, loading, error, signIn, signUp, signOut, bootstrap],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

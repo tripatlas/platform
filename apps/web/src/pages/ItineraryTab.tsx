@@ -81,14 +81,20 @@ export function ItineraryTab({
   /** 只有拿到 `C03` 才出现编辑能力（participant / 匿名访客完全无感）。 */
   const enabled = permissions.can('C03');
 
-  /** 落库成功后刷新版本列表（切版本 / 顶部提示都依赖它）。 */
+  /** 落库成功后刷新版本列表，再切到新版本（顺序不能反，否则会被自动纠偏弹回）。 */
   const reload = shell.reload;
+  const selectVersion = shell.selectVersion;
 
   const editing = useItineraryEditing({
     planId,
     version,
     enabled,
-    onSaved: () => reload(),
+    onSaved: (saved) => {
+      void (async () => {
+        await reload();
+        selectVersion(saved.id);
+      })();
+    },
   });
 
   const [selected, setSelected] = useState<SelectedPlace | null>(null);

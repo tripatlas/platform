@@ -15,10 +15,7 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import Tooltip from '@mui/material/Tooltip';
 import { useSession } from '../hooks/useSession';
-import { useSyncEngine } from '../hooks/useSyncEngine';
 import { Icon, type IconName } from './Icon';
 
 /** 应用外壳属性。 */
@@ -41,10 +38,9 @@ const NAV: ReadonlyArray<{ to: string; label: string; icon: IconName; match: str
 
 /** 应用外壳。 */
 export function AppShell({ children, flush = false, actions, title }: AppShellProps): JSX.Element {
-  const { session, isSuperAdmin, signOut, mode } = useSession();
+  const { session, isSuperAdmin, signOut } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const sync = useSyncEngine(null);
 
   const isActive = (match: string): boolean => location.pathname.startsWith(match);
   const initial = (session?.user.display_name ?? '游').trim().slice(0, 1);
@@ -82,30 +78,6 @@ export function AppShell({ children, flush = false, actions, title }: AppShellPr
         <div className="ta-topbar__spacer" />
 
         {actions}
-
-        {sync.pending > 0 ? (
-          <Tooltip title={`${sync.pending} 条离线修改待同步`}>
-            <Chip
-              size="small"
-              label={`待同步 ${sync.pending}`}
-              color="warning"
-              variant="outlined"
-              data-testid="sync-pending-chip"
-            />
-          </Tooltip>
-        ) : null}
-
-        <Tooltip
-          title={mode === 'remote' ? '已连接后端' : '后端未就绪 · 本地模式（数据存本机浏览器）'}
-        >
-          <Chip
-            size="small"
-            label={mode === 'remote' ? '已同步' : '本地模式'}
-            color={mode === 'remote' ? 'success' : 'default'}
-            variant="outlined"
-            data-testid="data-mode-chip"
-          />
-        </Tooltip>
 
         {session ? (
           <>

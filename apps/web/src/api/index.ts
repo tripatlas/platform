@@ -8,7 +8,6 @@
  * - `expenses`  —— 账单与票据
  * - `members`   —— 成员
  * - `share`     —— 分享
- * - `sync`      —— 离线同步
  * - `admin`     —— 平台管理
  *
  * 本文件只做**再导出**，不产生第二份实现。
@@ -20,5 +19,4 @@ export * from './itinerary';
 export * from './expenses';
 export * from './members';
 export * from './share';
-export * from './sync';
 export * from './admin';

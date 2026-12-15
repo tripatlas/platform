@@ -14,10 +14,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import CircularProgress from '@mui/material/CircularProgress';
 import { draftsApi, type DraftView } from '../api/drafts';
-import { listVersions } from '../data/repository';
+import { getVersionDetail, listVersions } from '../data/repository';
 import { DraftReview } from '../components/DraftReview';
 import { PreviewPane } from '../components/PreviewPane';
-import type { ItineraryVersion } from '../data/types';
+import type { ItineraryVersionDetail, ItineraryVersionSummary } from '../data/types';
 
 /** 草稿评审页。 */
 export function DraftReviewPage(): JSX.Element {
@@ -25,7 +25,9 @@ export function DraftReviewPage(): JSX.Element {
   const navigate = useNavigate();
 
   const [draft, setDraft] = useState<DraftView | null>(null);
-  const [versions, setVersions] = useState<ItineraryVersion[]>([]);
+  const [versions, setVersions] = useState<ItineraryVersionSummary[]>([]);
+  /** 基准版本详情（改前内容）：先由摘要按 `version_no` 命中，再取 I02 详情。 */
+  const [baseVersion, setBaseVersion] = useState<ItineraryVersionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,19 +36,24 @@ export function DraftReviewPage(): JSX.Element {
 
   const previewRef = useRef<HTMLDivElement>(null);
 
-  /** 加载草稿 + 版本列表。 */
+  /** 加载草稿 + 版本摘要 + 基准版本详情。 */
   const load = useCallback(async (): Promise<void> => {
     if (!draftId) return;
     setLoading(true);
     setLoadError(null);
+    setBaseVersion(null);
     try {
       const next = await draftsApi.get(draftId);
       setDraft(next);
       if (planId) {
-        try {
-          setVersions(await listVersions(planId));
-        } catch {
-          setVersions([]);
+        const summaries = await listVersions(planId);
+        setVersions(summaries);
+        // 摘要里找 `version_no === base_version_no` 的那条，再取 I02 详情。
+        const baseSummary = summaries.find(
+          (version) => version.version_no === next.base_version_no,
+        );
+        if (baseSummary) {
+          setBaseVersion(await getVersionDetail(planId, baseSummary.id));
         }
       }
     } catch (cause) {
@@ -59,12 +66,6 @@ export function DraftReviewPage(): JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
-
-  /** 基准版本（改前）。 */
-  const baseVersion = useMemo<ItineraryVersion | null>(() => {
-    if (!draft) return null;
-    return versions.find((version) => version.version_no === draft.base_version_no) ?? null;
-  }, [draft, versions]);
 
   /** 当前最新版本号（用于和基准对比）。 */
   const currentVersionNo = useMemo<number | null>(() => {

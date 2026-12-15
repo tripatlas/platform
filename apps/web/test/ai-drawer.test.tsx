@@ -57,6 +57,7 @@ function makeMaterialPermissions(): Permissions {
     canDeleteExpense: () => false,
     members: [],
     loading: false,
+    error: null,
     refresh: async () => undefined,
   };
 }

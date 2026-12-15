@@ -94,6 +94,7 @@ export function makeVersion(trip: TripData, versionNo = 1): ItineraryVersion {
     phases: [],
     created_at: '2031-05-01T00:00:00.000Z',
     source: 'import',
+    is_active: true,
   };
 }
 
@@ -139,6 +140,7 @@ export function makePermissions(allowed: boolean, role: Permissions['role'] = 'o
     canDeleteExpense: () => false,
     members: [],
     loading: false,
+    error: null,
     refresh: async () => undefined,
   };
 }
@@ -162,6 +164,7 @@ export function makeShell(version: ItineraryVersion): TripShell {
     collapsed: false,
     focusKeys: [],
     loading: false,
+    detailLoading: false,
     error: null,
   };
   return {
@@ -174,7 +177,7 @@ export function makeShell(version: ItineraryVersion): TripShell {
     focusKeys: () => undefined,
     selectVersion: () => undefined,
     restoreCurrent: async () => null,
-    reload: () => undefined,
+    reload: async () => undefined,
   };
 }
 

@@ -47,6 +47,8 @@ export interface Permissions {
   myMemberId?: string;
   /** 权限数据加载中。 */
   loading: boolean;
+  /** 成员/权限读取错误（非 null 时页面应提示并允许重试，**不要**静默清空后让按钮消失）。 */
+  error: Error | null;
   /** 重新拉取成员（权限变更的实时感知）。 */
   refresh: () => Promise<void>;
 }
@@ -83,21 +85,29 @@ export function usePermissions(planId: string | null, ownerUserId?: string): Per
   const { session, isSuperAdmin } = useSession();
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
 
   /** 当前登录用户的平台 id（与计划内角色无关，仅用于「是不是我」的判定）。 */
   const currentUserId = session?.user.id ?? '';
 
-  /** 拉取成员列表。 */
+  /**
+   * 拉取成员列表。
+   *
+   * 【失败不静默】读取失败时置 `error`（页面显示可重试的警告），
+   * 而不是把成员清空 —— 清空会让所有按钮凭空消失，用户以为「权限没了」。
+   */
   const refresh = useCallback(async (): Promise<void> => {
     if (!planId) {
       setMembers([]);
+      setError(null);
       return;
     }
     setLoading(true);
     try {
       setMembers(await listMembers(planId));
-    } catch {
-      setMembers([]);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause : new Error(String(cause)));
     } finally {
       setLoading(false);
     }
@@ -166,6 +176,7 @@ export function usePermissions(planId: string | null, ownerUserId?: string): Per
     members,
     ...(myMemberId ? { myMemberId } : {}),
     loading,
+    error,
     refresh,
   };
 }

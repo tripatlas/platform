@@ -14,7 +14,6 @@ import { useNavigate } from 'react-router-dom';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import { createPlan } from '../data/repository';
-import { useSession } from '../hooks/useSession';
 import type { PlanForm } from '../data/types';
 
 /** 只填名称时的最小表单（其余字段留空，由「资料补充」页补）。 */
@@ -34,7 +33,6 @@ function minimalForm(title: string): PlanForm {
 /** 新建计划页。 */
 export function PlanFormPage(): JSX.Element {
   const navigate = useNavigate();
-  const { session } = useSession();
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +47,7 @@ export function PlanFormPage(): JSX.Element {
     setBusy(true);
     setError(null);
     try {
-      const plan = await createPlan(minimalForm(trimmed), session?.user.id ?? 'local-user');
+      const plan = await createPlan(minimalForm(trimmed));
       navigate(`/plans/${plan.id}/profile`, { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

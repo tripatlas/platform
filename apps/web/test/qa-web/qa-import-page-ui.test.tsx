@@ -1,35 +1,18 @@
 /**
  * QA 独立复核 · 导入页端到端 UI（任务 C 的 UI 层收口）。
  * ---------------------------------------------------------------
- * 走完整链路：登录态 → 导入页 → 粘贴 AI 产出的 HTML → 点「解析」
+ * 走完整链路：导入页 → 粘贴 AI 产出的 HTML → 点「解析」
  * → 断言预检面板里**恰好 2 条**待确认，且 8 条 CONTENT_TRANSIT_MISSING
  * **一条都不刷屏**。
  *
- * 【与后台无关的设置】
- * - `fetch` 被 stub 成失败 → 数据层稳定落在「本地模式」；
- * - 本地库的播种标记被预先置位 → 不依赖 fixture 播种路径
- *   （QA 复核期间源码侧发生过一次 fixture 并发改名）。
+ * 【数据层】服务端直读；解析全程在浏览器端完成，本用例只验证「识别 + 预检面板」，
+ * 用 `fakeServer` 置为离线让数据请求快速失败即可（不触达采纳）。
  */
 
-import 'fake-indexeddb/auto';
 import { describe, expect, it, vi, beforeAll, afterEach } from 'vitest';
 
-/**
- * 【超时上限】本文件部分用例会渲染完整页面 + 读写 IndexedDB，
- * 在 CI 满负载下可能超过 vitest 默认的单用例 5 秒上限而被误判为失败
- * （实测在并行负载下会出现整片 `timed out in 5000ms`，单独重跑则全绿）。
- *
- * 这里在**模块级**放宽到 30s —— 只影响本文件。
- * ⚠️ 两点注意：
- *  1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
- *     早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
- *  2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
- *     用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
- *
- * 配置层 `vite.config.ts` 里另有一层项目级 30s 兜底（全仓生效），两者语义一致、不冲突。
- */
+/** 渲染完整页面 + 真实 fetch 桩，CI 满负载下放宽到 30s（模块级，仅本文件）。 */
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
-
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -37,9 +20,9 @@ import { parseImport } from '@tripatlas/shared/parser';
 import { migrateLegacy } from '@tripatlas/shared/migrate';
 import { renderTripHtml } from '@tripatlas/shared/renderer';
 import type { LegacyBundle } from '@tripatlas/shared/migrate';
-import { db } from '../../src/data/db';
 import { SessionProvider } from '../../src/hooks/useSession';
 import { ImportPage } from '../../src/pages/ImportPage';
+import { fakeServer } from '../support/fakeServer';
 
 /* ── 参考 fixture（路径不写死） ── */
 
@@ -62,32 +45,15 @@ const trip = migrateLegacy(legacy, {
 });
 const aiHtml = renderTripHtml(trip);
 
-/** 预置会话与播种标记，让导入页在本地模式下可直接使用。 */
-beforeAll(async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => {
-      throw new Error('QA: 后端不可用（本地模式）');
-    }),
-  );
-  await db.settings.put({
-    key: 'session:v1',
-    value: {
-      token: 'local_qa',
-      user: {
-        id: 'u_qa',
-        email: 'qa@example.com',
-        display_name: 'QA',
-        platform_role: 'user',
-        status: 'active',
-        created_at: '2027-01-01T00:00:00.000Z',
-      },
-    },
-  });
+/** 数据请求快速失败即可（本用例只验证识别 + 预检面板，不触达采纳）。 */
+beforeAll(() => {
+  fakeServer.install();
+  fakeServer.reset();
+  fakeServer.setOffline(true);
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
+  fakeServer.uninstall();
 });
 
 describe('QA · 导入页端到端：L1 静默不刷屏', () => {

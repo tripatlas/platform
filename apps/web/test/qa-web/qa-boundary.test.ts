@@ -11,25 +11,14 @@
  *          于是 `2^53` 这类已经**静默丢精度**的整数会被放行。
  */
 
-import 'fake-indexeddb/auto';
-import { describe, expect, it, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 /**
- * 【超时上限】本文件部分用例会渲染完整页面 + 读写 IndexedDB，
- * 在 CI 满负载下可能超过 vitest 默认的单用例 5 秒上限而被误判为失败
- * （实测在并行负载下会出现整片 `timed out in 5000ms`，单独重跑则全绿）。
- *
+ * 【超时上限】本文件部分用例会渲染完整页面 + 真实 fetch 桩，
+ * 在 CI 满负载下可能超过 vitest 默认的单用例 5 秒上限而被误判为失败。
  * 这里在**模块级**放宽到 30s —— 只影响本文件。
- * ⚠️ 两点注意：
- *  1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
- *     早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
- *  2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
- *     用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
- *
- * 配置层 `vite.config.ts` 里另有一层项目级 30s 兜底（全仓生效），两者语义一致、不冲突。
  */
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
-
 
 import { migrateLegacy } from '@tripatlas/shared/migrate';
 import { summarizeBudget } from '@tripatlas/shared/budget';
@@ -38,8 +27,9 @@ import { settle, splitEqual, personalStats } from '@tripatlas/shared/split';
 import { validateTripData } from '@tripatlas/shared/parser';
 import type { LegacyBundle } from '@tripatlas/shared/migrate';
 import type { Expense, Member } from '@tripatlas/shared/types';
-import { db } from '../../src/data/db';
 import { listPlans } from '../../src/data/repository';
+import { persistSession } from '../../src/data/session';
+import { fakeServer } from '../support/fakeServer';
 
 /* ── 参考样例（路径不写死） ── */
 
@@ -92,26 +82,6 @@ const MEMBERS: Member[] = [
   },
 ];
 
-beforeAll(() => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => {
-      throw new Error('QA: 后端不可用（本地模式）');
-    }),
-  );
-});
-
-beforeEach(async () => {
-  await db.plans.clear();
-  await db.itineraryVersions.clear();
-  await db.members.clear();
-  await db.settings.clear();
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe('QA · 边界 · 0 人', () => {
   it('人数为 0 时，预算汇总必须抛错而不是静默产出 NaN', () => {
     expect(() => summarizeBudget(trip.budget_items, 0)).toThrow();
@@ -142,35 +112,49 @@ describe('QA · 边界 · 0 人', () => {
       '人数为 0 若被判为 blocking，导入会被拦住，问题就不存在了',
     ).toBe(true);
 
-    // 2) 数据层层面：把这份行程存进本地库
-    await db.plans.put({
-      id: PLAN_ID,
-      title: '合成样例 · 九日虚构',
-      origin: '杭州',
-      destinations: ['云岭'],
-      date_from: '2031-05-01',
-      date_to: '2031-05-09',
-      travelers: 3,
-      preferences: [],
-      member_roles: [],
-      accommodation_standard: '舒适',
-      notes: '',
-      owner_user_id: 'u1',
-      created_at: NOW,
-      updated_at: NOW,
+    // 2) 数据层：服务端造一份 headcount=0（且版本正文 travelers=0）的计划
+    fakeServer.install();
+    fakeServer.reset();
+    const { token, user } = fakeServer.loginAs('edge@example.com');
+    persistSession({ token, user });
+    fakeServer.seed({
+      plans: [
+        {
+          id: PLAN_ID,
+          owner_user_id: user.id,
+          name: '合成样例 · 九日虚构',
+          origin: '杭州',
+          destinations: ['云岭'],
+          headcount: 0,
+          start_date: '2031-05-01',
+          end_date: '2031-05-09',
+          preferences: { tags: [] },
+          revision: 1,
+          status: 'active',
+          created_at: NOW,
+          updated_at: NOW,
+        },
+      ],
+      versions: [
+        {
+          id: 'iv_zero_travelers',
+          plan_id: PLAN_ID,
+          version_no: 1,
+          source: 'import',
+          fingerprint: 'fp1',
+          contract_version: '1.0',
+          renderer_version: '1.0',
+          is_active: true,
+          created_at: NOW,
+          data: broken as unknown as Record<string, unknown>,
+          phases: [],
+        },
+      ],
     });
-    await db.itineraryVersions.put({
-      id: 'iv_zero_travelers',
-      plan_id: PLAN_ID,
-      version_no: 1,
-      data: broken,
-      phases: [],
-      created_at: NOW,
-      source: 'import',
-    } as never);
 
-    // 3) 计划列表必须**正常返回**（现在会抛异常 → 列表页整个崩掉）
+    // 3) 计划列表必须**正常返回**（服务端按 safeTravelers 兜底，不再抛异常）
     await expect(listPlans()).resolves.toBeDefined();
+    fakeServer.uninstall();
   });
 });
 

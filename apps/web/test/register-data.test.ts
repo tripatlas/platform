@@ -1,80 +1,97 @@
 /**
- * 注册的数据层语义（Web）。
+ * 注册 / 会话的数据层语义（服务端唯一账号体系）。
  * ---------------------------------------------------------------
- * - **本地注册**：写入本机库、直接建会话；新账号一律普通用户；
- *   同邮箱不可重复注册（否则会出现两个同邮箱账号共享本地数据）。
- * - **远程注册**：请求打到 `/api/auth/register`，且**不携带任何角色字段**
- *   —— 提权只允许服务端授予流程写入（PRD 12.17）。
- *
- * 本文件不渲染 App，因此数据层保持默认的 `local` 模式（不会被探测结果影响）。
+ * - `signUp` 打 `/api/auth/register`，会话写 `localStorage`（键 `tripatlas.auth.v1`）；
+ * - 新账号一律普通用户（不携带任何角色字段）；
+ * - `restoreSession` 用本地 token 调 `/api/me` 刷新用户；
+ * - 401 → 清会话返回 null；网络不可达 → **抛错**。
  */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { persistSession, restoreSession, signUp } from '../src/data/session';
+import { fakeServer } from './support/fakeServer';
 
-import { authApi } from '../src/api/client';
-import { db } from '../src/data/db';
-import { signUp } from '../src/data/session';
+const AUTH_KEY = 'tripatlas.auth.v1';
 
-/** 清空本地库。 */
-async function resetDatabase(): Promise<void> {
-  await db.open();
-  await Promise.all(db.tables.map((table) => table.clear()));
-}
-
-describe('本地注册', () => {
-  beforeEach(async () => {
-    await resetDatabase();
+describe('注册与会话（服务端直读）', () => {
+  beforeEach(() => {
+    fakeServer.install();
+    fakeServer.reset();
+    localStorage.clear();
   });
 
-  it('新账号是普通用户，且会话立即落盘', async () => {
-    const session = await signUp({ email: 'member@trip.local', password: 'password-123', display_name: '成员' });
+  afterEach(() => {
+    fakeServer.uninstall();
+  });
+
+  it('注册写入 localStorage 会话，新账号是普通用户', async () => {
+    const session = await signUp({
+      email: 'member@example.com',
+      password: 'password-123',
+      display_name: '成员',
+    });
 
     expect(session.user.platform_role).toBe('user');
     expect(session.user.display_name).toBe('成员');
-    expect(session.token).toMatch(/^local_/);
-    const stored = await db.users.toArray();
-    expect(stored.some((user) => user.email === 'member@trip.local')).toBe(true);
-  });
+    const raw = localStorage.getItem(AUTH_KEY);
+    expect(raw).toBeTruthy();
+    const stored = JSON.parse(raw ?? '{}') as { token?: string };
+    expect(stored.token).toBe(session.token);
 
-  it('同邮箱不可重复注册', async () => {
-    await signUp({ email: 'member@trip.local', password: 'password-123', display_name: '成员' });
-
-    await expect(
-      signUp({ email: 'member@trip.local', password: 'password-123', display_name: '另一个我' }),
-    ).rejects.toThrow('该邮箱已被注册');
-  });
-
-  it('口令短于 8 位直接拒绝（与服务端注册校验一致）', async () => {
-    await expect(
-      signUp({ email: 'short@trip.local', password: 'short', display_name: '短口令' }),
-    ).rejects.toThrow('密码至少 8 位');
-  });
-});
-
-describe('远程注册契约', () => {
-  it('POST /api/auth/register，且请求体不含角色字段', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ token: 'server-token', user: { id: 'u9', display_name: '远端用户' } }), {
-        status: 201,
-      }),
+    const posts = fakeServer.requests.filter(
+      (req) => req.method === 'POST' && req.path === '/api/auth/register',
     );
-    vi.stubGlobal('fetch', fetchImpl);
+    expect(posts).toHaveLength(1);
+    // 请求体不含角色字段（提权只允许服务端授予流程）。
+    expect(posts[0]!.body).not.toHaveProperty('platform_role');
+  });
 
-    const result = await authApi.register({
-      email: 'remote@example.com',
+  it('restoreSession 调 /api/me 刷新用户', async () => {
+    const session = await signUp({
+      email: 'member@example.com',
       password: 'password-123',
-      display_name: '远端用户',
+      display_name: '旧昵称',
+    });
+    // 服务端侧改名，验证 restoreSession 拉回最新值。
+    const stored = fakeServer.state.users.find((u) => u.id === session.user.id);
+    expect(stored).toBeTruthy();
+    stored!.display_name = '新昵称';
+
+    const restored = await restoreSession();
+    expect(restored?.user.display_name).toBe('新昵称');
+    const meCalls = fakeServer.requests.filter((req) => req.path === '/api/me');
+    expect(meCalls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('令牌失效（401）→ 清会话返回 null', async () => {
+    persistSession({
+      token: 'bogus-token',
+      user: {
+        id: 'u_bogus',
+        email: 'x@example.com',
+        display_name: 'x',
+        platform_role: 'user',
+        status: 'active',
+        created_at: '2031-01-01T00:00:00.000Z',
+      },
     });
 
-    expect(result.token).toBe('server-token');
-    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
-    expect(url.endsWith('/api/auth/register')).toBe(true);
-    expect(init.method).toBe('POST');
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(['display_name', 'email', 'password']);
-    expect(body['platform_role']).toBeUndefined();
+    const restored = await restoreSession();
+    expect(restored).toBeNull();
+    expect(localStorage.getItem(AUTH_KEY)).toBeNull();
+  });
 
-    vi.unstubAllGlobals();
+  it('网络不可达 → restoreSession 抛错（不静默降级）', async () => {
+    const session = await signUp({
+      email: 'member@example.com',
+      password: 'password-123',
+      display_name: '成员',
+    });
+    fakeServer.setOffline(true);
+
+    await expect(restoreSession()).rejects.toBeTruthy();
+    // 本地会话仍保留（等网络恢复后重试）。
+    expect(localStorage.getItem(AUTH_KEY)).toBeTruthy();
+    expect(session.token).toBeTruthy();
   });
 });

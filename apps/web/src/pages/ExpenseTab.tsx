@@ -65,13 +65,21 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [undoExpenseId, setUndoExpenseId] = useState<string | null>(null);
+  /** 写操作失败提示（Snackbar）。 */
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const { data: expenses, reload } = useAsyncData<Expense[]>(
+  const { data: expenses, reload, error: expensesError } = useAsyncData<Expense[]>(
     () => listExpenses(planId),
     [planId],
   );
-  const { data: members } = useAsyncData<Member[]>(() => listMembers(planId), [planId]);
-  const { data: version } = useAsyncData(() => getActiveItinerary(planId), [planId]);
+  const { data: members, error: membersError } = useAsyncData<Member[]>(
+    () => listMembers(planId),
+    [planId],
+  );
+  const { data: version, error: versionError } = useAsyncData(() => getActiveItinerary(planId), [planId]);
+
+  /** 读取错误（任一数据源失败都提示，可重试）。 */
+  const loadError = expensesError ?? membersError ?? versionError;
 
   const rows = expenses ?? [];
   const teamMembers = members ?? [];
@@ -151,29 +159,41 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
 
   /** 保存账单（新增或编辑）。 */
   const handleCreate = async (expense: Expense): Promise<void> => {
-    if (editing) {
-      await updateExpense(planId, editing.id, expense);
-    } else {
-      await createExpense(planId, expense);
+    try {
+      if (editing) {
+        await updateExpense(planId, editing.id, expense);
+      } else {
+        await createExpense(planId, expense);
+      }
+      setEditing(null);
+      setFormOpen(false);
+      await reload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : '保存账单失败');
     }
-    setEditing(null);
-    setFormOpen(false);
-    await reload();
   };
 
   /** 删除账单（软删除，10 秒内可撤销）。 */
   const handleDelete = async (expenseId: string): Promise<void> => {
-    await deleteExpense(planId, expenseId);
-    setUndoExpenseId(expenseId);
-    await reload();
+    try {
+      await deleteExpense(planId, expenseId);
+      setUndoExpenseId(expenseId);
+      await reload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : '删除账单失败');
+    }
   };
 
   /** 撤销删除。 */
   const handleUndoDelete = async (): Promise<void> => {
     if (!undoExpenseId) return;
-    await restoreExpense(planId, undoExpenseId);
-    setUndoExpenseId(null);
-    await reload();
+    try {
+      await restoreExpense(planId, undoExpenseId);
+      setUndoExpenseId(null);
+      await reload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : '撤销删除失败');
+    }
   };
 
   const memberName = (id: string): string =>
@@ -191,6 +211,18 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
       }}
     >
       <div>
+        {loadError ? (
+          <div
+            className="ta-notice ta-notice--danger"
+            data-testid="expense-load-error"
+            style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}
+          >
+            <span style={{ flex: 1 }}>加载失败：{loadError.message}</span>
+            <Button size="small" variant="outlined" onClick={() => reload()} data-testid="expense-load-retry">
+              重试
+            </Button>
+          </div>
+        ) : null}
         {/* 团队优先：先看结算（每人净额 / 最少转账），再看逐笔账单 */}
         <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
           <div style={{ fontWeight: 700, marginBottom: 8, fontSize: 13 }}>结算清单</div>
@@ -494,6 +526,19 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
         action={
           <Button color="inherit" size="small" onClick={() => void handleUndoDelete()}>
             撤销
+          </Button>
+        }
+      />
+
+      <Snackbar
+        open={actionError !== null}
+        autoHideDuration={6000}
+        onClose={() => setActionError(null)}
+        message={actionError ?? ''}
+        data-testid="expense-action-error"
+        action={
+          <Button color="inherit" size="small" onClick={() => setActionError(null)}>
+            关闭
           </Button>
         }
       />

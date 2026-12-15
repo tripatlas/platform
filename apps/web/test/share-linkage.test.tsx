@@ -8,9 +8,58 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { SharePage } from '../src/pages/SharePage';
-import { buildPublicPlanDto } from '../src/data/publicDto';
 import { getPublicPlan } from '../src/data/repository';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
+import type { PublicPlanDTO } from '../src/data/types';
+import type { TripData } from '@tripatlas/shared/types';
+
+/** 由行程数据构造公开 DTO 字面量（分享 DTO 现由服务端产出，这里仅测试用）。 */
+function dtoOf(trip: TripData): PublicPlanDTO {
+  return {
+    plan_public: {
+      title: trip.title,
+      subtitle: trip.subtitle,
+      meta: {
+        headcount: trip.meta.travelers,
+        origin: trip.meta.origin,
+        destinations: trip.meta.destinations,
+        start_date: trip.meta.date_from,
+        end_date: trip.meta.date_to,
+        days: trip.meta.days,
+        nights: trip.meta.nights,
+      },
+    },
+    itinerary: {
+      contract_version: trip.contract_version,
+      renderer_version: trip.renderer_version,
+      title: trip.title,
+      subtitle: trip.subtitle,
+      meta: trip.meta,
+      overview: trip.overview,
+      stays: trip.stays,
+      reminders: trip.reminders,
+      days: trip.days,
+      places: trip.places,
+      place_infos: trip.place_infos,
+      ratings: trip.ratings,
+      meals: trip.meals,
+      segments: trip.segments,
+      transit_details: trip.transit_details,
+      phases: [],
+    },
+    budget_items: trip.budget_items,
+    public_meta: {
+      share_id: 'tok',
+      generated_at: '2031-01-01T00:00:00.000Z',
+      includes_budget: true,
+      show_members: false,
+      include_notes: true,
+      renderer_version: trip.renderer_version,
+      contract_version: trip.contract_version,
+      read_only: true,
+    },
+  };
+}
 
 vi.mock('../src/data/repository', async () => {
   const actual = await vi.importActual<typeof import('../src/data/repository')>(
@@ -33,16 +82,7 @@ function renderShare(): ReturnType<typeof render> {
 describe('分享页同源联动', () => {
   it('费用/看点/交通都联动地图，且不显示预算估算看板', async () => {
     const trip = buildReferenceTrip();
-    const dto = buildPublicPlanDto({
-      shareId: 'tok',
-      includeBudget: true,
-      showMembers: false,
-      includeNotes: true,
-      trip,
-      phases: [],
-      members: [],
-      generatedAt: '2031-01-01T00:00:00.000Z',
-    });
+    const dto = dtoOf(trip);
     vi.mocked(getPublicPlan).mockResolvedValue(dto);
 
     const view = renderShare();

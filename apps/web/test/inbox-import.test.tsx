@@ -1,30 +1,25 @@
 /**
  * 导入页 = 检查站（R4 / M4b）测试。
  * ---------------------------------------------------------------
- * 要证明的事：
+ * 证明：
  * 1. 只给三档结论（能采纳 / 要确认 / 认不出），界面不出现内部术语；
  * 2. 「认不出」也不丢原文，能一键下载；
- * 3. 采用时先建**草稿**再采纳；后端不可用时退回本机保存（不把功能做没）；
- * 4. 拖入后立刻有「识别中」反馈（整页可拖，不要求拖到小方框）。
+ * 3. 采用时**统一走草稿**（先建草稿再采纳，能采纳直通 / 要确认跳评审）；
+ * 4. 拖入后立刻有「识别中」反馈。
  */
 
-import 'fake-indexeddb/auto';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from '../src/hooks/useSession';
 import { ImportPage } from '../src/pages/ImportPage';
 import { draftsApi } from '../src/api/drafts';
-import { isRemoteAvailable, saveItineraryVersion } from '../src/data/repository';
+import { getPlan } from '../src/data/repository';
 import type { TripData } from '@tripatlas/shared/types';
 
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 
-/**
- * 权限打桩：把当前用户当作拥有者，`can()` 恒为 true。
- * 目的：隔离「是否登录/是否拥有者」这一维，专注验证检查站自身的判定与采纳、
- * 退回本机、拖拽反馈等行为。**不**修改页面里的 C03 判断（那是红线）。
- */
+/** 权限打桩：当前用户视为拥有者（隔离「是否登录/拥有者」维度）。 */
 vi.mock('../src/hooks/usePermissions', () => ({
   usePermissions: () => ({
     role: 'owner',
@@ -39,10 +34,10 @@ vi.mock('../src/hooks/usePermissions', () => ({
     canDeleteExpense: () => true,
     members: [],
     loading: false,
+    error: null,
     refresh: async () => undefined,
   }),
 }));
-
 
 vi.mock('../src/data/repository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/data/repository')>();
@@ -56,9 +51,14 @@ vi.mock('../src/data/repository', async (importOriginal) => {
       travelers: 2,
       date_from: '2031-05-01',
       date_to: '2031-05-03',
+      preferences: [],
+      accommodation_standard: '',
+      member_roles: [],
+      notes: '',
+      owner_user_id: 'u1',
+      created_at: '2031-01-01T00:00:00.000Z',
+      updated_at: '2031-01-01T00:00:00.000Z',
     })),
-    isRemoteAvailable: vi.fn(() => true),
-    saveItineraryVersion: vi.fn(async () => ({ id: 'iv_local', version_no: 1 })),
   };
 });
 
@@ -117,6 +117,7 @@ function renderPage(): void {
         <Routes>
           <Route path="/plans/:planId/import" element={<ImportPage />} />
           <Route path="/plans/:planId/itinerary" element={<div>行程页落点</div>} />
+          <Route path="/plans/:planId/drafts/:draftId" element={<div>评审页落点</div>} />
         </Routes>
       </SessionProvider>
     </MemoryRouter>,
@@ -125,7 +126,7 @@ function renderPage(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(isRemoteAvailable).mockReturnValue(true);
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -144,6 +145,7 @@ describe('检查站 · 三档结论', () => {
     await waitFor(() => expect(draftsApi.create).toHaveBeenCalledTimes(1));
     expect(draftsApi.adopt).toHaveBeenCalledWith('draft_1');
     await waitFor(() => expect(screen.getByText('行程页落点')).toBeTruthy());
+    expect(getPlan).toHaveBeenCalledWith('plan_m4b');
   });
 
   it('散文 → 认不出，且原文可以一键下载', async () => {
@@ -154,14 +156,20 @@ describe('检查站 · 三档结论', () => {
     });
 
     await waitFor(() => expect(screen.getByTestId('inbox-tier').textContent).toBe('认不出'));
-    // 认不出时不提供「用这版」
     expect(screen.queryByTestId('inbox-adopt')).toBeNull();
 
     const createObjectUrl = vi.fn(() => 'blob:mock');
     const revokeObjectUrl = vi.fn();
     Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: revokeObjectUrl });
+    // jsdom 未实现真实导航：锚点 click 会触发 "Not implemented: navigation" 噪声，
+    // 这里只观测「生成并点击下载锚点」的行为，屏蔽导航本身。
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
     fireEvent.click(screen.getByTestId('inbox-download'));
     expect(createObjectUrl).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
   });
 
   it('自然语言日程 → 要确认，并列出缺什么', async () => {
@@ -179,7 +187,6 @@ describe('检查站 · 三档结论', () => {
     const file = new File([JSON.stringify({ trip: cleanTrip() })], 'trip.json', {
       type: 'application/json',
     });
-    // jsdom 的 File 没有 text()：补一个，模拟浏览器能力
     Object.assign(file, { text: async () => JSON.stringify({ trip: cleanTrip() }) });
 
     fireEvent.dragOver(drop);
@@ -189,18 +196,18 @@ describe('检查站 · 三档结论', () => {
   });
 });
 
-describe('检查站 · 后端不可用时退回本机保存', () => {
-  it('本机模式：不建草稿，直接落本机版本并给出提示', async () => {
-    vi.mocked(isRemoteAvailable).mockReturnValue(false);
+describe('检查站 · 统一走草稿', () => {
+  it('要确认档 → 只建草稿、不采纳，跳评审页', async () => {
     renderPage();
     const textarea = await screen.findByTestId('import-textarea');
-    fireEvent.change(textarea, { target: { value: JSON.stringify({ trip: cleanTrip() }) } });
+    fireEvent.change(textarea, { target: { value: 'D1 上午 昆明出发，下午到大理' } });
 
-    await waitFor(() => expect(screen.getByTestId('inbox-tier').textContent).toBe('能采纳'));
-    fireEvent.click(screen.getByTestId('inbox-adopt'));
+    await waitFor(() => expect(screen.getByTestId('inbox-tier').textContent).toBe('要确认'));
+    fireEvent.click(screen.getByTestId('inbox-review'));
 
-    await waitFor(() => expect(saveItineraryVersion).toHaveBeenCalledTimes(1));
-    expect(draftsApi.create).not.toHaveBeenCalled();
+    await waitFor(() => expect(draftsApi.create).toHaveBeenCalledTimes(1));
+    expect(draftsApi.adopt).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('评审页落点')).toBeTruthy());
   });
 });
 

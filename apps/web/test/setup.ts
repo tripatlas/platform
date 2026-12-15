@@ -7,6 +7,7 @@
 
 import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { fakeServer } from './support/fakeServer';
 
 /**
  * Node 24 + jsdom 环境兼容补丁（vitest#8374）：
@@ -27,5 +28,7 @@ globalThis.Request = RealmSafeRequest;
 
 afterEach(() => {
   cleanup();
+  // 每个用例后还原 fetch，防止假服务端泄漏到下一个用例。
+  fakeServer.uninstall();
   vi.clearAllMocks();
 });

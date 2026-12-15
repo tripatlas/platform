@@ -58,7 +58,7 @@ export function PlanDetailPage(): JSX.Element {
   /** 复制结果的即时回显（成功 / 失败原因）。 */
   const [shareNotice, setShareNotice] = useState('');
 
-  const { data: plan, loading } = useAsyncData<Plan | undefined>(
+  const { data: plan, loading, error: planError, reload: reloadPlan } = useAsyncData<Plan | undefined>(
     () => (planId ? getPlan(planId) : Promise.resolve(undefined)),
     [planId],
   );
@@ -82,6 +82,19 @@ export function PlanDetailPage(): JSX.Element {
       <div className="ta-page" style={{ padding: 24 }}>
         <div className="ta-skeleton" style={{ height: 26, width: 220, marginBottom: 12 }} />
         <div className="ta-skeleton" style={{ height: 14, width: 320 }} />
+      </div>
+    );
+  }
+
+  if (planError) {
+    return (
+      <div className="ta-page" style={{ padding: 24, maxWidth: 520 }}>
+        <div className="ta-notice ta-notice--danger" data-testid="plan-load-error">
+          加载失败：{planError.message}
+        </div>
+        <Button variant="contained" style={{ marginTop: 14 }} onClick={() => reloadPlan()} data-testid="plan-load-retry">
+          重试
+        </Button>
       </div>
     );
   }
@@ -116,17 +129,13 @@ export function PlanDetailPage(): JSX.Element {
         setShareNotice(ok ? '已复制分享链接' : '复制失败，请手动复制');
         return;
       }
-      const created = await createShareLink(
-        planId,
-        {
-          include_budget: true,
-          show_members: false,
-          include_notes: true,
-          mode: 'latest',
-          show_map: true,
-        },
-        permissions.myMemberId ?? '',
-      );
+      const created = await createShareLink(planId, {
+        include_budget: true,
+        show_members: false,
+        include_notes: true,
+        mode: 'latest',
+        show_map: true,
+      });
       const url = /^https?:\/\//.test(created.url) ? created.url : `${window.location.origin}${created.url}`;
       const ok = await copyText(url);
       setShareNotice(ok ? '已复制分享链接' : `已创建：${url}`);
@@ -148,8 +157,12 @@ export function PlanDetailPage(): JSX.Element {
   /** 删除计划（软删除）。 */
   const handleDelete = async (): Promise<void> => {
     setMenuAnchor(null);
-    await deletePlan(planId);
-    navigate('/plans');
+    try {
+      await deletePlan(planId);
+      navigate('/plans');
+    } catch (cause) {
+      setShareNotice(cause instanceof Error ? cause.message : '删除失败，请重试');
+    }
   };
 
   const tabPath = (next: DetailTab): string => `/plans/${planId}/${next}`;

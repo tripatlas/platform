@@ -29,7 +29,6 @@
  *   4. **通知移动端线同步它的基线副本**，否则跨仓对拍会红。
  */
 
-import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

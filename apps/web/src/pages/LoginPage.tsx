@@ -1,15 +1,12 @@
 /**
  * 登录 / 注册页。
  * ---------------------------------------------------------------
- * 【登录】
- * - 远程模式：调 `/api/auth/login`；
- * - 本地模式（后端未就绪）：任意非空邮箱 + 密码即可登录（本机库是空的，
- *   没有任何预置计划/账号）；本地账号一律是普通用户，平台管理员只能由服务端授予。
+ * 【唯一登录路径】账号体系只存在于服务端：
+ * - 登录调 `/api/auth/login`；
+ * - 注册调 `/api/auth/register`，成功后**直接登录**（服务端签发会话）；
+ * - 不存在「本地模式 / 任意邮箱可登录」；服务端不可达时登录提交会报「网络不可用」。
  *
- * 【注册】
- * - 远程模式：调 `/api/auth/register`，成功后**直接登录**（服务端签发会话）；
- * - 本地模式：写入本机浏览器库并建立会话（先本地记着，之后可连服务端）。
- *   平台级角色**不可自助选择**：新账号一律是普通用户（`platform_role=user`）。
+ * 平台级角色**不可自助选择**：新账号一律是普通用户（`platform_role=user`）。
  */
 
 import { useState, type FormEvent } from 'react';
@@ -25,7 +22,7 @@ type AuthTab = 'login' | 'register';
 
 /** 登录页。 */
 export function LoginPage(): JSX.Element {
-  const { session, loading, error: bootstrapError, signIn, signUp, mode, refresh } = useSession();
+  const { session, loading, error: bootstrapError, signIn, signUp, refresh } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -44,8 +41,8 @@ export function LoginPage(): JSX.Element {
   }
 
   /**
-   * 数据层尚未初始化完成（正在探测后端 / 打开本地库）时**不渲染表单** ——
-   * 否则用户可能在数据层就绪前登录，落盘一个连不上本地库的会话。
+   * 会话恢复未完成（正在用本地令牌校验 `/api/me`）时**不渲染表单**，
+   * 避免用户在会话状态未定前重复登录。
    */
   if (loading) {
     return (
@@ -59,15 +56,15 @@ export function LoginPage(): JSX.Element {
       >
         <CircularProgress size={28} />
         <span className="ta-muted ta-small" style={{ marginLeft: 12 }}>
-          正在准备本地数据…
+          正在连接服务器…
         </span>
       </div>
     );
   }
 
   /**
-   * 数据层初始化失败 → **不能**停在转圈态。
-   * 给出明确错误 + 重试入口，让用户可以重新初始化。
+   * 会话校验失败（通常是服务端不可达）→ **不能**停在转圈态。
+   * 给出明确错误 + 重试入口。
    */
   if (bootstrapError) {
     return (
@@ -81,9 +78,9 @@ export function LoginPage(): JSX.Element {
         }}
       >
         <Paper variant="outlined" sx={{ p: 4, width: '100%', maxWidth: 420 }}>
-          <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>初始化失败</div>
+          <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>无法连接服务器</div>
           <div className="ta-notice ta-notice--danger" data-testid="bootstrap-error">
-            数据层初始化失败：{bootstrapError.message}
+            无法连接服务器，请稍后重试：{bootstrapError.message}
           </div>
           <Button
             variant="contained"
@@ -309,15 +306,8 @@ export function LoginPage(): JSX.Element {
           style={{ marginTop: 18, flexDirection: 'column', gap: 2 }}
         >
           <div>
-            当前为<b>{mode === 'remote' ? '在线模式' : '本地模式'}</b>
-            {mode === 'local' ? '（后端未就绪，数据存本机浏览器）' : ''}
+            数据保存在服务端，登录后各设备同步可见。
           </div>
-          {mode === 'local' ? (
-            <div className="ta-small">
-              本地模式没有账号体系：任意非空邮箱 + 密码即可进入，数据只存在本机浏览器，
-              之后可以在同一页面注册/登录到服务端。
-            </div>
-          ) : null}
         </div>
       </Paper>
     </div>

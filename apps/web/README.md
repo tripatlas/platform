@@ -7,7 +7,8 @@
 - **服务端**（`apps/server`）—— 认证、计划 / 账单 / 成员 / 分享的数据接口；
 - **共享包**（`packages/shared`）—— 数据契约、金额与分摊引擎、同源渲染器、导入解析器。
 
-本仓只负责浏览器侧：页面、交互、与本地库的读写，以及把服务端数据渲染成界面。
+本仓只负责浏览器侧：页面、交互、把服务端数据渲染成界面。**数据一律读写服务端数据库**
+（经 REST），浏览器不做本地业务数据缓存、不做离线队列。
 
 ---
 
@@ -19,7 +20,8 @@
 | 框架 | React 18 + TypeScript 5（`strict` + `noUncheckedIndexedAccess`） |
 | 组件库 | MUI 5（Emotion） |
 | 原子化样式 | Tailwind 3（**关闭 preflight**，见下方「样式」） |
-| 本地存储 | Dexie 4（IndexedDB） |
+| 数据来源 | 服务端 REST（`VITE_API_BASE_URL`，留空即同源 `window.location.origin`） |
+| 会话存储 | `localStorage`（仅存登录令牌与用户，不含业务数据）。另有设备本地看板 UI 状态（`tripatlas.live.*`），同样不含业务数据 |
 | 路由 | React Router 6 |
 | 测试 | Vitest 2 + Testing Library + jsdom |
 
@@ -52,7 +54,7 @@ apps/web/
 │   │   ├── AdminPage.tsx           平台管理（仅超级管理员可见）
 │   │   └── NotFoundPage.tsx        404
 │   ├── components/         12 个组件
-│   │   ├── AppShell.tsx            顶栏 + 内容区（含模式标记 / 待同步计数）
+│   │   ├── AppShell.tsx            顶栏 + 内容区
 │   │   ├── TripSurface.tsx         同源渲染宿主（行程内容的唯一挂载点）
 │   │   ├── MapView.tsx             地图视图（可降级为地点列表）
 │   │   ├── Timeline.tsx            时间轴（按天 / 按阶段）
@@ -65,27 +67,27 @@ apps/web/
 │   │   ├── EmptyState.tsx          空状态（每个空态都有主行动）
 │   │   └── VersionSwitcher.tsx     行程版本切换
 │   ├── hooks/              5 个
-│   │   ├── useSession.tsx          会话上下文（数据层初始化 + 登录态）
+│   │   ├── useSession.tsx          会话上下文（启动校验 /api/me + 登录态）
 │   │   ├── usePermissions.ts       计划级 15 条能力 + 平台级超管
-│   │   ├── useSyncEngine.ts        离线队列同步
-│   │   ├── useTripShell.ts         行程外壳状态（版本 / 筛选 / 折叠 / 聚焦）
+│   │   ├── useItineraryEditing.ts  就地编辑缓冲（30s 窗口 / 乐观更新 / 撤销）
+│   │   ├── useTripShell.ts         行程外壳状态（版本摘要 + 按需详情 / 筛选 / 折叠 / 聚焦）
 │   │   └── useAsyncData.ts         轻量异步读取（loading / error / reload）
-│   ├── api/                9 个领域模块
-│   │   ├── client.ts               传输层 + 认证
+│   ├── api/                10 个领域模块
+│   │   ├── client.ts               传输层 + 认证（唯一接触 fetch 处）
 │   │   ├── plans.ts                计划
-│   │   ├── itinerary.ts            行程版本
+│   │   ├── itinerary.ts            行程版本（摘要 / 详情分层）
+│   │   ├── drafts.ts               导入草稿
 │   │   ├── expenses.ts             账单 + 票据
 │   │   ├── members.ts              成员
 │   │   ├── share.ts                分享链接 + 公开分享数据
-│   │   ├── sync.ts                 离线同步
+│   │   ├── ai.ts                   AI 取材
 │   │   ├── admin.ts                平台管理
 │   │   └── index.ts                统一出口
-│   ├── data/               本地数据层
-│   │   ├── db.ts                   Dexie 表结构
-│   │   ├── repository.ts           本地优先的读写入口（页面数据的唯一来源）
-│   │   ├── publicDto.ts            公开分享 DTO 的白名单构造器
+│   ├── data/               服务端数据访问层
+│   │   ├── repository.ts           服务端数据访问层（页面数据的唯一门面）
+│   │   ├── publicDto.ts            仅保留 publicDtoToTrip（DTO 构造只在服务端）
 │   │   ├── referenceTrip.ts        参考行程构造器（仅回归基线 / 测试使用）
-│   │   ├── session.ts              登录 / 登出
+│   │   ├── session.ts              登录 / 登出（localStorage 会话）
 │   │   ├── types.ts                应用级领域类型
 │   │   └── fixtures/
 │   │       └── reference-sample.json   参考样例（旧格式；回归基线与测试用）
@@ -102,22 +104,22 @@ apps/web/
 │       ├── clipboard.ts / date.ts / format.ts
 ├── scripts/
 │   └── generate-render-baseline.ts   生成渲染基线快照
-└── test/                  15 个测试文件 + `qa-web/`（独立复核）+ setup.ts
+└── test/                  59 个测试文件 + `qa-web/`（独立复核）+ `support/` + setup.ts
+    ├── support/fakeServer.ts        内存 REST 假服务端（拦截 fetch，wire 形状对齐服务端）
     ├── same-source-render.test.tsx   同源渲染与共享包产物一致
     ├── permissions.test.tsx          权限矩阵（纯函数 + UI 行为）
     ├── import-precheck.test.tsx      导入预检分级（L1 静默 / L2 显示）
     ├── share-isolation.test.tsx      分享数据零账单字段
-    ├── sandbox-preview.test.tsx      沙箱属性与 CSP
     ├── map-fallback.test.tsx         地图降级路径
-    ├── empty-state.test.tsx          空状态组件
-    ├── timeline.test.tsx             时间轴
-    ├── settlement-panel.test.tsx     结算清单
     ├── render-baseline.test.ts        渲染基线快照（跨端对拍）
     ├── shared-algorithm-parity.test.ts  本地算法与共享包逐位一致
     ├── id-space.test.tsx              id 空间回归（成员 id vs 平台用户 id）
-    ├── local-mode.e2e.test.tsx       本地模式端到端冒烟
+    ├── app-e2e.test.tsx              在线模式端到端冒烟（假服务端跑完整应用）
+    ├── server-unreachable.test.tsx   服务端不可达 → 错误页 + 重试（不再降级本地）
+    ├── repository-write-error.test.ts 写失败冒泡到页面（不静默吞错）
+    ├── api-client-error.test.ts      传输层错误翻译（ApiError）
     ├── register.test.tsx             登录页的注册入口
-    ├── register-data.test.ts         注册写库与本地模式会话
+    ├── register-data.test.ts         注册数据层语义（服务端会话）
     └── setup.ts
 ```
 
@@ -172,32 +174,30 @@ npm run preview      # 预览 dist/
 
 ---
 
-## 本地模式（后端未就绪时怎么跑）
+## 会话与启动
 
-应用启动时探测服务端健康检查；**探测失败不会报错**，而是整体降级为「本地模式」：
+Web 端**没有本地数据层，也没有「本地模式」**：所有页面数据都读写服务端数据库。
 
-- 全部数据读写走浏览器本地的 Dexie / IndexedDB；
-- **本地库从空开始**：没有预置计划、预置成员、预置账单，也没有预置账号 ——
-  首次进入看到的是空状态，点「＋ 新建计划」自己建；
-- 本地模式下**密码任意非空**即可登录（本地没有账号体系）；
-- 顶栏显示「本地模式」标记，切换回在线模式后会自动显示「已同步 ✓」。
+- 应用启动：读 `localStorage` 里的会话令牌 → 用 `GET /api/me` 校验并刷新当前用户；
+  令牌无效（`401`）→ 清会话跳登录页；
+- **服务端不可达时不降级**：显示应用级错误页 + 「重试」入口（重新走一次启动校验）；
+- 登录 / 注册均打到服务端；新账号一律普通用户，平台管理员只能由服务端授予；
+- 登出清空本地会话。
 
-> **本地账号一律是普通用户。** 平台级角色（`super_admin`）只能由服务端授予
-> （`DEFAULT_ADMIN` 环境变量或平台治理页），不存在「用某个邮箱登录就变成超管」的捷径。
-> 平台级角色与计划内角色是**两套互不推导的概念**。
+> 平台级角色（`super_admin`）与计划内角色（owner/admin/participant）是**两套互不推导的概念**。
 
-### 验证方式
+自动化冒烟（用内存假服务端跑完整应用：路由 + 会话 + 数据层 + 渲染器）：
 
 ```bash
-npm run dev
-# 浏览器打开 http://localhost:5173，任意非空邮箱 + 密码登录，然后新建计划
+npx vitest run test/app-e2e.test.tsx test/server-unreachable.test.tsx
 ```
 
-自动化冒烟（用内存版 IndexedDB 跑完整应用：路由 + 会话 + 数据层 + 渲染器）：
+### 错误处理
 
-```bash
-npx vitest run test/local-mode.e2e.test.tsx
-```
+- **读**：页面经 `useAsyncData` 呈现 `loading / error`；失败给出「加载失败，请重试」+ 重试按钮。
+- **写**：所有写操作 `await` 服务端结果，失败**冒泡**到页面提示（Snackbar / 红条），
+  **不做静默吞错**（旧实现 `.catch(() => undefined)` 会让“看起来成功、其实没落库”的问题被掩盖）。
+- **服务端不可达**：启动阶段的错误走应用级错误页 + 重试；页面内的读取失败走各页错误态。
 
 ---
 
@@ -257,7 +257,7 @@ npx vite-node scripts/generate-render-baseline.ts
 
 ### 附：分享数据的物理隔离
 
-公开分享的响应**只含行程域**，顶层字段集固定为 `{plan_public, itinerary, budget_items, public_meta}`。构造逻辑集中在 `src/data/publicDto.ts`，**逐字段挑选**，绝不展开整个业务对象。账单、结算、票据、成员联系方式一律不出现；成员只给昵称。
+公开分享的响应**只含行程域**，顶层字段集固定为 `{plan_public, itinerary, budget_items, public_meta}`。**构造逻辑集中在服务端**（`apps/server` 的分享模块），**逐字段挑选**，绝不展开整个业务对象。账单、结算、票据、成员联系方式一律不出现；成员只给昵称。Web 端只做透传：`src/data/publicDto.ts` 仅保留 `publicDtoToTrip`，把 DTO 还原成可渲染的 `TripData`。
 
 相关测试：`test/share-isolation.test.tsx`。
 

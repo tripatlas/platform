@@ -1,39 +1,14 @@
 /**
- * 远程模式创建计划：必须等服务端成功，并用服务端 id 落本地。
+ * 创建计划必须等服务端成功，并用服务端 id（远程直读，无本地库）。
  * ---------------------------------------------------------------
- * 旧实现是 fire-and-forget + 吞错：服务端 400 时计划只留在本机，
- * 平台管理自然看不到。这条用例把「等待 + 使用服务端 id」钉死。
+ * 反证旧实现的「fire-and-forget + 吞错」：服务端 400 时 `createPlan` **必须 reject**，
+ * 而不是把计划偷偷留在某个本地缓存里。
  */
-import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-vi.mock('../src/api/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/api/client')>();
-  return { ...actual, probeApi: vi.fn(async () => true) };
-});
-
-vi.mock('../src/api/plans', () => ({
-  planApi: {
-    create: vi.fn(async () => ({
-      id: 'server-plan-1',
-      title: '五一婺源三日',
-      origin: '杭州',
-      destinations: ['婺源'],
-      travelers: 3,
-      preferences: [],
-      accommodation_standard: '',
-      member_roles: [],
-      notes: '',
-      owner_user_id: 'user-1',
-      created_at: '2031-04-01T00:00:00.000Z',
-      updated_at: '2031-04-01T00:00:00.000Z',
-    })),
-  },
-}));
-
-import { db } from '../src/data/db';
-import { initDataLayer, createPlan, getDataMode } from '../src/data/repository';
-import { planApi } from '../src/api/plans';
+import { createPlan, listPlans } from '../src/data/repository';
+import { persistSession } from '../src/data/session';
+import { fakeServer } from './support/fakeServer';
 import type { PlanForm } from '../src/data/types';
 
 const FORM: PlanForm = {
@@ -47,23 +22,46 @@ const FORM: PlanForm = {
   notes: '',
 };
 
-describe('远程模式创建计划', () => {
-  beforeEach(async () => {
-    await db.plans.clear();
-    await db.members.clear();
+/** 让当前会话生效（写 token + 当前用户）。 */
+function loginAs(email: string): void {
+  const { token, user } = fakeServer.loginAs(email);
+  persistSession({ token, user });
+}
+
+describe('创建计划（服务端直读）', () => {
+  beforeEach(() => {
+    fakeServer.install();
+    fakeServer.reset();
+    localStorage.clear();
   });
 
-  it('等待服务端创建，并用服务端 id 落本地', async () => {
-    await initDataLayer();
-    expect(getDataMode()).toBe('remote');
+  afterEach(() => {
+    fakeServer.uninstall();
+  });
 
-    const plan = await createPlan(FORM, 'user-1');
+  it('POST /api/plans 成功一次，用服务端 id，且 listPlans 能读回', async () => {
+    loginAs('owner@example.com');
 
-    expect(planApi.create).toHaveBeenCalledTimes(1);
-    expect(plan.id).toBe('server-plan-1');
-    expect((await db.plans.get('server-plan-1'))?.title).toBe('五一婺源三日');
-    const members = await db.members.where('plan_id').equals('server-plan-1').toArray();
-    expect(members).toHaveLength(1);
-    expect(members[0]!.user_id).toBe('user-1');
+    const plan = await createPlan(FORM);
+
+    const posts = fakeServer.requests.filter(
+      (req) => req.method === 'POST' && req.path === '/api/plans',
+    );
+    expect(posts).toHaveLength(1);
+    expect(plan.id).toBeTruthy();
+    expect(plan.title).toBe('五一婺源三日');
+
+    const list = await listPlans();
+    expect(list.some((item) => item.id === plan.id)).toBe(true);
+  });
+
+  it('服务端 400 时 createPlan reject（不再吞错）', async () => {
+    loginAs('owner@example.com');
+    fakeServer.failNext(
+      (req) => req.method === 'POST' && req.path === '/api/plans',
+      { status: 400, code: 'VALIDATION_FAILED', message: '计划名称不能为空' },
+    );
+
+    await expect(createPlan(FORM)).rejects.toThrow('计划名称不能为空');
   });
 });

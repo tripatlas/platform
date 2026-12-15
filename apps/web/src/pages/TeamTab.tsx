@@ -39,6 +39,7 @@ import { copyText } from '../lib/clipboard';
 import { MEMBER_ROLE_DESCRIPTIONS, MEMBER_ROLE_LABELS } from '../lib/capabilities';
 import { formatRelative } from '../lib/date';
 import { money } from '../lib/format';
+import type { InvitationResult } from '../api/members';
 import type { Permissions } from '../hooks/usePermissions';
 import type { ShareMode } from '../data/types';
 import type { Member, MemberRole } from '@tripatlas/shared/types';
@@ -62,17 +63,19 @@ export interface TeamTabProps {
 
 /** 团队 Tab。 */
 export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
-  const { data: members, reload } = useAsyncData<Member[]>(
+  const { data: members, reload, error: membersError } = useAsyncData<Member[]>(
     () => listMembers(planId),
     [planId],
   );
-  const { data: links, reload: reloadLinks } = useAsyncData(
+  const { data: links, reload: reloadLinks, error: linksError } = useAsyncData(
     () => listShareLinks(planId),
     [planId],
   );
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<MemberRole>('participant');
+  /** 邀请链接生成结果（提交后展示，可复制；不再假装立刻多一个成员）。 */
+  const [inviteResult, setInviteResult] = useState<InvitationResult | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareOptions, setShareOptions] = useState<{
     include_budget: boolean;
@@ -115,19 +118,38 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
   const rows = members ?? [];
   // 撤销的链接记录仍在服务端（审计可追溯），但不再出现在「可用分享链接」列表里。
   const shareLinks = (links ?? []).filter((link) => !link.revoked);
+  /** 读取错误（任一数据源失败都提示）。 */
+  const loadError = membersError ?? linksError;
 
-  /** 邀请成员。 */
+  /** 邀请成员：生成邀请链接（不发昵称、不立刻加人）。 */
   const handleInvite = async (): Promise<void> => {
-    await inviteMember(planId, inviteRole, inviteName.trim() || '新成员');
-    setInviteOpen(false);
-    setInviteName('');
-    await reload();
+    setInviteBusy(true);
+    setInviteResult(null);
+    try {
+      const result = await inviteMember(planId, inviteRole);
+      setInviteResult(result);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : '生成邀请链接失败');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  /** 复制邀请链接。 */
+  const handleCopyInvite = async (url: string): Promise<void> => {
+    const full = /^https?:\/\//.test(url) ? url : `${window.location.origin}${url}`;
+    const ok = await copyText(full);
+    setNotice(ok ? '邀请链接已复制' : `请手动复制：${full}`);
   };
 
   /** 修改角色。 */
   const handleRoleChange = async (memberId: string, role: MemberRole): Promise<void> => {
-    await updateMemberRole(planId, memberId, role);
-    await reload();
+    try {
+      await updateMemberRole(planId, memberId, role);
+      await reload();
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : '修改角色失败');
+    }
   };
 
   /** 关闭移除确认弹窗并让尚未返回的余额请求失效。 */
@@ -193,21 +215,31 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
 
   /** 创建分享链接。 */
   const handleCreateLink = async (): Promise<void> => {
-    const created = await createShareLink(
-      planId,
-      {
+    try {
+      const created = await createShareLink(planId, {
         include_budget: shareOptions.include_budget,
         show_members: shareOptions.show_members,
         include_notes: shareOptions.include_notes,
         ...(shareOptions.expires_at ? { expires_at: shareOptions.expires_at } : {}),
         mode: shareOptions.mode,
         show_map: shareOptions.show_map,
-      },
-      permissions.myMemberId ?? '',
-    );
-    setNewLinkUrl(created.url);
-    setShareOpen(false);
-    await reloadLinks();
+      });
+      setNewLinkUrl(created.url);
+      setShareOpen(false);
+      await reloadLinks();
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : '创建分享链接失败');
+    }
+  };
+
+  /** 撤销分享链接。 */
+  const handleRevoke = async (linkId: string): Promise<void> => {
+    try {
+      await revokeShareLink(planId, linkId);
+      await reloadLinks();
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : '撤销分享链接失败');
+    }
   };
 
   /** 复制链接。 */
@@ -223,6 +255,26 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
           {notice}
         </div>
       ) : null}
+      {loadError ? (
+        <div
+          className="ta-notice ta-notice--danger"
+          data-testid="team-load-error"
+          style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+        >
+          <span style={{ flex: 1 }}>加载失败：{loadError.message}</span>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => {
+              void reload();
+              void reloadLinks();
+            }}
+            data-testid="team-load-retry"
+          >
+            重试
+          </Button>
+        </div>
+      ) : null}
       <Paper variant="outlined" sx={{ p: 2 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
           <b style={{ fontSize: 14 }}>团队与权限</b>
@@ -232,7 +284,10 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
             <Button
               size="small"
               variant="contained"
-              onClick={() => setInviteOpen(true)}
+              onClick={() => {
+                setInviteResult(null);
+                setInviteOpen(true);
+              }}
               data-testid="invite-member"
             >
               ＋ 邀请成员
@@ -387,7 +442,7 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
                   <Button
                     size="small"
                     color="error"
-                    onClick={() => void revokeShareLink(planId, link.id).then(reloadLinks)}
+                    onClick={() => void handleRevoke(link.id)}
                   >
                     撤销
                   </Button>
@@ -402,36 +457,54 @@ export function TeamTab({ planId, permissions }: TeamTabProps): JSX.Element {
         </div>
       </Paper>
 
-      {/* 邀请成员 */}
+      {/* 邀请成员：选角色 → 生成邀请链接 → 复制发送（对方登录后通过链接加入） */}
       <Dialog open={inviteOpen} onClose={() => setInviteOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle>邀请成员</DialogTitle>
         <DialogContent>
           <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
-            <TextField
-              label="昵称"
-              value={inviteName}
-              onChange={(event) => setInviteName(event.target.value)}
-              fullWidth
-            />
             <TextField
               select
               label="角色"
               value={inviteRole}
               onChange={(event) => setInviteRole(event.target.value as MemberRole)}
               fullWidth
+              data-testid="invite-role"
             >
-              {MEMBER_ROLES.map((role) => (
+              {ASSIGNABLE_ROLES.map((role) => (
                 <MenuItem key={role} value={role}>
                   {MEMBER_ROLE_LABELS[role]}
                 </MenuItem>
               ))}
             </TextField>
+            <div className="ta-small ta-muted">
+              点击「生成邀请链接」后会得到一条链接。对方在自己的账号里登录后打开该链接即可加入本计划
+              —— 这里**不会**立刻多出一个成员。
+            </div>
+            {inviteResult ? (
+              <div className="ta-notice ta-notice--info" data-testid="invite-link">
+                <div style={{ wordBreak: 'break-all' }}>{inviteResult.url}</div>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => void handleCopyInvite(inviteResult.url)}
+                  sx={{ marginTop: 8 }}
+                  data-testid="copy-invite-link"
+                >
+                  复制链接
+                </Button>
+              </div>
+            ) : null}
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setInviteOpen(false)}>取消</Button>
-          <Button variant="contained" onClick={() => void handleInvite()}>
-            邀请
+          <Button onClick={() => setInviteOpen(false)}>关闭</Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleInvite()}
+            disabled={inviteBusy}
+            data-testid="generate-invite-link"
+          >
+            {inviteBusy ? '生成中…' : '生成邀请链接'}
           </Button>
         </DialogActions>
       </Dialog>

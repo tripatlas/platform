@@ -58,6 +58,8 @@ const EMPTY_STATE: BoardState = { current: null, modes: {}, skipped: {}, others:
 /** 读取本机状态。 */
 function readState(planId: string): BoardState {
   try {
+    // 仅**设备本地看板 UI 状态**（当前定位 / 跳过 / 「其他」说明），不含任何业务数据；
+    // 业务数据（行程 / 账单 / 成员）一律走服务端，不从 localStorage 读。
     const raw = localStorage.getItem(`tripatlas.live.${planId}`);
     if (!raw) return EMPTY_STATE;
     const parsed = JSON.parse(raw) as Partial<BoardState> & { notes?: Record<string, string> };
@@ -137,6 +139,7 @@ export function LiveTripPage({ planId, trip }: LiveTripPageProps): JSX.Element {
 
   useEffect(() => {
     try {
+      // 仅**设备本地看板 UI 状态**落盘（不含业务数据；业务数据一律走服务端）。
       localStorage.setItem(`tripatlas.live.${planId}`, JSON.stringify(state));
     } catch {
       /* 存不下只是不记忆 */

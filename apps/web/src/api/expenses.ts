@@ -2,12 +2,23 @@
  * 账单接口 + 票据接口。
  * ---------------------------------------------------------------
  * 【角色裁剪】账单列表 / 汇总 / 结算的响应由**服务端**按角色裁剪
- * （participant 只能拿到自己付款的账单 / 自己的余额 / `group=day` 汇总）。
+ * （participant 只能拿到自己付款 / 自己参与的账单、自己的余额、`group=day` 汇总）。
  * 前端**不实现**裁剪逻辑，只负责按能力矩阵隐藏入口。
+ *
+ * 【wire ↔ DTO】服务端 `ExpenseView` 字段与共享 `Expense` 基本同名，但多出
+ * `amount_cny` / `revision` / `deleted_at` / `receipts` 等**只读字段**。本模块
+ * 只在返回方向 pick 出共享 `Expense` 认识的字段；请求方向**白名单**只发服务端
+ * schema 认识的字段（`.strict()`，多一个就 400）。
  */
 
 import { request, uploadMultipart } from './client';
 import type { Expense } from '../data/types';
+import type {
+  ExpenseCategory,
+  PaymentMethod,
+  SplitMode,
+  UnitBasis,
+} from '@tripatlas/shared/types';
 
 /** 账单查询参数。 */
 export interface ExpenseQuery {
@@ -58,25 +69,192 @@ export interface MyExpenseResponse {
   to_receive: number;
 }
 
+/** 服务端账单视图（wire 形状）。 */
+interface ExpenseView {
+  id: string;
+  plan_id: string;
+  occurred_on: string;
+  phase_id: string | null;
+  phase_auto: boolean;
+  category: string;
+  payment_method: string;
+  payer_id: string;
+  amount: number;
+  amount_cny: number;
+  currency: string;
+  fx_rate: number | null;
+  unit_basis: string;
+  unit_price: number | null;
+  quantity: number | null;
+  split_mode: string;
+  participants: string[];
+  shares: Record<string, number>;
+  note: string | null;
+  receipts: string[];
+  related_expense_id: string | null;
+  revision: number;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/* ── 枚举收窄（不使用 `as` 硬转） ───────────────────────────────── */
+
+/** 费用类别白名单。 */
+const CATEGORIES: ReadonlySet<string> = new Set(['住宿', '交通', '门票', '餐饮', '购物', '娱乐', '其他']);
+
+/** 支付方式白名单。 */
+const PAYMENT_METHODS: ReadonlySet<string> = new Set([
+  '未指定',
+  '现金',
+  '微信',
+  '支付宝',
+  '银行卡',
+  '信用卡',
+  '平台代付',
+]);
+
+/** 分摊方式白名单。 */
+const SPLIT_MODES: ReadonlySet<string> = new Set(['equal', 'by_amount', 'by_ratio', 'exclude_all']);
+
+/** 口径标记白名单。 */
+const UNIT_BASES: ReadonlySet<string> = new Set(['per_person', 'per_group', 'per_item']);
+
+/** 收窄费用类别（未知值退化为「其他」）。 */
+function toCategory(value: unknown): ExpenseCategory {
+  return typeof value === 'string' && CATEGORIES.has(value) ? (value as ExpenseCategory) : '其他';
+}
+
+/** 收窄支付方式（未知值退化为「未指定」）。 */
+function toPaymentMethod(value: unknown): PaymentMethod {
+  return typeof value === 'string' && PAYMENT_METHODS.has(value)
+    ? (value as PaymentMethod)
+    : '未指定';
+}
+
+/** 收窄分摊方式（未知值退化为均分）。 */
+function toSplitMode(value: unknown): SplitMode {
+  return typeof value === 'string' && SPLIT_MODES.has(value) ? (value as SplitMode) : 'equal';
+}
+
+/** 收窄口径标记（未知值退化为整组计价）。 */
+function toUnitBasis(value: unknown): UnitBasis {
+  return typeof value === 'string' && UNIT_BASES.has(value) ? (value as UnitBasis) : 'per_group';
+}
+
+/**
+ * 服务端账单视图 → 共享 `Expense`（只 pick 共享类型认识的字段）。
+ *
+ * @param view 服务端 `ExpenseView`。
+ */
+export function fromExpenseWire(view: ExpenseView): Expense {
+  const expense: Expense = {
+    id: view.id,
+    occurred_on: view.occurred_on,
+    phase_auto: view.phase_auto,
+    category: toCategory(view.category),
+    payment_method: toPaymentMethod(view.payment_method),
+    payer_id: view.payer_id,
+    amount: view.amount,
+    currency: view.currency,
+    unit_basis: toUnitBasis(view.unit_basis),
+    split_mode: toSplitMode(view.split_mode),
+    participants: view.participants,
+    shares: view.shares,
+  };
+  if (typeof view.phase_id === 'string') expense.phase_id = view.phase_id;
+  if (typeof view.fx_rate === 'number') expense.fx_rate = view.fx_rate;
+  if (typeof view.unit_price === 'number') expense.unit_price = view.unit_price;
+  if (typeof view.quantity === 'number') expense.quantity = view.quantity;
+  if (typeof view.note === 'string') expense.note = view.note;
+  if (Array.isArray(view.receipts)) expense.receipts = view.receipts;
+  if (typeof view.related_expense_id === 'string') expense.related_expense_id = view.related_expense_id;
+  return expense;
+}
+
+/**
+ * 账单 → 服务端创建请求体（**白名单**：剥掉只读字段）。
+ *
+ * 剥掉的字段：`id` / `plan_id` / `receipts` / `revision` / `deleted_at` /
+ * `amount_cny` / `created_at` / `updated_at` —— 这些服务端自行管理或不认识，
+ * 带上会被 `.strict()` 直接 400。
+ *
+ * @param expense 账单（共享 DTO）。
+ * @param clientMutationId 幂等键。
+ */
+export function toCreateExpenseBody(
+  expense: Expense,
+  clientMutationId: string,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    occurred_on: expense.occurred_on,
+    category: expense.category,
+    payment_method: expense.payment_method,
+    payer_id: expense.payer_id,
+    amount: expense.amount,
+    unit_basis: expense.unit_basis,
+    split_mode: expense.split_mode,
+    participants: expense.participants,
+    shares: expense.shares,
+    client_mutation_id: clientMutationId,
+  };
+  if (expense.phase_id !== undefined) body['phase_id'] = expense.phase_id;
+  body['phase_auto'] = expense.phase_auto;
+  if (expense.currency !== undefined) body['currency'] = expense.currency;
+  if (expense.fx_rate !== undefined) body['fx_rate'] = expense.fx_rate;
+  if (expense.unit_price !== undefined) body['unit_price'] = expense.unit_price;
+  if (expense.quantity !== undefined) body['quantity'] = expense.quantity;
+  if (expense.note !== undefined) body['note'] = expense.note;
+  if (expense.related_expense_id !== undefined) body['related_expense_id'] = expense.related_expense_id;
+  return body;
+}
+
+/**
+ * 账单补丁 → 服务端更新请求体（白名单，只发出现的字段）。
+ *
+ * @param patch 部分账单字段。
+ */
+export function toUpdateExpenseBody(patch: Partial<Expense>): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (patch.occurred_on !== undefined) body['occurred_on'] = patch.occurred_on;
+  if (patch.phase_id !== undefined) body['phase_id'] = patch.phase_id;
+  if (patch.phase_auto !== undefined) body['phase_auto'] = patch.phase_auto;
+  if (patch.category !== undefined) body['category'] = patch.category;
+  if (patch.payment_method !== undefined) body['payment_method'] = patch.payment_method;
+  if (patch.payer_id !== undefined) body['payer_id'] = patch.payer_id;
+  if (patch.amount !== undefined) body['amount'] = patch.amount;
+  if (patch.currency !== undefined) body['currency'] = patch.currency;
+  if (patch.fx_rate !== undefined) body['fx_rate'] = patch.fx_rate;
+  if (patch.unit_basis !== undefined) body['unit_basis'] = patch.unit_basis;
+  if (patch.unit_price !== undefined) body['unit_price'] = patch.unit_price;
+  if (patch.quantity !== undefined) body['quantity'] = patch.quantity;
+  if (patch.split_mode !== undefined) body['split_mode'] = patch.split_mode;
+  if (patch.participants !== undefined) body['participants'] = patch.participants;
+  if (patch.shares !== undefined) body['shares'] = patch.shares;
+  if (patch.note !== undefined) body['note'] = patch.note;
+  if (patch.related_expense_id !== undefined) body['related_expense_id'] = patch.related_expense_id;
+  return body;
+}
+
 /** 账单接口 + 票据接口。 */
 export const expenseApi = {
   /** 列出账单（服务端按角色裁剪）。 */
   list: (planId: string, query: ExpenseQuery = {}) =>
-    request<Expense[]>(`/api/plans/${encodeURIComponent(planId)}/expenses`, {
+    request<ExpenseView[]>(`/api/plans/${encodeURIComponent(planId)}/expenses`, {
       query: query as Record<string, string | number | undefined>,
-    }),
+    }).then((rows) => (Array.isArray(rows) ? rows.map(fromExpenseWire) : [])),
   /** 新增账单（幂等键）。 */
-  create: (planId: string, body: Partial<Expense> & { client_mutation_id?: string }) =>
-    request<Expense>(`/api/plans/${encodeURIComponent(planId)}/expenses`, {
+  create: (planId: string, expense: Expense, clientMutationId: string) =>
+    request<ExpenseView>(`/api/plans/${encodeURIComponent(planId)}/expenses`, {
       method: 'POST',
-      body,
-    }),
+      body: toCreateExpenseBody(expense, clientMutationId),
+    }).then(fromExpenseWire),
   /** 更新账单（participant 只能改自己付款的）。 */
-  update: (planId: string, expenseId: string, body: Partial<Expense>) =>
-    request<Expense>(
+  update: (planId: string, expenseId: string, patch: Partial<Expense>) =>
+    request<ExpenseView>(
       `/api/plans/${encodeURIComponent(planId)}/expenses/${encodeURIComponent(expenseId)}`,
-      { method: 'PATCH', body },
-    ),
+      { method: 'PATCH', body: toUpdateExpenseBody(patch) },
+    ).then(fromExpenseWire),
   /** 软删除账单（10 秒内可撤销）。 */
   remove: (planId: string, expenseId: string) =>
     request<void>(
@@ -85,10 +263,10 @@ export const expenseApi = {
     ),
   /** 恢复账单。 */
   restore: (planId: string, expenseId: string) =>
-    request<Expense>(
+    request<ExpenseView>(
       `/api/plans/${encodeURIComponent(planId)}/expenses/${encodeURIComponent(expenseId)}/restore`,
       { method: 'POST' },
-    ),
+    ).then(fromExpenseWire),
   /** 汇总（participant 只能 `group=day` 且仅自己的）。 */
   summary: (planId: string, group: ExpenseSummaryGroup) =>
     request<{ groups: unknown[] }>(
@@ -106,10 +284,7 @@ export const expenseApi = {
     const form = new FormData();
     form.append('expense_id', expenseId);
     for (const file of files) form.append('files', file);
-    return uploadMultipart<Receipt[]>(
-      `/api/plans/${encodeURIComponent(planId)}/receipts`,
-      form,
-    );
+    return uploadMultipart<Receipt[]>(`/api/plans/${encodeURIComponent(planId)}/receipts`, form);
   },
   /** 读取票据二进制流（**需登录**；分享永不返回票据 URL）。 */
   receiptUrl: (receiptId: string) => `/api/receipts/${encodeURIComponent(receiptId)}`,

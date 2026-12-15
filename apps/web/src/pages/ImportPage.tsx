@@ -5,7 +5,7 @@
  * 1. **认**：把任意文本丢进收件箱分层识别（`classifyInbox`），只给三档结论
  *    —— 能采纳 / 要确认 / 认不出；
  * 2. **看**：`要确认` 时把「缺什么、哪里不对」列成人话（复用预检面板，只显示阻塞项）；
- * 3. **落**：先建**草稿**，再由用户点「用这版」采纳成版本；后端不可用时退回本机保存。
+ * 3. **落**：先建**草稿**，再由用户点「用这版」采纳成版本（统一走草稿，无本地保存分支）。
  *
  * 【红线】
  * - 解析全部在浏览器端完成，后端**不接收原始 HTML**；
@@ -22,7 +22,7 @@ import TextField from '@mui/material/TextField';
 import { classifyInbox, parseImport, type InboxResult, type ParseResult } from '@tripatlas/shared/parser';
 import type { AutoFixActionId } from '@tripatlas/shared/parser';
 import { ImportPrecheckPanel, issueKey } from '../components/ImportPrecheckPanel';
-import { getPlan, isRemoteAvailable, saveItineraryVersion } from '../data/repository';
+import { getPlan } from '../data/repository';
 import { draftsApi } from '../api/drafts';
 import { mergeImportedTrip } from '../lib/importMerge';
 import { usePermissions } from '../hooks/usePermissions';
@@ -85,7 +85,6 @@ export function ImportPage(): JSX.Element {
   const [parsed, setParsed] = useState<ParseResult | null>(null);
   const [decisions, setDecisions] = useState<Record<string, AutoFixActionId>>({});
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   /** 识别定时器句柄（用于在识别前/卸载时清理，避免悬挂回调）。 */
@@ -103,7 +102,6 @@ export function ImportPage(): JSX.Element {
   const recognize = useCallback(
     (raw: string): void => {
       setError(null);
-      setNotice(null);
       setDecisions({});
       clearRecognizeTimer();
       if (raw.trim() === '') {
@@ -156,7 +154,6 @@ export function ImportPage(): JSX.Element {
      * 这里在 `await` 之前同步切到识别中，保证拖入即时有反馈。
      */
     setError(null);
-    setNotice(null);
     setDecisions({});
     setPhase('recognizing');
     let raw: string;
@@ -178,12 +175,11 @@ export function ImportPage(): JSX.Element {
 
   const selectedActions = useMemo(() => [...new Set(Object.values(decisions))], [decisions]);
 
-  /** 采纳：先建草稿再落版本；后端不可用时退回本机保存。 */
+  /** 采纳：统一走草稿（先建草稿，能采纳的直接采纳，要确认的进评审页）。 */
   const handleAdopt = async (): Promise<void> => {
     if (!planId || !inbox) return;
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const final = parseImport(text, { applyFixes: selectedActions });
       const parsedTrip = final.payload?.trip ?? inbox.trip;
@@ -197,37 +193,25 @@ export function ImportPage(): JSX.Element {
       if (!plan) throw new Error('计划不存在');
       const trip = mergeImportedTrip(plan, parsedTrip).trip;
 
-      if (isRemoteAvailable()) {
-        const draft = await draftsApi.create(planId, {
-          payload: { trip },
-          source_channel: fileName ? 'inbox_html' : 'inbox_text',
-          issues: inbox.issues.map((issue) => ({
-            code: issue.code,
-            message: issue.message,
-            ...(issue.fields ? { fields: issue.fields } : {}),
-          })),
-        });
-        /*
-         * 【两条路】
-         * - 能采纳：建草稿 + 立即采纳 → 直接进行程页（直通）；
-         * - 要确认：先建草稿但**不立刻采纳**，跳评审页逐项看清楚再决定（R6）。
-         */
-        if (inbox.tier === 'needs_confirm') {
-          navigate(`/plans/${planId}/drafts/${draft.id}`);
-          return;
-        }
-        await draftsApi.adopt(draft.id);
-      } else {
-        // 本机模式：没有后端就没有草稿，直接落本机版本（不把功能做没）。
-        await saveItineraryVersion({
-          planId,
-          trip,
-          ...(final.payload?.phases ? { phases: final.payload.phases } : {}),
-          source: 'import',
-          note: `本机导入；${selectedActions.length > 0 ? `应用 ${selectedActions.length} 项处理` : '未应用处理'}；已保留计划基础资料。`,
-        });
-        setNotice('已在本机保存。');
+      const draft = await draftsApi.create(planId, {
+        payload: { trip },
+        source_channel: fileName ? 'inbox_html' : 'inbox_text',
+        issues: inbox.issues.map((issue) => ({
+          code: issue.code,
+          message: issue.message,
+          ...(issue.fields ? { fields: issue.fields } : {}),
+        })),
+      });
+      /*
+       * 【两条路】
+       * - 能采纳：建草稿 + 立即采纳 → 直接进行程页（直通）；
+       * - 要确认：先建草稿但**不立刻采纳**，跳评审页逐项看清楚再决定（R6）。
+       */
+      if (inbox.tier === 'needs_confirm') {
+        navigate(`/plans/${planId}/drafts/${draft.id}`);
+        return;
       }
+      await draftsApi.adopt(draft.id);
       navigate(`/plans/${planId}/itinerary`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -329,11 +313,6 @@ export function ImportPage(): JSX.Element {
           {error ? (
             <div className="ta-notice ta-notice--danger" style={{ marginTop: 12 }} data-testid="import-error">
               {error}
-            </div>
-          ) : null}
-          {notice ? (
-            <div className="ta-notice ta-notice--info" style={{ marginTop: 12 }} data-testid="inbox-notice">
-              {notice}
             </div>
           ) : null}
         </Paper>

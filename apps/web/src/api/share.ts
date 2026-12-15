@@ -6,6 +6,10 @@
  *   `{plan_public, itinerary, budget_items, public_meta}`；
  * - 账单、结算、票据、成员联系方式**一律不出现**；
  * - 分享页**只读**，不提供分享按钮（避免二次分享）。
+ *
+ * 【wire ↔ DTO】服务端 `ShareLinkMeta` 不含 `created_by`、`expires_at`/`max_views`
+ * 可能为 `null`；本模块**显式映射**成前端形态（`created_by=''`、`null → undefined`），
+ * 不做 `as` 硬转。
  */
 
 import { request } from './client';
@@ -43,12 +47,77 @@ export interface CreateShareLinkOptions {
   show_map?: boolean;
 }
 
+/** 是否为普通对象（非数组、非 null）。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 安全取普通对象。 */
+function asRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+/** 安全取字符串。 */
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+/** 安全取有限数字。 */
+function num(value: unknown, fallback = 0): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+}
+
+/** 安全取布尔。 */
+function bool(value: unknown, fallback = false): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/** 安全取快照语义。 */
+function toMode(value: unknown): ShareMode {
+  return value === 'frozen' ? 'frozen' : 'latest';
+}
+
 /**
- * 创建选项 → 服务端请求体。
+ * 服务端分享链接元信息 → 前端元信息（显式映射）。
+ *
+ * @param raw 服务端 `ShareLinkMeta`。
+ */
+function fromShareLinkWire(raw: unknown): ShareLinkMeta {
+  const r = asRecord(raw);
+  const meta: ShareLinkMeta = {
+    id: str(r['id']),
+    plan_id: str(r['plan_id']),
+    token: typeof r['token'] === 'string' ? r['token'] : null,
+    include_budget: bool(r['include_budget']),
+    show_members: bool(r['show_members']),
+    include_notes: bool(r['include_notes']),
+    has_password: bool(r['has_password']),
+    view_count: num(r['view_count']),
+    revoked: bool(r['revoked']),
+    created_at: str(r['created_at']),
+    // 服务端不返回 created_by（从 token 派生）→ 前端空串占位。
+    created_by: '',
+    mode: toMode(r['mode']),
+    show_map: bool(r['show_map'], true),
+  };
+  if (typeof r['expires_at'] === 'string') meta.expires_at = r['expires_at'];
+  if (typeof r['max_views'] === 'number') meta.max_views = r['max_views'];
+  if (typeof r['frozen_version_id'] === 'string' || r['frozen_version_id'] === null) {
+    meta.frozen_version_id = (r['frozen_version_id'] as string | null) ?? null;
+  }
+  return meta;
+}
+
+/**
+ * 创建选项 → 服务端请求体（**显式白名单**）。
  *
  * 【为什么单独抽一个纯函数】服务端 schema 是 `.strict()`：多一个键直接 400。
- * 这里做**显式白名单映射**，既保证「不认识的字段不会被顺手发上去」，
- * 也让「对话框选的模式 / 地图开关确实变成了请求体字段」可以被单测钉死。
+ * 这里做白名单映射，保证「不认识的字段不会被顺手发上去」。
  *
  * @param options 数据层选项。
  * @returns 服务端请求体（空字段不出现）。
@@ -68,17 +137,52 @@ export function toCreateShareLinkBody(options: CreateShareLinkOptions): CreateSh
   return body;
 }
 
+/**
+ * 服务端创建结果 → 前端 `ShareLinkCreated`。
+ *
+ * 服务端只回 `{id, token, url, expires_at}`（安全最小集）；其余展示字段由
+ * 本次请求选项补全（值与刚提交的一致，不会显示错）。
+ *
+ * @param raw 服务端 `CreatedShareLink`。
+ * @param body 本次提交的请求体。
+ * @param planId 计划 id。
+ */
+function toShareLinkCreated(raw: unknown, body: CreateShareLinkInput, planId: string): ShareLinkCreated {
+  const r = asRecord(raw);
+  return {
+    id: str(r['id']),
+    plan_id: planId,
+    token: str(r['token']),
+    url: str(r['url']),
+    include_budget: body.include_budget,
+    show_members: body.show_members,
+    include_notes: body.include_notes,
+    has_password: Boolean(body.password),
+    view_count: 0,
+    revoked: false,
+    created_at: new Date().toISOString(),
+    created_by: '',
+    mode: body.mode ?? 'latest',
+    frozen_version_id: null,
+    show_map: body.show_map ?? true,
+    ...(typeof r['expires_at'] === 'string' ? { expires_at: r['expires_at'] } : {}),
+    ...(body.max_views !== undefined ? { max_views: body.max_views } : {}),
+  };
+}
+
 /** 分享接口。 */
 export const shareApi = {
   /** 创建分享链接。 */
   create: (planId: string, body: CreateShareLinkInput) =>
-    request<ShareLinkCreated>(`/api/plans/${encodeURIComponent(planId)}/share-links`, {
+    request<unknown>(`/api/plans/${encodeURIComponent(planId)}/share-links`, {
       method: 'POST',
       body,
-    }),
+    }).then((raw) => toShareLinkCreated(raw, body, planId)),
   /** 列出分享链接（仅 `share:manage` 成员可读；令牌可再次复制）。 */
   list: (planId: string) =>
-    request<ShareLinkMeta[]>(`/api/plans/${encodeURIComponent(planId)}/share-links`),
+    request<unknown>(`/api/plans/${encodeURIComponent(planId)}/share-links`).then((raw) =>
+      Array.isArray(raw) ? raw.map(fromShareLinkWire) : [],
+    ),
   /** 撤销分享链接（立即 410）。 */
   revoke: (planId: string, linkId: string) =>
     request<void>(

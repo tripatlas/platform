@@ -12,22 +12,12 @@
  *    给出文件:行号级证据，而不是只看 `TripSurface.tsx`。
  */
 
-import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * 【超时上限】本文件部分用例会渲染完整页面 + 读写 IndexedDB，
- * 在 CI 满负载下可能超过 vitest 默认的单用例 5 秒上限而被误判为失败
- * （实测在并行负载下会出现整片 `timed out in 5000ms`，单独重跑则全绿）。
- *
+ * 【超时上限】本文件部分用例会渲染完整页面 + 真实 fetch 桩，
+ * 在 CI 满负载下可能超过 vitest 默认的单用例 5 秒上限而被误判为失败。
  * 这里在**模块级**放宽到 30s —— 只影响本文件。
- * ⚠️ 两点注意：
- *  1. 必须在**模块级**（文件顶部）调用才有效：模块级调用发生在 collection 阶段，
- *     早于任务创建；而放进 `beforeEach` 就太晚了（任务已全部创建完）。
- *  2. **同步**用例体永远无法被超时打断（事件循环被阻塞）——
- *     用同步探针验证「超时是否生效」会得到假阴性，判断机制要用带 `await` 的异步用例。
- *
- * 配置层 `vite.config.ts` 里另有一层项目级 30s 兜底（全仓生效），两者语义一致、不冲突。
  */
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 
@@ -41,7 +31,8 @@ import { migrateLegacy } from '@tripatlas/shared/migrate';
 import type { LegacyBundle } from '@tripatlas/shared/migrate';
 import { TripSurface } from '../../src/components/TripSurface';
 import { ItineraryTab } from '../../src/pages/ItineraryTab';
-import { db } from '../../src/data/db';
+import { persistSession } from '../../src/data/session';
+import { fakeServer } from '../support/fakeServer';
 import type { Plan } from '../../src/data/types';
 import type { Permissions } from '../../src/hooks/usePermissions';
 
@@ -453,15 +444,43 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
 
   it('运行时：行程日标题的文本节点全部落在 trip-render-host 之内', async () => {
     const PLAN_ID = 'plan_runtime_probe';
-    await db.itineraryVersions.clear();
-    await db.itineraryVersions.put({
-      id: 'iv_runtime_probe',
-      plan_id: PLAN_ID,
-      version_no: 1,
-      data: trip,
-      phases: [],
-      created_at: '2027-01-01T00:00:00.000Z',
-    } as never);
+    // 通过 fakeServer 提供一个含该版本的行程（ItineraryTab 自建 shell 会经 repository 读服务端）。
+    fakeServer.install();
+    fakeServer.reset();
+    const { token, user } = fakeServer.loginAs('probe@example.com');
+    persistSession({ token, user });
+    fakeServer.seed({
+      plans: [
+        {
+          id: PLAN_ID,
+          owner_user_id: user.id,
+          name: '探针计划',
+          origin: '杭州',
+          destinations: ['云岭'],
+          headcount: 3,
+          preferences: { tags: [] },
+          revision: 1,
+          status: 'active',
+          created_at: '2027-01-01T00:00:00.000Z',
+          updated_at: '2027-01-01T00:00:00.000Z',
+        },
+      ],
+      versions: [
+        {
+          id: 'iv_runtime_probe',
+          plan_id: PLAN_ID,
+          version_no: 1,
+          source: 'import',
+          fingerprint: 'fp1',
+          contract_version: '1.0',
+          renderer_version: '1.0',
+          is_active: true,
+          created_at: '2027-01-01T00:00:00.000Z',
+          data: trip as unknown as Record<string, unknown>,
+          phases: [],
+        },
+      ],
+    });
 
     const plan: Plan = {
       id: PLAN_ID,

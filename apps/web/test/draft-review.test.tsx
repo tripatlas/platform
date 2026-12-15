@@ -10,13 +10,12 @@
  * 6. 页面文本不出现内部术语（P1/P2/P3、L0–L3、JSON Patch、ops、MCP、连接器）。
  */
 
-import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { DraftReviewPage } from '../src/pages/DraftReviewPage';
 import { draftsApi, type DraftView } from '../src/api/drafts';
-import { listVersions } from '../src/data/repository';
+import { getVersionDetail, listVersions } from '../src/data/repository';
 import { copyText } from '../src/lib/clipboard';
 import type { ItineraryVersion } from '../src/data/types';
 import type { TripData } from '@tripatlas/shared/types';
@@ -29,7 +28,7 @@ vi.mock('../src/lib/clipboard', () => ({
 
 vi.mock('../src/data/repository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/data/repository')>();
-  return { ...actual, listVersions: vi.fn() };
+  return { ...actual, listVersions: vi.fn(), getVersionDetail: vi.fn() };
 });
 
 vi.mock('../src/api/drafts', () => ({
@@ -88,6 +87,7 @@ function makeVersion(versionNo: number): ItineraryVersion {
     phases: [],
     created_at: '2031-05-01T00:00:00.000Z',
     source: 'import',
+    is_active: true,
   };
 }
 
@@ -139,6 +139,8 @@ beforeEach(() => {
   vi.mocked(draftsApi.get).mockResolvedValue(makeDraft());
   // 基准 v5 存在；当前最新 v7。
   vi.mocked(listVersions).mockResolvedValue([makeVersion(7), makeVersion(6), makeVersion(5)]);
+  // 基准版本详情（页面由摘要命中 v5 后再取 I02）。
+  vi.mocked(getVersionDetail).mockResolvedValue(makeVersion(5));
 });
 
 afterEach(() => {

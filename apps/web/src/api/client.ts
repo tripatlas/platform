@@ -6,11 +6,11 @@
  *   而不是前端私改。
  * - 鉴权令牌通过 `Authorization: Bearer <token>` 传递；
  *   分享页口令通过 `x-share-password` 头传递（**绝不放进 URL**）。
- * - 后端未就绪时由 `src/data/repository.ts` 探测并整体降级为「本地模式」，
- *   本模块不做降级判断，只负责把失败翻译成 `ApiError`。
+ * - 本模块只负责把失败翻译成 `ApiError`，不做任何降级判断
+ *   （Web 端唯一数据源 = 服务端数据库，服务端不可达即报错，由页面呈现重试）。
  */
 
-import type { Session, User } from '../data/types';
+import type { User } from '../data/types';
 
 /** API 错误。 */
 export class ApiError extends Error {
@@ -86,6 +86,25 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+/**
+ * 当前登录用户（供 `fromMemberWire` 判定 `is_me` 时映射真实 `user_id`）。
+ *
+ * 【为什么不把 user_id 塞进成员视图】服务端 `MemberView` 刻意不带 `user_id`，
+ * 避免扩大跨账号泄漏面。Web 侧只需要知道「这条成员是不是我」，因此用本进程内
+ * 的当前用户即可派生：`is_me === true` 的成员用真实 id，其余一律空串。
+ */
+let currentUser: User | null = null;
+
+/** 设置当前登录用户（会话恢复 / 登录成功时调用）。 */
+export function setCurrentUser(user: User | null): void {
+  currentUser = user;
+}
+
+/** 读取当前登录用户。 */
+export function getCurrentUser(): User | null {
+  return currentUser;
+}
+
 /** 请求选项。 */
 export interface RequestOptions {
   /** HTTP 方法。 */
@@ -143,20 +162,30 @@ function safeJsonParse(text: string): unknown {
   }
 }
 
-/** 从错误响应体里取错误码。 */
+/** 从错误响应体里取错误码（优先服务端嵌套结构 `{ error: { code } }`，兼容顶层）。 */
 function extractCode(payload: unknown): string | undefined {
   if (payload && typeof payload === 'object') {
     const record = payload as Record<string, unknown>;
-    const code = record['code'] ?? record['error'] ?? record['error_code'];
+    const nested = record['error'];
+    if (nested && typeof nested === 'object') {
+      const code = (nested as Record<string, unknown>)['code'];
+      if (typeof code === 'string') return code;
+    }
+    const code = record['code'] ?? record['error_code'];
     if (typeof code === 'string') return code;
   }
   return undefined;
 }
 
-/** 从错误响应体里取错误文案。 */
+/** 从错误响应体里取错误文案（优先服务端嵌套结构 `{ error: { message } }`，兼容顶层）。 */
 function extractMessage(payload: unknown): string | undefined {
   if (payload && typeof payload === 'object') {
     const record = payload as Record<string, unknown>;
+    const nested = record['error'];
+    if (nested && typeof nested === 'object') {
+      const message = (nested as Record<string, unknown>)['message'];
+      if (typeof message === 'string') return message;
+    }
     const message = record['message'] ?? record['detail'] ?? record['error_message'];
     if (typeof message === 'string') return message;
   }
@@ -191,23 +220,6 @@ export async function uploadMultipart<T>(path: string, form: FormData): Promise<
   return (text ? safeJsonParse(text) : null) as T;
 }
 
-/** 探测后端是否可用（带超时）。 */
-export async function probeApi(timeoutMs = 1500): Promise<boolean> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(new URL('/api/health', API_BASE_URL).toString(), {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /* ── 认证 ─────────────────────────────────────────────────────────── */
 
 /** 认证接口。 */
@@ -223,8 +235,3 @@ export const authApi = {
   /** 当前用户与成员身份。 */
   me: () => request<{ user: User; memberships: unknown[] }>('/api/me'),
 };
-
-/** 把后端会话写入传输层（登录后调用）。 */
-export function applySession(session: Session): void {
-  setAuthToken(session.token);
-}

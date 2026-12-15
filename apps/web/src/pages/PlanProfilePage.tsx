@@ -76,7 +76,7 @@ function optionalNumber(text: string): number | undefined {
 export function PlanProfilePage(): JSX.Element {
   const { planId = '' } = useParams<{ planId: string }>();
   const navigate = useNavigate();
-  const { data: plan, loading } = useAsyncData<Plan | undefined>(
+  const { data: plan, loading, error: planError, reload: reloadPlan } = useAsyncData<Plan | undefined>(
     () => (planId ? getPlan(planId) : Promise.resolve(undefined)),
     [planId],
   );
@@ -151,6 +151,19 @@ export function PlanProfilePage(): JSX.Element {
       <div className="ta-page" style={{ padding: 24 }}>
         <div className="ta-skeleton" style={{ height: 26, width: 200, marginBottom: 12 }} />
         <div className="ta-skeleton" style={{ height: 180 }} />
+      </div>
+    );
+  }
+
+  if (planError) {
+    return (
+      <div className="ta-page" style={{ padding: 24, maxWidth: 520 }}>
+        <div className="ta-notice ta-notice--danger" data-testid="profile-load-error">
+          加载失败：{planError.message}
+        </div>
+        <Button variant="contained" style={{ marginTop: 14 }} onClick={() => reloadPlan()}>
+          重试
+        </Button>
       </div>
     );
   }

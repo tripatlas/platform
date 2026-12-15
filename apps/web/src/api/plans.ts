@@ -3,8 +3,8 @@
  * ---------------------------------------------------------------
  * 路径 / 方法 / 入参 / 出参严格对齐服务端接口清单。
  *
- * 【传输层映射】页面与 Dexie 用的是本地 DTO（`title` / `date_from` / `travelers`），
- * 服务端用的是契约 DTO（`name` / `start_date` / `headcount`，预算为「分」）。
+ * 【传输层映射】页面用 UI DTO（`title` / `date_from` / `travelers`），
+ * 服务端用契约 DTO（`name` / `start_date` / `headcount`，预算为「分」）。
  * 两套字段不能直接互相 POST —— 服务端 schema 是 `.strict()`，多一个字段就 400。
  * 因此这里集中做一次改名 + 单位换算；页面与仓储都不再各写一份。
  */
@@ -116,6 +116,8 @@ export function fromPlanWire(raw: unknown, ownerUserId = ''): Plan {
 /** 服务端列表摘要 → 本地列表摘要。 */
 function fromPlanSummaryWire(raw: unknown): PlanSummary {
   const r = asRecord(raw);
+  const budgetMin = centsToYuan(r['budget_low_cents']);
+  const budgetMax = centsToYuan(r['budget_high_cents']);
   return {
     id: str(r['id']),
     title: str(r['name']),
@@ -124,6 +126,8 @@ function fromPlanSummaryWire(raw: unknown): PlanSummary {
     ...(typeof r['start_date'] === 'string' ? { date_from: r['start_date'] } : {}),
     ...(typeof r['end_date'] === 'string' ? { date_to: r['end_date'] } : {}),
     travelers: num(r['headcount']) ?? 1,
+    ...(budgetMin !== undefined ? { budget_min: budgetMin } : {}),
+    ...(budgetMax !== undefined ? { budget_max: budgetMax } : {}),
     created_at: str(r['created_at']),
     updated_at: str(r['updated_at']),
     my_role:
@@ -131,10 +135,11 @@ function fromPlanSummaryWire(raw: unknown): PlanSummary {
         ? r['my_role']
         : 'participant',
     member_count: num(r['member_count']) ?? 0,
-    itinerary_version_count: r['active_version_id'] ? 1 : 0,
-    latest_version_no: 0,
-    expense_total_cents: 0,
-    budget_estimate_yuan: 0,
+    // 防御性映射：运行中的后端可能是旧版（缺这些字段）→ 一律 `?? 0` 兜底。
+    itinerary_version_count: num(r['itinerary_version_count']) ?? 0,
+    latest_version_no: num(r['latest_version_no']) ?? 0,
+    expense_total_cents: num(r['expense_total_cents']) ?? 0,
+    budget_estimate_yuan: num(r['budget_estimate_yuan']) ?? 0,
   };
 }
 

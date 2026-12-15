@@ -97,35 +97,62 @@ export interface PlanSummary {
   budget_estimate_yuan: number;
 }
 
-/** 行程版本。 */
-export interface ItineraryVersion {
+/** 行程版本来源。 */
+export type ItineraryVersionSource = 'manual' | 'import' | 'legacy' | 'ai' | 'restore';
+
+/** 导入判定级别。 */
+export type ItineraryImportLevel = 'L0' | 'L1' | 'L2' | 'L3';
+
+/**
+ * 行程版本**摘要**（服务端 I01 的 `versions[]` / `active` 形状 —— 不含正文）。
+ *
+ * 【为什么分「摘要 / 详情」】服务端 I01 的 `versions[]` 只给摘要，
+ * 只有 `active` 版本的正文内联在响应顶层 `data/phases`；历史版本要正文必须再走
+ * I02。因此 Web 侧也区分这两种形状：列表 / 切换器只需要摘要，渲染才需要详情。
+ */
+export interface ItineraryVersionSummary {
   id: string;
-  plan_id: string;
   version_no: number;
-  data: TripData;
-  phases: Phase[];
-  created_at: string;
-  /**
-   * 来源。
-   * - `import` 导入 / `manual` 手改 / `legacy` 旧数据迁移；
-   * - `restore` 回退产生的版本（R1：回退不原地改，而是落新版本）；
-   * - `ai` 采纳 AI 草稿产生的版本（R3）。
-   */
-  source: 'manual' | 'import' | 'legacy' | 'ai' | 'restore';
-  /** 导入判定级别（L0/L1/L2/L3）。 */
-  import_level?: 'L0' | 'L1' | 'L2' | 'L3';
-  /** 导入备注 / 预检处理记录。 */
+  source: ItineraryVersionSource;
+  import_level?: ItineraryImportLevel;
   note?: string;
+  created_at: string;
+  is_active: boolean;
+  /** 内容指纹（服务端提供，展示用）。 */
+  fingerprint?: string;
+  /** 契约版本。 */
+  contract_version?: string;
+  /** 渲染器版本。 */
+  renderer_version?: string;
+  /** 创建者成员 id（可能为空）。 */
+  created_by?: string | null;
 }
+
+/** 行程版本**详情**（I02 / I03 形状 —— 带正文 `data` 与 `phases`）。 */
+export interface ItineraryVersionDetail extends ItineraryVersionSummary {
+  /** 所属计划 id（服务端版本视图不含该字段，故可选，消费方不依赖）。 */
+  plan_id?: string;
+  /** 行程正文。 */
+  data: TripData;
+  /** 派生阶段。 */
+  phases: Phase[];
+}
+
+/**
+ * 兼容既有 import（测试大量使用）；新代码优先用 Detail / Summary。
+ *
+ * @deprecated 新代码请显式使用 {@link ItineraryVersionDetail} 或 {@link ItineraryVersionSummary}。
+ */
+export type ItineraryVersion = ItineraryVersionDetail;
 
 /** 分享链接的展示元信息（不含 token 明文）。 */
 export interface ShareLinkMeta {
   id: string;
   plan_id: string;
   /**
-   * 令牌明文 —— 本地模式用于把 `/s/:token` 解析回计划；
-   * 远端模式仅对有 `share:manage` 的成员返回（服务端存加密密文，可随时复制同一 URL）。
-   * 匿名公开接口只按 token 哈希查找，**不会**反查或返回令牌。
+   * 令牌明文 —— 有 `share:manage` 能力的成员可读（服务端存加密密文，可随时复制同一 URL）。
+   * 匿名公开接口只按 token 哈希查找，**不会**反查或返回令牌。旧版本创建、未存密文的
+   * 链接为 `null`（需重新创建）。
    */
   token?: string | null;
   include_budget: boolean;
