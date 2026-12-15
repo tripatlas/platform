@@ -11,7 +11,12 @@
  * 只把「解析方式」换成 `.text()`，不新造任何 baseUrl 规则。
  */
 
-import { ApiError, API_BASE_URL, getAuthToken } from './client';
+import type {
+  AiGenerationSource,
+  AiProtocol,
+  PlatformPromptPlan,
+} from '@tripatlas/shared/ai';
+import { ApiError, API_BASE_URL, getAuthToken, request } from './client';
 
 /** 通道分级响应（与服务端 `AiChannels` 一致）。 */
 export interface AiChannels {
@@ -111,3 +116,133 @@ export async function getAiTxt(planId: string): Promise<string> {
   }
   return response.text();
 }
+
+/* ── 平台内 AI：配置 / 连通测试 / 生成任务 ─────────────────── */
+
+export type { AiGenerationSource, AiProtocol, PlatformPromptPlan };
+
+/** 最近一次连通测试。 */
+export interface AiTestStatus {
+  ok: boolean | null;
+  code: string | null;
+  tested_at: string | null;
+}
+
+/** 个人 AI 配置（Key 只返回末四位提示）。 */
+export interface UserAiConfigView {
+  configured: boolean;
+  protocol: AiProtocol | null;
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  key_hint: string | null;
+  last_test: AiTestStatus;
+}
+
+/** 平台全局 AI 配置。 */
+export interface PlatformAiConfigView {
+  configured: boolean;
+  enabled: boolean;
+  protocol: AiProtocol | null;
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  key_hint: string | null;
+  daily_limit: number;
+  max_concurrency: number;
+  last_test: AiTestStatus;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+/** 个人 / 通用配置写入。`api_key` 省略 = 保留旧 Key。 */
+export interface AiConfigInput {
+  protocol: AiProtocol;
+  base_url: string;
+  model: string;
+  api_key?: string;
+}
+
+/** 平台配置写入。 */
+export interface PlatformAiConfigInput extends AiConfigInput {
+  enabled: boolean;
+  daily_limit: number;
+  max_concurrency: number;
+}
+
+/** 连通测试结果。 */
+export interface AiConnectionTestView {
+  ok: boolean;
+  code: string | null;
+  message: string;
+  latency_ms: number;
+  tested_at: string;
+}
+
+/** 生成入口选项。 */
+export interface AiGenerationOptionsView {
+  personal_configured: boolean;
+  personal_model: string | null;
+  platform_available: boolean;
+  platform_model: string | null;
+  platform_remaining: number | null;
+  default_source: AiGenerationSource | null;
+  can_generate: boolean;
+  max_days: number;
+  max_extra_requirements: number;
+}
+
+/** 生成任务视图。 */
+export interface AiGenerationJob {
+  id: string;
+  plan_id: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  source: AiGenerationSource;
+  model: string;
+  draft_id: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+/** 提交生成任务入参。 */
+export interface CreateAiGenerationInput {
+  source: AiGenerationSource;
+  extra_requirements?: string;
+  days?: number;
+  client_mutation_id: string;
+}
+
+/** 个人 AI 配置接口。 */
+export const aiApi = {
+  getMyConfig: () => request<UserAiConfigView>('/api/me/ai-config'),
+  saveMyConfig: (body: AiConfigInput) =>
+    request<UserAiConfigView>('/api/me/ai-config', { method: 'PUT', body }),
+  deleteMyConfig: () => request<void>('/api/me/ai-config', { method: 'DELETE' }),
+  testMyConfig: (body: AiConfigInput) =>
+    request<AiConnectionTestView>('/api/me/ai-config/test', { method: 'POST', body }),
+
+  adminGetConfig: () => request<PlatformAiConfigView>('/api/admin/ai-config'),
+  adminSaveConfig: (body: PlatformAiConfigInput) =>
+    request<PlatformAiConfigView>('/api/admin/ai-config', { method: 'PUT', body }),
+  adminDeleteConfig: () => request<void>('/api/admin/ai-config', { method: 'DELETE' }),
+  adminTestConfig: (body: AiConfigInput) =>
+    request<AiConnectionTestView>('/api/admin/ai-config/test', { method: 'POST', body }),
+
+  getGenerationOptions: (planId: string) =>
+    request<AiGenerationOptionsView>(`/api/plans/${encodeURIComponent(planId)}/ai-options`),
+  createGeneration: (planId: string, body: CreateAiGenerationInput) =>
+    request<AiGenerationJob>(`/api/plans/${encodeURIComponent(planId)}/ai-generations`, {
+      method: 'POST',
+      body,
+    }),
+  getGeneration: (jobId: string) =>
+    request<AiGenerationJob>(`/api/ai-generations/${encodeURIComponent(jobId)}`),
+  cancelGeneration: (jobId: string) =>
+    request<AiGenerationJob>(`/api/ai-generations/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST',
+      body: {},
+    }),
+};

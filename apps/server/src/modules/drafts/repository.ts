@@ -22,7 +22,7 @@ export interface DraftRow extends Row {
   payload: string;
   /** 提示项 JSON 数组（可空）。 */
   issues: string | null;
-  /** 来源通道（`inbox_html` / `inbox_json` / `inbox_text` / `ai_mcp` / `manual`）。 */
+  /** 来源通道（`inbox_html` / `inbox_json` / `inbox_text` / `ai_mcp` / `platform_ai` / `manual`）。 */
   source_channel: string;
   /** 状态：`pending` / `adopted` / `rejected`（过期由 `expires_at` 推导，不落库）。 */
   status: string;

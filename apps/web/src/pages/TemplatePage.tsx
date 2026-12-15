@@ -1,7 +1,7 @@
 /**
- * 模板生成页。
+ * 生成行程页：平台内 AI 生成 + 模板交给外部 AI。
  * ---------------------------------------------------------------
- * 三件套：
+ * 平台内方式（默认）由服务端异步任务产出待审草稿；外部模板方式保留三件套：
  * ① 提示词 —— 由本文件组织；
  * ② HTML 模板 —— 由共享包的 `exportContractPackage()` 生成（**同一份渲染器**）；
  * ③ 契约附录 —— 由共享包的 `buildContractAnnotations()` / `buildTokenTable()` 生成。
@@ -10,6 +10,7 @@
  */
 
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -30,11 +31,25 @@ import {
   type AiPlatform,
 } from '../lib/promptTemplate';
 import { copyText, downloadText } from '../lib/clipboard';
+import { PlatformAiGeneratePanel } from '../components/PlatformAiGeneratePanel';
 import type { Plan, PlanSummary } from '../data/types';
 
-/** 模板生成页。 */
+/** 生成方式。 */
+type GenerateMode = 'platform' | 'template';
+
+/** 生成行程页：平台内 AI 生成 + 模板交给外部 AI。 */
 export function TemplatePage(): JSX.Element {
-  const { data: plans } = useAsyncData<PlanSummary[]>(() => listPlans(), []);
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState<GenerateMode>(
+    searchParams.get('mode') === 'template' ? 'template' : 'platform',
+  );
+  const initialPlanId = searchParams.get('plan') ?? '';
+  const {
+    data: plans,
+    loading: plansLoading,
+    error: plansError,
+    reload: reloadPlans,
+  } = useAsyncData<PlanSummary[]>(() => listPlans(), []);
   const [planId, setPlanId] = useState('');
   const [extra, setExtra] = useState('');
   const [platform, setPlatform] = useState<AiPlatform>('claude');
@@ -121,13 +136,40 @@ export function TemplatePage(): JSX.Element {
           flexWrap: 'wrap',
         }}
       >
-        <h1 style={{ margin: 0, fontSize: 20 }}>模板生成</h1>
+        <h1 style={{ margin: 0, fontSize: 20 }}>生成行程</h1>
         <div style={{ flex: 1 }} />
-        <Button variant="outlined" onClick={() => void handleCopyAll()} data-testid="copy-all">
-          复制全部
-        </Button>
+        {mode === 'template' ? (
+          <Button variant="outlined" onClick={() => void handleCopyAll()} data-testid="copy-all">
+            复制全部
+          </Button>
+        ) : null}
       </div>
 
+      <Tabs
+        value={mode}
+        onChange={(_event, next: GenerateMode) => setMode(next)}
+        sx={{ mb: 2 }}
+        data-testid="generate-mode-tabs"
+      >
+        <Tab label="平台内生成" value="platform" data-testid="generate-mode-platform" />
+        <Tab label="模板交给外部 AI" value="template" data-testid="generate-mode-template" />
+      </Tabs>
+
+      {mode === 'platform' ? (
+        plansError ? (
+          <div className="ta-notice ta-notice--danger" data-testid="generate-plans-error">
+            读取计划失败：{plansError.message}
+            <Button size="small" sx={{ ml: 1 }} onClick={() => reloadPlans()}>
+              重试
+            </Button>
+          </div>
+        ) : plansLoading && !plans ? (
+          <div className="ta-skeleton" style={{ height: 160 }} />
+        ) : (
+          <PlatformAiGeneratePanel plans={plans ?? []} initialPlanId={initialPlanId} />
+        )
+      ) : (
+        <>
       <div className="ta-filterbar" style={{ marginBottom: 14 }}>
         <TextField
           select
@@ -281,6 +323,8 @@ export function TemplatePage(): JSX.Element {
           ))}
         </ol>
       </Paper>
+        </>
+      )}
     </div>
   );
 }

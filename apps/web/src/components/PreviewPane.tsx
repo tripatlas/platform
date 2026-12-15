@@ -30,7 +30,7 @@ type Side = 'base' | 'after';
 export interface PreviewPaneProps {
   /** 草稿（改后内容 + 影响范围）。 */
   draft: DraftView;
-  /** 基准版本详情（改前内容）；为 null 表示基准已被删除，只能看改后。 */
+  /** 基准版本详情（改前内容）；为 null 表示基准已被删除或这是首版草稿，只能看改后。 */
   baseVersion: ItineraryVersionDetail | null;
 }
 
@@ -60,6 +60,8 @@ export function PreviewPane({ draft, baseVersion }: PreviewPaneProps): JSX.Eleme
 
   /** 改前内容（基准版本）。 */
   const basePayload = baseVersion?.data ?? null;
+  const missingBaseText =
+    draft.base_version_no === 0 ? '这是首版行程，没有可对照的旧版本。' : '基准版本已被删除，只能看改后。';
 
   /** 原始文件 HTML（沙箱只读呈现，脚本被 CSP 禁用）。 */
   const rawHtml = useMemo(() => renderTripDocumentHtml(draft.payload), [draft.payload]);
@@ -193,7 +195,7 @@ export function PreviewPane({ draft, baseVersion }: PreviewPaneProps): JSX.Eleme
               className="ta-muted ta-small"
               style={{ padding: 16 }}
             >
-              基准版本已被删除，只能看改后。
+              {missingBaseText}
             </div>
           )
         ) : null}
@@ -215,7 +217,7 @@ export function PreviewPane({ draft, baseVersion }: PreviewPaneProps): JSX.Eleme
                 />
               ) : (
                 <div className="ta-muted ta-small" style={{ padding: 16 }}>
-                  基准版本已被删除，只能看改后。
+                  {missingBaseText}
                 </div>
               )}
             </div>

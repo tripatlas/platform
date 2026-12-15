@@ -6,9 +6,9 @@
 >
 > | 组成 | 位置 | 职责 |
 > |---|---|---|
-> | **Web 前端** | `apps/web` | React + Vite 单页应用；行程三个 Tab、记账、团队、分享页、平台管理页 |
-> | **服务端** | `apps/server` | Express 4 + 驱动抽象层；48 个业务接口、平台级治理、审计、分享隔离 |
-> | **共享包** | `packages/shared` | **唯一真源**：数据契约、金额/分摊/阶段引擎、同源渲染器、导入解析、导出与迁移 |
+> | **Web 前端** | `apps/web` | React + Vite 单页应用；行程三个 Tab、记账、团队、分享页、生成行程、个人管理、平台管理页 |
+> | **服务端** | `apps/server` | Express 4 + 驱动抽象层；60 个业务接口、平台级治理、审计、分享隔离、平台内 AI 生成 |
+> | **共享包** | `packages/shared` | **唯一真源**：数据契约、金额/分摊/阶段引擎、同源渲染器、导入解析、AI 提示词与输出校验、导出与迁移 |
 > | **部署底座** | `Dockerfile` / `docker-compose.yml` / `docker/` | 默认**单容器 + 内嵌 SQLite**（镜像内含 web 产物，`/` 即 UI）；Postgres 为可选 profile |
 
 移动端壳与平台适配在**独立的客户端仓**（`tripatlas-client`）里 —— 它**不含任何业务逻辑实现**：
@@ -59,8 +59,8 @@ tripatlas-platform/
 │       ├── src/db/              # 连接工厂 / 驱动抽象层 / 迁移执行器 / 迁移脚本
 │       ├── src/lib/             # 能力矩阵、审计、错误码、加密、幂等、异步错误传递
 │       ├── src/middleware/      # 鉴权、RBAC、超管守卫、校验、限流、错误处理
-│       ├── src/modules/         # 业务模块（auth / plans / itinerary / expenses /
-│       │                        #   members / share / receipts / sync / admin）
+│       ├── src/modules/         # 业务模块（auth / plans / itinerary / drafts / ai /
+│       │                        #   expenses / members / share / receipts / sync / admin）
 │       └── test/                # Vitest 用例（契约 / 审计 / 隔离 / 分享 DTO / 超管）
 └── packages/shared/             # @tripatlas/shared —— 唯一真源
     ├── src/
@@ -75,6 +75,7 @@ tripatlas-platform/
     │   ├── renderer/            # 同源渲染器（App / 导出 HTML 共用同一份实现）
     │   ├── parser/              # 导入解析器（三通道、7 维校验、L0–L3）
     │   ├── export/              # 契约包 HTML 导出
+    │   ├── ai/                  # 平台内生成：协议枚举、提示词、输出校验
     │   ├── migrate/             # 旧格式 → 新契约迁移
     │   └── __fixtures__/        # 参考样例回归基线
     ├── test/                    # Vitest 用例（模块级 + qa/ 回归基线组）
@@ -364,6 +365,17 @@ node scripts/extract-fixture.mjs <源 HTML 路径> [输出 JSON 路径] [--title
 
 源文件**必须显式传参**（仓库内不保存任何个人机器上的路径）；缺参数时脚本打印用法并以非零码退出。
 
+### 平台内 AI 生成
+
+- **入口**：顶栏「生成行程」默认打开「平台内生成」，另一页签保留「模板交给外部 AI」；空行程页也提供「平台内 AI 生成」。个人配置在「个人管理」（`/account`，点顶栏用户名进入），平台全局配置在「平台管理 → AI 配置」（仅超管）。
+- **协议**：`openai_chat`（OpenAI 兼容 Chat Completions，覆盖 DeepSeek / 通义千问兼容模式 / Kimi / 智谱 / OpenRouter 等）、`anthropic_messages`、`gemini_generate`。协议适配与出站安全边界在 `apps/server/src/modules/ai/providers.ts` / `safeHttp.ts`。
+- **Key**：只写不读。密文用现有 `SECRET_KEY` 派生密钥 + 作用域 AAD（`user_ai:<userId>` / `platform_ai`）加密，响应只返回末四位提示，审计不写 Key。**更换或丢失 `SECRET_KEY`（含换数据卷）会让已保存的 AI Key 无法解密，需要用户 / 管理员重新填写**；不会静默清空旧配置。
+- **出站限制**：Base URL 只允许公网 HTTPS；解析后的所有地址都必须是公网 IP，内网 / 回环 / 链路本地 / 保留段拒绝，连接钉住已校验地址且不跟随重定向。首期不支持本机 / 内网 Ollama、vLLM 或原生 Azure / Bedrock / Vertex 鉴权。
+- **来源与配额**：个人配置与平台配置各一套；个人生成失败不会静默改用平台额度。平台来源默认关闭，开启后对所有有 C03（编辑行程）权限的用户开放；每人每日次数与每人并发上限由超管配置（默认 10 次 / 1 并发，UTC 日切分，提交即计入）。同一来源同一用户同时只跑一个任务（平台来源受其并发上限控制）。
+- **生成流程**：提交只返回任务（`client_mutation_id` 幂等防重复扣调用），服务端进程内执行器异步调用模型；成功 → 共享包校验输出 → 创建待审草稿（`source_channel = 'platform_ai'`），**不写行程真源**。空计划以空行程为基线（`base_version_no = 0`），采纳后才落成 v1。任务支持取消，失败 / 取消不产生草稿；服务重启时运行中的任务标记失败，排队任务继续。
+- **发给模型的数据**：仅计划资料（名称、出发地、目的地、日期 / 天数、人数、预算区间、偏好、住宿标准、角色构成、必去 / 避开、特殊需求、备注）与用户补充要求；不含账单、结算、成员邮箱或账号。模型只输出行程数据 JSON，不输出 HTML / CSS；缺 `crs` 的坐标会被移除并记入草稿提示，WGS-84 在入口统一纠偏为 GCJ-02。
+- **迁移**：`009_ai.sql` 新增 `user_ai_configs`、`platform_ai_config`、`ai_generation_jobs` 三张表，不改 `TripData` 与既有表。
+
 ---
 
 ## 核心口径
@@ -389,6 +401,7 @@ node scripts/extract-fixture.mjs <源 HTML 路径> [输出 JSON 路径] [--title
 | 地图文案 | 用户可见只有「地图」「示意图」两档；失败统一「在线地图暂不可用，显示示意图」；不出现凭证 / 密钥 / 瓦片 / 坐标系统 / 供应商 / SDK 等技术词（只允许在注释、README、`.env` 与工程日志里） |
 | 响应式 | 全站断点只有 `900px` / `420px` 两档（375px 是硬指标）；页面栅格走 `.ta-grid2` / `.ta-pair` / `.ta-grid-auto`，不写内联固定 `gridTemplateColumns`；表格统一包 `.ta-tablewrap` 横向滚动；`jsdom` 只做结构机检，真溢出需在 375/390/768/1024/1440 五档真浏览器复核 |
 | 导入 | 只覆盖**行程域**，账单永不被导入影响 |
+| 平台内 AI | 模型只产出 `TripData` 数据块，校验后落**待审草稿**，采纳才生效；提示词不含账目与成员身份；个人 / 平台来源不静默回退；Key 加密且只写不读 |
 
 ---
 
@@ -405,9 +418,9 @@ node scripts/extract-fixture.mjs <源 HTML 路径> [输出 JSON 路径] [--title
 
 ## 服务端接口一览
 
-服务端对外提供 **48 个业务接口**（`A01`–`A19` / `P` / `I` / `E` / `M` / `S` / `Y` / `R` 编号），
+服务端对外提供 **60 个业务接口**（`A01`–`A19` / `P` / `I` / `E` / `M` / `S` / `Y` / `R` 编号，加平台内 AI 的 12 个接口），
 另有 **3 个超管禁止项拒绝端点**（命中默认禁止项时返回 403 并强制留痕）
-与 **3 个健康检查端点**，合计 **54 条路由**。
+与 **3 个健康检查端点**，合计 **66 条路由**。
 
 | 域 | 编号 | 接口数 |
 |---|---|---|
@@ -420,6 +433,7 @@ node scripts/extract-fixture.mjs <源 HTML 路径> [输出 JSON 路径] [--title
 | 同步 | `Y01`–`Y02`：push / pull | 2 |
 | 票据 | `R01`–`R02`：上传 / 读取 | 2 |
 | 平台治理 | `A10`–`A19`：计划列表 / 用户列表 / 审计列表 / 封禁 / 解封 / 重置口令 / 授予超管 / 回收超管 / 计划详情 / 治理标记 | 10 |
+| 平台内 AI | 个人配置读取 / 保存 / 清除 / 连通测试（4）；平台配置读取 / 保存 / 清除 / 连通测试（4）；生成选项 / 提交任务 / 查询任务 / 取消任务（4） | 12 |
 | 超管禁止项 | `A21`–`A23`：改他人账单金额 / 代他人支付 / 删他人分享链接（**只拒绝并留痕**） | 3 |
 | 健康检查 | `H01`–`H03`：`GET /api/health`、`GET /healthz`、`GET /readyz` | 3 |
 

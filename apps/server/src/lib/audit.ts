@@ -34,7 +34,9 @@ export type AuditTargetType =
   | 'member'
   | 'session'
   | 'itinerary_version'
-  | 'draft';
+  | 'draft'
+  | 'ai_config'
+  | 'ai_generation';
 
 /** 审计条目。 */
 export interface AuditEntry {

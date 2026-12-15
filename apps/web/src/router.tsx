@@ -14,7 +14,8 @@
  * | `/plans/:planId/team` | 团队与权限 | 成员管理需 C12；分享需 C13 |
  * | `/plans/:planId/import` | 导入向导 | C03 |
  * | `/plans/:planId/versions/:versionId` | 指定版本 | C01 |
- * | `/templates` | 模板生成页 | 登录 |
+ * | `/templates` | 模板生成 / 平台内 AI 生成 | 登录（平台内生成需计划 C03） |
+ * | `/account` | 个人管理（账号信息 + 个人 AI 配置） | 登录 |
  * | `/s/:token` | 分享只读页 | 匿名 |
  * | `/admin` | 平台管理 | **仅超级管理员** |
  * | `*` | 404 | — |
@@ -47,6 +48,7 @@ import { DraftReviewPage } from './pages/DraftReviewPage';
 import { TemplatePage } from './pages/TemplatePage';
 import { SharePage } from './pages/SharePage';
 import { AdminPage } from './pages/AdminPage';
+import { AccountPage } from './pages/AccountPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 /** 全屏加载态。 */
@@ -123,6 +125,7 @@ export const router = createBrowserRouter([
       { path: '/plans/:planId/profile', element: <PlanProfilePage /> },
       { path: '/plans/:planId/import', element: <ImportPage /> },
       { path: '/templates', element: <TemplatePage /> },
+      { path: '/account', element: <AccountPage /> },
       {
         element: (
           <RequireSuperAdmin>

@@ -17,6 +17,8 @@ import { createDatabase } from '../../src/db/connection.js';
 import { MIGRATIONS_DIR, runMigrations } from '../../src/db/migrate.js';
 import { createLogger } from '../../src/logger.js';
 import { AdminRepository } from '../../src/modules/admin/repository.js';
+import type { AiProviderClient } from '../../src/modules/ai/providers.js';
+import { AiRepository } from '../../src/modules/ai/repository.js';
 import { SessionRepository, UserRepository } from '../../src/modules/auth/repository.js';
 import { ExpenseRepository } from '../../src/modules/expenses/repository.js';
 import { DraftRepository } from '../../src/modules/drafts/repository.js';
@@ -100,7 +102,7 @@ export function testConfig(dataDir: string, webDistDir = join(dataDir, 'no-web-d
  *   `webDistDir` 指定 Web 产物目录（默认不存在 = 纯 API 形态）。
  */
 export async function createHarness(
-  options: { migrate?: boolean; webDistDir?: string } = {},
+  options: { migrate?: boolean; webDistDir?: string; aiProvider?: AiProviderClient } = {},
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), 'tripatlas-test-'));
   const config = testConfig(dir, options.webDistDir);
@@ -127,6 +129,8 @@ export async function createHarness(
     receipts: new ReceiptRepository(db),
     sync: new SyncRepository(db),
     admin: new AdminRepository(db),
+    ai: new AiRepository(db),
+    ...(options.aiProvider ? { aiProviders: options.aiProvider } : {}),
   };
 
   const app = createApp(context);

@@ -20,3 +20,4 @@ export * from './expenses';
 export * from './members';
 export * from './share';
 export * from './admin';
+export * from './ai';

@@ -19,6 +19,7 @@ tripatlas 的**统一数据契约 + 核心算法引擎 + 同源渲染器**（唯
 | `@tripatlas/shared/live` | 行程执行投影：`planDayNodes` / `buildLiveNodes` / 时段字典（渲染器与宿主「记一笔」共用唯一排序/归属实现） |
 | `@tripatlas/shared/parser` | 导入解析器 |
 | `@tripatlas/shared/export` | 契约包 HTML 导出 |
+| `@tripatlas/shared/ai` | 平台内 AI：协议枚举、提示词构造、模型输出校验（`parseGenerationOutput`） |
 | `@tripatlas/shared/migrate` | 旧格式迁移 |
 
 ## 三条硬约束
@@ -26,6 +27,13 @@ tripatlas 的**统一数据契约 + 核心算法引擎 + 同源渲染器**（唯
 1. **零运行时平台依赖**：不加载任何 CDN / 地图 SDK，不在顶层触碰 `window` / `document`。
 2. **地图与行程数据解耦**：渲染器只输出「容器占位 + 序列化数据 + 样式」，地图由前端 `MapView` / 导出页交互地图接管；导出 HTML 地图用户可见文案只有「地图 · N 个地点」。
 3. **同源渲染**：App 内渲染与导出 HTML 使用**同一份**渲染实现（`renderTripHtml` / `renderTripFragment`）；运行时脚本以宿主根元素为界（`window.__tripRendererBoot(root, {state, actuals})`），同页多实例互不干扰；「实际记账」列机制在渲染器、列名/说明与数据由 Web 宿主注入，导出/分享产物不出现该列。
+
+## 平台内 AI 契约（`@tripatlas/shared/ai`）
+
+- `AI_PROTOCOLS`：`openai_chat` / `anthropic_messages` / `gemini_generate`；`AI_GENERATION_LIMITS` 给出天数（30）、地点 / 交通 / 预算 / 餐食数量、补充要求（2000 字）与输出体积（60 万字符）上限，服务端与界面共用。
+- `buildPlatformGenerationPrompt`：只接收计划资料快照与补充要求，要求模型输出 `{"trip":{...TripData...}}` 数据块，不要求生成 HTML/CSS。
+- `parseGenerationOutput`：允许纯 JSON、代码围栏与前后说明；校验天数与 `day_no` 连续、每日三段安排非空、枚举 / 预算整数 / 口碑三值；契约外顶层字段丢弃并记提示；**坐标必须显式带 `crs`（`gcj02` / `wgs84`），缺失或非法则移除坐标并记提示**；最后复用导入解析器的 `parseImport` 做结构与交叉引用校验，阻断级问题拒绝生成。输出仍是 `TripData`，后续净化与同源渲染由现有路径完成。
+- `@tripatlas/shared/contract` 另提供 `createEmptyTrip`，模板导出与首版草稿的空行程基线共用这一份构造。
 
 ## 开发
 

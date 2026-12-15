@@ -34,3 +34,4 @@ export * from './parser/index.js';
 export * from './export/index.js';
 export * from './migrate/index.js';
 export * from './geo/index.js';
+export * from './ai/index.js';

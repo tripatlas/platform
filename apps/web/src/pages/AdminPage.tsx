@@ -32,6 +32,7 @@ import {
 } from '../data/repository';
 import { formatDateTime } from '../lib/date';
 import { useSession } from '../hooks/useSession';
+import { AdminAiSettings } from '../components/AdminAiSettings';
 import type {
   AdminPlanListItem,
   AdminUserListItem,
@@ -43,7 +44,7 @@ import type {
 type ReasonAction = 'ban' | 'grant' | 'revoke';
 
 /** 管理页 Tab。 */
-type AdminTab = 'plans' | 'users' | 'audit';
+type AdminTab = 'plans' | 'users' | 'audit' | 'ai';
 
 /** 平台管理页。 */
 export function AdminPage(): JSX.Element {
@@ -137,6 +138,7 @@ export function AdminPage(): JSX.Element {
         <Tab label="全平台计划" value="plans" />
         <Tab label="用户管理" value="users" />
         <Tab label="审计日志" value="audit" />
+        <Tab label="AI 配置" value="ai" />
       </Tabs>
 
       {notice ? (
@@ -144,6 +146,8 @@ export function AdminPage(): JSX.Element {
           {notice}
         </div>
       ) : null}
+
+      {tab === 'ai' ? <AdminAiSettings /> : null}
 
       {tab === 'plans' ? (
         <Paper variant="outlined" sx={{ p: 2 }}>

@@ -71,6 +71,7 @@ npm run dev && npm test && npm run build
 | `src/modules/<域>/` | `routes` / `service` / `repository` 三层：`auth` `plans` `itinerary` `drafts` `ai` `expenses` `members` `receipts` `share` `sync` `admin` |
 | `src/middleware/` | auth、RBAC、限流、校验、错误处理、静态托管 |
 | `src/lib/` | 审计、幂等、能力表、加密、缓存、超管守卫 |
+| `src/modules/ai/` | 已有取材出口之外，另有配置服务 / 路由（`settingsService.ts` / `settingsRoutes.ts`）、协议适配与出站安全（`providers.ts` / `safeHttp.ts`）、生成任务与进程内执行器（`generationService.ts` / `generationRoutes.ts`）、仓储（`repository.ts`） |
 
 ### Web（路径相对 `apps/web/`）
 
@@ -86,6 +87,9 @@ npm run dev && npm test && npm run build
 - 数据访问统一经 `src/data/repository.ts` 一个门面（服务端数据库直读，经 `src/api/*`
   做 wire ↔ DTO 映射）：页面不得绕开仓储直接调 `api/*`，也不得在组件里另写业务算法；
   读走 REST、写 `await` 且失败冒泡，**没有本地库、没有离线队列、没有本地模式**。
+- 平台内 AI：`/account`（`AccountPage`）配个人服务与连通测试，`AdminPage` 的「AI 配置」Tab 配平台全局，
+  `/templates`（`TemplatePage`）默认「平台内生成」、另一页签保留外部模板三件套；生成面板是
+  `PlatformAiGeneratePanel`，个人 / 平台字段共用 `AiConfigFields`，任务成功后进入既有草稿评审页。
 - 响应式约定：全站断点只有 `900px` / `420px` 两档（375px 硬指标）；页面不写内联固定
   `gridTemplateColumns`，表格统一包 `.ta-tablewrap`；结构机检见
   `test/responsive-structure.test.ts`。
@@ -107,6 +111,11 @@ npm run dev && npm test && npm run build
    超管**不自动**获得任何计划的写权限，进入计划一律只读，并受默认禁止项（A21–A23）约束。
 5. **契约优先**：导入先读数据区，解析失败才降级；不得「先 iframe 后补解析」。
 6. **必填配置缺一即启动失败**：不给内置弱默认值；密钥留空则首次生成并持久化，之后不得静默重建。
+7. **AI Key 只写不读**：个人 / 平台 AI Key 用 `SECRET_KEY` 派生密钥 + 作用域 AAD 加密，接口只返回末四位提示，
+   审计、日志、错误响应不得出现明文或密文；`SECRET_KEY` 变化后旧密文不可解密，必须提示重新填写，不得静默清空。
+8. **AI 出站只去公网 HTTPS**：解析后的全部地址必须公网，连接钉住已校验地址、不跟随重定向；用户 / 管理员填的 Base URL
+   一律走 `safeHttp`，不得绕过它直接 `fetch`。模型只输出 `TripData` 数据，校验后只创建草稿；
+   提示词不得包含账单、结算、成员身份，个人与平台来源不得静默回退。
 
 ---
 
@@ -217,6 +226,9 @@ npm run dev && npm test && npm run build
   或 `VITE_TMAP_KEY`），缺失或同时配置都会让 `vite.config.ts` 直接失败；运行期 SDK
   加载失败 / 5 秒超时 / 初始化异常降级为示意图，用户可见文案只有「地图 / 示意图」。
 - **超管**：最后一个超管不可被回收；授予/回收都要理由 + 二次确认 + 审计。
+- **平台内 AI**：生成任务执行器在进程内跑，状态写库（重启时运行中任务标记失败、排队任务继续）；新增协议只改
+  `modules/ai/providers.ts`，输出校验与提示词只改 `packages/shared/src/ai/`，不要在前端或草稿域另写一份。
+  改了共享包后必须重建 `dist`，否则服务端会吃旧产物。
 
 ---
 

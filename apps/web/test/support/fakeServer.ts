@@ -7,9 +7,10 @@
  * - 用例显式 `fakeServer.install()`；`test/setup.ts` 每例后 `uninstall()`。
  *
  * 覆盖：health / auth / me / plans(P01-P06,M06) / itinerary(I01-I03) / members /
- * expenses / share-links / public / admin / drafts。
+ * expenses / share-links / public / admin / drafts / AI 配置与生成任务。
  */
 
+import { createEmptyTrip } from '@tripatlas/shared/contract';
 import { avgOf } from '@tripatlas/shared/money';
 
 /* ── 状态类型（服务端行 / 视图） ───────────────────────────────── */
@@ -141,6 +142,50 @@ export interface FakeDraft {
   created_by: string | null;
 }
 
+/** 假服务端的个人 AI 配置（内部保存明文仅用于测试「不回传」）。 */
+export interface FakeAiUserConfig {
+  protocol: string;
+  base_url: string;
+  model: string;
+  api_key: string;
+  last_tested_at?: string;
+  last_test_ok?: boolean;
+  last_test_code?: string | null;
+}
+
+/** 假服务端的平台 AI 配置。 */
+export interface FakeAiPlatformConfig {
+  enabled: boolean;
+  protocol: string;
+  base_url: string;
+  model: string;
+  api_key: string;
+  daily_limit: number;
+  max_concurrency: number;
+  last_tested_at?: string;
+  last_test_ok?: boolean;
+  last_test_code?: string | null;
+  updated_at?: string;
+  updated_by?: string | null;
+}
+
+/** 假服务端的生成任务。 */
+export interface FakeAiJob {
+  id: string;
+  plan_id: string;
+  user_id: string;
+  source: 'personal' | 'platform';
+  model: string;
+  client_mutation_id: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  draft_id: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 /** 被拦截请求记录（供断言）。 */
 export interface RecordedRequest {
   method: string;
@@ -180,6 +225,9 @@ const state = {
   shareLinks: [] as FakeShareLink[],
   invitations: [] as Array<{ id: string; plan_id: string; role: string; token: string; expires_at: string }>,
   drafts: [] as FakeDraft[],
+  userAiConfigs: new Map<string, FakeAiUserConfig>(),
+  platformAiConfig: null as FakeAiPlatformConfig | null,
+  aiJobs: [] as FakeAiJob[],
   tokens: new Map<string, string>(),
   requests: [] as RecordedRequest[],
   offline: false,
@@ -188,6 +236,7 @@ const state = {
 
 let savedFetch: typeof globalThis.fetch | null = null;
 let seq = 0;
+let aiJobDelayMs = 30;
 
 /** 生成稳定自增 id。 */
 function nextId(prefix: string): string {
@@ -478,8 +527,317 @@ function draftView(d: FakeDraft): Record<string, unknown> {
     reply: d.reply,
     created_by: d.created_by,
     conflict: null,
-    impact: { summary: '', days: [], budget_changed: false },
+    impact:
+      d.base_version_no === 0 && Array.isArray(d.payload?.['days'])
+        ? {
+            summary: '新增首版行程',
+            days: (d.payload['days'] as unknown[]).map((_day, index) => ({
+              day_no: index + 1,
+              changed: true,
+              changes: ['新增这一天'],
+            })),
+            budget_changed: Array.isArray(d.payload?.['budget_items']) && d.payload['budget_items'].length > 0,
+          }
+        : { summary: '', days: [], budget_changed: false },
   };
+}
+
+/** 个人 AI 配置视图（永不包含明文 Key）。 */
+function fakeUserAiView(config: FakeAiUserConfig | undefined): Record<string, unknown> {
+  if (!config) {
+    return {
+      configured: false,
+      protocol: null,
+      base_url: '',
+      model: '',
+      has_key: false,
+      key_hint: null,
+      last_test: { ok: null, code: null, tested_at: null },
+    };
+  }
+  return {
+    configured: true,
+    protocol: config.protocol,
+    base_url: config.base_url,
+    model: config.model,
+    has_key: Boolean(config.api_key),
+    key_hint: config.api_key.length >= 8 ? `••••${config.api_key.slice(-4)}` : '••••',
+    last_test: config.last_tested_at
+      ? { ok: Boolean(config.last_test_ok), code: config.last_test_code ?? null, tested_at: config.last_tested_at }
+      : { ok: null, code: null, tested_at: null },
+  };
+}
+
+/** 平台 AI 配置视图。 */
+function fakePlatformAiView(config: FakeAiPlatformConfig | null): Record<string, unknown> {
+  if (!config) {
+    return {
+      configured: false,
+      enabled: false,
+      protocol: null,
+      base_url: '',
+      model: '',
+      has_key: false,
+      key_hint: null,
+      daily_limit: 10,
+      max_concurrency: 1,
+      last_test: { ok: null, code: null, tested_at: null },
+      updated_at: null,
+      updated_by: null,
+    };
+  }
+  return {
+    configured: true,
+    enabled: config.enabled,
+    protocol: config.protocol,
+    base_url: config.base_url,
+    model: config.model,
+    has_key: Boolean(config.api_key),
+    key_hint: config.api_key.length >= 8 ? `••••${config.api_key.slice(-4)}` : '••••',
+    daily_limit: config.daily_limit,
+    max_concurrency: config.max_concurrency,
+    last_test: config.last_tested_at
+      ? { ok: Boolean(config.last_test_ok), code: config.last_test_code ?? null, tested_at: config.last_tested_at }
+      : { ok: null, code: null, tested_at: null },
+    updated_at: config.updated_at ?? null,
+    updated_by: config.updated_by ?? null,
+  };
+}
+
+/** 假连通测试：Key 以 bad 开头则模拟鉴权失败。 */
+function fakeAiTest(body: Record<string, unknown>, savedKey?: string): Record<string, unknown> {
+  const key = typeof body['api_key'] === 'string' && body['api_key'].trim() ? body['api_key'].trim() : savedKey ?? '';
+  if (!key) {
+    return { ok: false, code: 'AI_KEY_MISSING', message: '请先填写 API Key', latency_ms: 0, tested_at: now() };
+  }
+  if (key.startsWith('bad')) {
+    return {
+      ok: false,
+      code: 'AI_AUTH_FAILED',
+      message: 'AI 服务鉴权失败，请检查 API Key',
+      latency_ms: 5,
+      tested_at: now(),
+    };
+  }
+  return { ok: true, code: null, message: '连接成功', latency_ms: 5, tested_at: now() };
+}
+
+/** 任务视图。 */
+function fakeAiJobView(job: FakeAiJob): Record<string, unknown> {
+  return { ...job };
+}
+
+/** 为计划生成一份假的第一版 / 下一版行程载荷。 */
+function buildFakeGeneratedTrip(plan: FakePlan, daysInput?: number): Record<string, unknown> {
+  let days = 2;
+  if (plan.start_date && plan.end_date) {
+    const diff = Date.parse(`${plan.end_date}T00:00:00Z`) - Date.parse(`${plan.start_date}T00:00:00Z`);
+    if (Number.isFinite(diff) && diff >= 0) days = Math.floor(diff / 86_400_000) + 1;
+  } else if (typeof daysInput === 'number' && daysInput >= 1) {
+    days = daysInput;
+  }
+  const trip = createEmptyTrip(plan.name) as unknown as Record<string, unknown>;
+  trip['meta'] = {
+    travelers: plan.headcount,
+    origin: plan.origin,
+    destinations: plan.destinations,
+    date_from: plan.start_date ?? '',
+    date_to: plan.end_date ?? '',
+    days,
+    nights: Math.max(0, days - 1),
+  };
+  trip['days'] = Array.from({ length: days }, (_, i) => ({
+    day_no: i + 1,
+    title: `第 ${i + 1} 天`,
+    place_keys: [],
+    slots: { morning: `${plan.destinations[0] ?? '目的地'}游览`, afternoon: '自由活动', evening: '休息' },
+  }));
+  trip['budget_items'] = [
+    { day_no: 1, category: '餐饮', item: '餐费', low: 100, high: 200, count_basis: 'per_person' },
+  ];
+  return trip;
+}
+
+/** 个人 AI 配置子路由（已登录）。 */
+function fakeUserAiRoute(ctx: Ctx): Response | null {
+  const { method, path, body, userId } = ctx;
+  if (path === '/api/me/ai-config' && method === 'GET') {
+    return json(fakeUserAiView(userId ? state.userAiConfigs.get(userId) : undefined));
+  }
+  if (path === '/api/me/ai-config' && method === 'PUT') {
+    if (!userId) return errorRes(401, 'UNAUTHORIZED', '未登录');
+    const existing = state.userAiConfigs.get(userId);
+    const apiKey = typeof body['api_key'] === 'string' && body['api_key'].trim() ? body['api_key'].trim() : '';
+    if (!apiKey && !existing) return errorRes(400, 'AI_KEY_MISSING', '首次配置必须填写 API Key');
+    state.userAiConfigs.set(userId, {
+      protocol: String(body['protocol'] ?? 'openai_chat'),
+      base_url: String(body['base_url'] ?? '').replace(/\/+$/, ''),
+      model: String(body['model'] ?? ''),
+      api_key: apiKey || existing?.api_key || '',
+    });
+    return json(fakeUserAiView(state.userAiConfigs.get(userId)));
+  }
+  if (path === '/api/me/ai-config' && method === 'DELETE') {
+    if (userId) state.userAiConfigs.delete(userId);
+    return noContent();
+  }
+  if (path === '/api/me/ai-config/test' && method === 'POST') {
+    if (!userId) return errorRes(401, 'UNAUTHORIZED', '未登录');
+    const existing = state.userAiConfigs.get(userId);
+    const result = fakeAiTest(body, existing?.api_key);
+    if (existing && !(typeof body['api_key'] === 'string' && body['api_key'].trim())) {
+      existing.last_tested_at = String(result['tested_at']);
+      existing.last_test_ok = Boolean(result['ok']);
+      existing.last_test_code = (result['code'] as string | null) ?? null;
+    }
+    return json(result);
+  }
+  return null;
+}
+
+/** 生成相关子路由（已登录）。 */
+function fakeAiGenerationRoute(ctx: Ctx): Response | null {
+  const { method, path, body, userId } = ctx;
+  if (!userId) return null;
+
+  const options = /^\/api\/plans\/([^/]+)\/ai-options$/.exec(path);
+  if (options && method === 'GET') {
+    const planId = options[1]!;
+    const member = memberOf(planId, userId);
+    if (!member) return errorRes(403, 'FORBIDDEN', '你不是该旅行的成员');
+    const personal = state.userAiConfigs.get(userId);
+    const platform = state.platformAiConfig;
+    const platformAvailable = Boolean(platform?.enabled);
+    const used = state.aiJobs.filter((j) => j.user_id === userId && j.source === 'platform').length;
+    const remaining = platform && platformAvailable ? Math.max(0, platform.daily_limit - used) : null;
+    return json({
+      personal_configured: Boolean(personal),
+      personal_model: personal?.model ?? null,
+      platform_available: platformAvailable,
+      platform_model: platform?.model ?? null,
+      platform_remaining: remaining,
+      default_source: personal ? 'personal' : platformAvailable ? 'platform' : null,
+      can_generate: member.role === 'owner' || member.role === 'admin',
+      max_days: 30,
+      max_extra_requirements: 2000,
+    });
+  }
+
+  const create = /^\/api\/plans\/([^/]+)\/ai-generations$/.exec(path);
+  if (create && method === 'POST') {
+    const planId = create[1]!;
+    const member = memberOf(planId, userId);
+    if (!member || (member.role !== 'owner' && member.role !== 'admin')) {
+      return errorRes(403, 'FORBIDDEN', '只有计划拥有者或管理可以发起平台内生成');
+    }
+    const plan = state.plans.find((p) => p.id === planId);
+    if (!plan) return errorRes(404, 'NOT_FOUND', '计划不存在');
+    const source = String(body['source'] ?? '');
+    if (source !== 'personal' && source !== 'platform') {
+      return errorRes(400, 'VALIDATION_FAILED', '生成来源不合法');
+    }
+    const mutationId = String(body['client_mutation_id'] ?? '');
+    const existing = state.aiJobs.find(
+      (j) => j.user_id === userId && j.client_mutation_id === mutationId && mutationId !== '',
+    );
+    if (existing) return json(fakeAiJobView(existing));
+
+    let model = '';
+    if (source === 'personal') {
+      const config = state.userAiConfigs.get(userId);
+      if (!config) return errorRes(409, 'AI_NOT_CONFIGURED', '尚未配置个人 AI 服务，请先到个人管理填写');
+      if (state.aiJobs.some((j) => j.user_id === userId && j.source === 'personal' && (j.status === 'queued' || j.status === 'running'))) {
+        return errorRes(409, 'AI_BUSY', '你还有生成任务在进行中，请等它结束');
+      }
+      model = config.model;
+    } else {
+      const config = state.platformAiConfig;
+      if (!config?.enabled) return errorRes(409, 'AI_NOT_CONFIGURED', '平台 AI 生成暂未开放');
+      const used = state.aiJobs.filter((j) => j.user_id === userId && j.source === 'platform').length;
+      if (used >= config.daily_limit) {
+        return errorRes(429, 'AI_QUOTA_EXCEEDED', `今日平台生成次数已用完（每人每天 ${config.daily_limit} 次）`);
+      }
+      if (
+        state.aiJobs.filter(
+          (j) => j.user_id === userId && j.source === 'platform' && (j.status === 'queued' || j.status === 'running'),
+        ).length >= config.max_concurrency
+      ) {
+        return errorRes(409, 'AI_BUSY', '你还有平台生成任务在进行中，请等它结束');
+      }
+      model = config.model;
+    }
+    if (plan.destinations.length === 0) {
+      return errorRes(400, 'PLAN_INFO_INCOMPLETE', '请先在计划资料中填写至少一个目的地');
+    }
+    const jobId = nextId('aigen');
+    const job: FakeAiJob = {
+      id: jobId,
+      plan_id: planId,
+      user_id: userId,
+      source,
+      model,
+      client_mutation_id: mutationId,
+      status: 'queued',
+      draft_id: null,
+      error_code: null,
+      error_message: null,
+      created_at: now(),
+      started_at: null,
+      finished_at: null,
+    };
+    state.aiJobs.push(job);
+    const daysInput = typeof body['days'] === 'number' ? body['days'] : undefined;
+    setTimeout(() => {
+      if (job.status !== 'queued' && job.status !== 'running') return;
+      job.status = 'running';
+      job.started_at = now();
+      setTimeout(() => {
+        if (job.status !== 'running') return;
+        const versions = state.versions.filter((v) => v.plan_id === planId);
+        const baseVersionNo = versions.reduce((max, v) => Math.max(max, v.version_no), 0);
+        const draft: FakeDraft = {
+          id: nextId('draft'),
+          plan_id: planId,
+          base_version_no: baseVersionNo,
+          status: 'pending',
+          source_channel: 'platform_ai',
+          created_at: now(),
+          expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          expired: false,
+          adopted_version_id: null,
+          payload: buildFakeGeneratedTrip(plan, daysInput),
+          issues: [],
+          reply: null,
+          created_by: member.id,
+        };
+        state.drafts.push(draft);
+        job.draft_id = draft.id;
+        job.status = 'succeeded';
+        job.finished_at = now();
+      }, Math.max(1, aiJobDelayMs));
+    }, 1);
+    return json(fakeAiJobView(job), 202);
+  }
+
+  const jobGet = /^\/api\/ai-generations\/([^/]+)$/.exec(path);
+  if (jobGet && method === 'GET') {
+    const job = state.aiJobs.find((j) => j.id === jobGet[1] && j.user_id === userId);
+    if (!job) return errorRes(404, 'NOT_FOUND', '生成任务不存在');
+    return json(fakeAiJobView(job));
+  }
+  const jobCancel = /^\/api\/ai-generations\/([^/]+)\/cancel$/.exec(path);
+  if (jobCancel && method === 'POST') {
+    const job = state.aiJobs.find((j) => j.id === jobCancel[1] && j.user_id === userId);
+    if (!job) return errorRes(404, 'NOT_FOUND', '生成任务不存在');
+    if (job.status === 'cancelled') return json(fakeAiJobView(job));
+    if (job.status === 'succeeded' || job.status === 'failed') {
+      return errorRes(409, 'AI_JOB_FINISHED', '任务已结束，无法取消');
+    }
+    job.status = 'cancelled';
+    job.finished_at = now();
+    return json(fakeAiJobView(job));
+  }
+  return null;
 }
 
 /* ── 路由 ─────────────────────────────────────────────────────── */
@@ -591,6 +949,12 @@ async function route(ctx: Ctx): Promise<Response> {
 
   // ── 计划域（以下需登录） ──
   if (!userId) return errorRes(401, 'UNAUTHORIZED', '未登录');
+
+  // 个人 AI 配置与平台内生成（仅登录用户）
+  const userAiResponse = fakeUserAiRoute(ctx);
+  if (userAiResponse) return userAiResponse;
+  const generationResponse = fakeAiGenerationRoute(ctx);
+  if (generationResponse) return generationResponse;
 
   if (path === '/api/plans' && method === 'GET') {
     const mine = state.members.filter((m) => m.user_id === userId && m.status === 'active').map((m) => m.plan_id);
@@ -1034,6 +1398,40 @@ function adminRoute(ctx: Ctx): Response {
   if (path === '/api/admin/audit-logs' && method === 'GET') {
     return json({ items: [], total: 0, page: 1, pageSize: 20 });
   }
+  if (path === '/api/admin/ai-config' && method === 'GET') {
+    return json(fakePlatformAiView(state.platformAiConfig));
+  }
+  if (path === '/api/admin/ai-config' && method === 'PUT') {
+    const existing = state.platformAiConfig;
+    const apiKey = typeof ctx.body['api_key'] === 'string' && ctx.body['api_key'].trim() ? ctx.body['api_key'].trim() : '';
+    if (!apiKey && !existing) return errorRes(400, 'AI_KEY_MISSING', '首次配置必须填写 API Key');
+    state.platformAiConfig = {
+      enabled: ctx.body['enabled'] === true,
+      protocol: String(ctx.body['protocol'] ?? 'openai_chat'),
+      base_url: String(ctx.body['base_url'] ?? '').replace(/\/+$/, ''),
+      model: String(ctx.body['model'] ?? ''),
+      api_key: apiKey || existing?.api_key || '',
+      daily_limit: typeof ctx.body['daily_limit'] === 'number' ? ctx.body['daily_limit'] : 10,
+      max_concurrency: typeof ctx.body['max_concurrency'] === 'number' ? ctx.body['max_concurrency'] : 1,
+      updated_at: now(),
+      updated_by: ctx.userId,
+    };
+    return json(fakePlatformAiView(state.platformAiConfig));
+  }
+  if (path === '/api/admin/ai-config' && method === 'DELETE') {
+    state.platformAiConfig = null;
+    return noContent();
+  }
+  if (path === '/api/admin/ai-config/test' && method === 'POST') {
+    const existing = state.platformAiConfig;
+    const result = fakeAiTest(ctx.body, existing?.api_key);
+    if (existing && !(typeof ctx.body['api_key'] === 'string' && ctx.body['api_key'].trim())) {
+      existing.last_tested_at = String(result['tested_at']);
+      existing.last_test_ok = Boolean(result['ok']);
+      existing.last_test_code = (result['code'] as string | null) ?? null;
+    }
+    return json(result);
+  }
   const ban = /^\/api\/admin\/users\/([^/]+)\/ban$/.exec(path);
   if (ban && method === 'POST') {
     const u = state.users.find((x) => x.id === ban[1]);
@@ -1148,11 +1546,19 @@ export const fakeServer = {
     state.shareLinks = [];
     state.invitations = [];
     state.drafts = [];
+    state.userAiConfigs = new Map();
+    state.platformAiConfig = null;
+    state.aiJobs = [];
     state.tokens.clear();
     state.requests = [];
     state.offline = false;
     state.failNext = [];
     seq = 0;
+    aiJobDelayMs = 30;
+  },
+  /** 调整假生成任务的耗时（取消 / 轮询测试用）。 */
+  setAiJobDelay(ms: number): void {
+    aiJobDelayMs = Math.max(1, ms);
   },
   /** 直接落数据（页面测试用，不走鉴权）。 */
   seed(input: SeedInput): void {

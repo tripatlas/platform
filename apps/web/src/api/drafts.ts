@@ -15,7 +15,7 @@ import type { TripData } from '@tripatlas/shared/types';
 export type DraftStatus = 'pending' | 'adopted' | 'rejected' | 'expired';
 
 /** 草稿来源通道。 */
-export type DraftSourceChannel = 'inbox_html' | 'inbox_json' | 'inbox_text' | 'ai_mcp' | 'manual';
+export type DraftSourceChannel = 'inbox_html' | 'inbox_json' | 'inbox_text' | 'ai_mcp' | 'platform_ai' | 'manual';
 
 /** 一条草稿提示。 */
 export interface DraftIssue {

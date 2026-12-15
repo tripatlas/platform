@@ -54,9 +54,9 @@ function formatTime(iso: string): string {
   return `${hh}:${mm}`;
 }
 
-/** 来源文案（界面只出现「外部 AI」，不暴露通道术语）。 */
-function sourceLabel(): string {
-  return '外部 AI';
+/** 来源文案（不暴露内部通道代号）。 */
+function sourceLabel(channel: string): string {
+  return channel === 'platform_ai' ? '平台内生成' : '外部 AI';
 }
 
 /**
@@ -80,7 +80,9 @@ export function buildRejectReply(draft: DraftView, reason: string, expected: str
     `- 被拒的部分：${rejectedParts}`,
     `- 原因：${reasonText}`,
     `- 希望怎么改：${expectedText}`,
-    `基准版本 v${draft.base_version_no}，麻烦基于它再改一版。`,
+    draft.base_version_no === 0
+      ? '当前还没有行程（首版），麻烦按上面的意见再改一版。'
+      : `基准版本 v${draft.base_version_no}，麻烦基于它再改一版。`,
   ].join('\n');
 }
 
@@ -136,7 +138,7 @@ export function DraftReview({
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
         <b style={{ fontSize: 16 }}>收到一份改动</b>
         <span className="ta-muted ta-small" data-testid="draft-review-source">
-          来源：{sourceLabel()} · {formatTime(draft.created_at)}
+          来源：{sourceLabel(draft.source_channel)} · {formatTime(draft.created_at)}
         </span>
       </div>
 
@@ -148,7 +150,7 @@ export function DraftReview({
 
       {/* 基准 */}
       <div style={{ marginTop: 4 }} className="ta-small" data-testid="draft-review-base">
-        基准：v{draft.base_version_no}
+        基准：{draft.base_version_no === 0 ? '首版（空行程）' : `v${draft.base_version_no}`}
         {needsAttention ? (
           <span className="ta-muted">（当前 v{currentVersionNo}，需要你看一眼）</span>
         ) : null}

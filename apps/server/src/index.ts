@@ -17,6 +17,7 @@ import { MIGRATIONS_DIR, runMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
 import { AdminRepository } from './modules/admin/repository.js';
 import { syncSuperAdminWhitelist } from './modules/admin/service.js';
+import { AiRepository } from './modules/ai/repository.js';
 import { SessionRepository, UserRepository } from './modules/auth/repository.js';
 import { ensureDefaultAdmin } from './modules/auth/seedAdmin.js';
 import { ExpenseRepository } from './modules/expenses/repository.js';
@@ -79,6 +80,7 @@ async function main(): Promise<void> {
     receipts: new ReceiptRepository(db),
     sync: new SyncRepository(db),
     admin: new AdminRepository(db),
+    ai: new AiRepository(db),
   };
 
   // ── 默认管理员（`DEFAULT_ADMIN` / `DEFAULT_PASSWORD`）────────────────

@@ -255,20 +255,30 @@ export function ItineraryTab({
     return (
       <div className="ta-page" style={{ padding: 20, maxWidth: 720 }}>
         <div className="ta-notice ta-notice--info" style={{ marginBottom: 14 }}>
-          这个计划还没有行程。可以导入 AI 生成的 HTML，或到「模板生成」页拿一份提示词与空白模板。
+          这个计划还没有行程。可以让平台内 AI 生成一版，也可以导入已有行程，或到「生成行程」页拿提示词与空白模板。
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {permissions.can('C03') ? (
-            <Button
-              variant="contained"
-              component={Link}
-              to={`/plans/${planId}/import`}
-              data-testid="empty-import-button"
-            >
-              导入行程
-            </Button>
+            <>
+              <Button
+                variant="contained"
+                component={Link}
+                to={`/templates?mode=platform&plan=${planId}`}
+                data-testid="empty-ai-generate-button"
+              >
+                平台内 AI 生成
+              </Button>
+              <Button
+                variant="outlined"
+                component={Link}
+                to={`/plans/${planId}/import`}
+                data-testid="empty-import-button"
+              >
+                导入行程
+              </Button>
+            </>
           ) : null}
-          <Button variant="outlined" component={Link} to="/templates">
+          <Button variant="outlined" component={Link} to="/templates?mode=template">
             模板生成
           </Button>
         </div>

@@ -74,6 +74,44 @@ export function decryptSecret(payload: string, secret: string): string | null {
   }
 }
 
+/** 用途绑定的密钥派生：同一 SECRET_KEY 在不同用途 / 作用域下不可互相解密。 */
+function scopedKey(secret: string, purpose: string): Buffer {
+  return createHash('sha256').update(`${purpose}\0${secret}`, 'utf8').digest();
+}
+
+/**
+ * 加密带作用域的凭证（AI Key 等）：AAD 绑定所有者，密文被搬到另一行也无法解密。
+ *
+ * @param plain 明文。
+ * @param secret 应用密钥（SECRET_KEY）。
+ * @param scope 作用域（如 `user_ai:<userId>` / `platform_ai`）。
+ */
+export function encryptScopedSecret(plain: string, secret: string, scope: string): string {
+  const iv = randomBytes(SECRET_IV_BYTES);
+  const cipher = createCipheriv(SECRET_CIPHER, scopedKey(secret, 'scoped-secret'), iv);
+  cipher.setAAD(Buffer.from(scope, 'utf8'));
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return ['v2', iv.toString('base64url'), tag.toString('base64url'), encrypted.toString('base64url')].join('.');
+}
+
+/** 解密 `encryptScopedSecret` 的产物；密钥 / 作用域不匹配或格式损坏返回 `null`。 */
+export function decryptScopedSecret(payload: string, secret: string, scope: string): string | null {
+  const parts = payload.split('.');
+  if (parts.length !== 4 || parts[0] !== 'v2') return null;
+  try {
+    const iv = Buffer.from(parts[1] ?? '', 'base64url');
+    const tag = Buffer.from(parts[2] ?? '', 'base64url');
+    const data = Buffer.from(parts[3] ?? '', 'base64url');
+    const decipher = createDecipheriv(SECRET_CIPHER, scopedKey(secret, 'scoped-secret'), iv);
+    decipher.setAAD(Buffer.from(scope, 'utf8'));
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 计算口令哈希。
  *

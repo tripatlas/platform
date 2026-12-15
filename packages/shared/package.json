@@ -105,6 +105,11 @@
       "types": "./dist/geo/index.d.ts",
       "import": "./dist/geo/index.js",
       "default": "./dist/geo/index.js"
+    },
+    "./ai": {
+      "types": "./dist/ai/index.d.ts",
+      "import": "./dist/ai/index.js",
+      "default": "./dist/ai/index.js"
     }
   },
   "files": [

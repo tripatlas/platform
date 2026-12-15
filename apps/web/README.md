@@ -48,10 +48,11 @@ apps/web/
 │   │   ├── ItineraryTab.tsx        行程 Tab（同源渲染 + 节点「记一笔」叠加层 + 实际记账列）
 │   │   ├── ExpenseTab.tsx          记账 Tab
 │   │   ├── TeamTab.tsx             团队 Tab（成员 + 分享链接）
-│   │   ├── TemplatePage.tsx        模板生成（提示词 / HTML 模板 / 契约附录）
+│   │   ├── TemplatePage.tsx        生成行程（默认平台内 AI 生成 + 外部模板三件套页签）
+│   │   ├── AccountPage.tsx         个人管理（账号信息 + 个人 AI 配置 / 连通测试）
 │   │   ├── ImportPage.tsx          导入向导（解析 → 预检 → 落地）
 │   │   ├── SharePage.tsx           匿名只读分享页
-│   │   ├── AdminPage.tsx           平台管理（仅超级管理员可见）
+│   │   ├── AdminPage.tsx           平台管理（仅超级管理员可见：计划 / 用户 / 审计 / AI 配置）
 │   │   └── NotFoundPage.tsx        404
 │   ├── components/         组件
 │   │   ├── AppShell.tsx            顶栏 + 内容区
@@ -66,6 +67,9 @@ apps/web/
 │   │   ├── SketchMap.tsx           自带示意地图（MapView 的降级视图；与导出页同一份瓦片/投影实现）
 │   │   ├── Icon.tsx                图标集
 │   │   ├── EmptyState.tsx          空状态（每个空态都有主行动）
+│   │   ├── AiConfigFields.tsx      AI 服务商预设 / 协议 / Base URL / 模型 / Key（个人与平台共用）
+│   │   ├── PlatformAiGeneratePanel.tsx 平台内生成面板（来源选择、轮询、取消、刷新后接回任务）
+│   │   ├── AdminAiSettings.tsx     平台全局 AI 配置（仅超管 Tab 内使用）
 │   │   └── VersionSwitcher.tsx     行程版本切换
 │   ├── hooks/              hooks
 │   │   ├── useSession.tsx          会话上下文（启动校验 /api/me + 登录态）
@@ -74,7 +78,7 @@ apps/web/
 │   │   ├── useTripShell.ts         行程外壳状态（版本摘要 + 按需详情 / 日期筛选 / 折叠 / 聚焦）
 │   │   ├── useLiveRecord.ts        「记一笔」本地 UI 态 + 账单两级归集 + createExpense/recordDay
 │   │   └── useAsyncData.ts         轻量异步读取（loading / error / reload）
-│   ├── api/                10 个领域模块
+│   ├── api/                按领域拆分的接口模块（含统一出口）
 │   │   ├── client.ts               传输层 + 认证（唯一接触 fetch 处）
 │   │   ├── plans.ts                计划
 │   │   ├── itinerary.ts            行程版本（摘要 / 详情分层）
@@ -82,7 +86,7 @@ apps/web/
 │   │   ├── expenses.ts             账单 + 票据
 │   │   ├── members.ts              成员
 │   │   ├── share.ts                分享链接 + 公开分享数据
-│   │   ├── ai.ts                   AI 取材
+│   │   ├── ai.ts                   AI 取材 + 个人 / 平台 AI 配置 + 生成任务
 │   │   ├── admin.ts                平台管理
 │   │   └── index.ts                统一出口
 │   ├── data/               服务端数据访问层
@@ -123,6 +127,7 @@ apps/web/
     ├── api-client-error.test.ts      传输层错误翻译（ApiError）
     ├── register.test.tsx             登录页的注册入口
     ├── register-data.test.ts         注册数据层语义（服务端会话）
+    ├── ai-web.test.tsx               个人配置 / 管理员配置 / 平台内生成 → 草稿评审 → 首版采纳
     └── setup.ts
 ```
 
@@ -202,6 +207,17 @@ npx vitest run test/app-e2e.test.tsx test/server-unreachable.test.tsx
 - **写**：所有写操作 `await` 服务端结果，失败**冒泡**到页面提示（Snackbar / 红条），
   **不做静默吞错**：失败必须让用户看到，避免“看起来成功、其实没落库”。
 - **服务端不可达**：启动阶段的错误走应用级错误页 + 重试；页面内的读取失败走各页错误态。
+
+---
+
+## 平台内 AI 生成
+
+- **个人管理**（`/account`，顶栏用户名进入）：配置一套服务商 / 协议 / Base URL / 模型 / API Key，支持保存、留空沿用旧 Key 的连通测试、清除。Key 只写不读，表单不回填明文，状态行只显示末四位提示。
+- **平台管理**（`/admin` →「AI 配置」）：超管维护全局协议 / 地址 / 模型 / Key、启用开关、每人每日次数与并发上限；保存 / 测试 / 清除由服务端写审计且不含 Key。
+- **生成行程**（`/templates`）：默认「平台内生成」页签，另一页签保留原有外部模板三件套。生成面板选择计划后展示计划摘要、可用来源、今日平台剩余次数与补充要求；只有 C03 可提交。提交后轮询任务，可取消；成功自动跳到既有草稿评审页（来源显示「平台内生成」，首版基线显示「首版（空行程）」）。
+- **刷新恢复**：进行中的任务 id 存在 `sessionStorage`（`tripatlas.ai.job.<planId>`），重新进入面板会接回轮询或直接跳到已成功的草稿；任务进入终态即清除。
+- **数据范围**：面板只读取计划资料并调用 `repository.ts` 的 AI 门面；不把账目或成员信息放进请求。所有接口错误按服务端中文消息展示（如今日次数用完、任务进行中、来源未配置）。
+- 自动化流程在 `test/ai-web.test.tsx`（真实 `fetch` = `fakeServer`），覆盖个人配置不回显、管理员启用、生成 → 轮询 → 首版草稿 → 采纳落 v1，以及无可用来源时的引导。
 
 ---
 

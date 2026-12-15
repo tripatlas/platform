@@ -31,6 +31,17 @@ import type {
 
 import { ApiError } from '../api/client';
 import { adminApi, type AdminQuery } from '../api/admin';
+import {
+  aiApi,
+  type AiConfigInput,
+  type AiConnectionTestView,
+  type AiGenerationJob,
+  type AiGenerationOptionsView,
+  type CreateAiGenerationInput,
+  type PlatformAiConfigInput,
+  type PlatformAiConfigView,
+  type UserAiConfigView,
+} from '../api/ai';
 import { expenseApi } from '../api/expenses';
 import { itineraryApi } from '../api/itinerary';
 import { memberApi, type InvitationResult } from '../api/members';
@@ -541,4 +552,85 @@ export async function adminRevokeSuperadmin(userId: string, reason: string): Pro
   } catch (error) {
     mapAdminError(error);
   }
+}
+
+/* ── 平台内 AI ────────────────────────────────────────────── */
+
+/** 读取当前用户的个人 AI 配置。 */
+export async function getMyAiConfig(): Promise<UserAiConfigView> {
+  return aiApi.getMyConfig();
+}
+
+/** 保存个人 AI 配置（Key 留空 = 保留已保存的 Key）。 */
+export async function saveMyAiConfig(input: AiConfigInput): Promise<UserAiConfigView> {
+  return aiApi.saveMyConfig(input);
+}
+
+/** 删除个人 AI 配置。 */
+export async function removeMyAiConfig(): Promise<void> {
+  await aiApi.deleteMyConfig();
+}
+
+/** 测试个人 AI 连通性（可测试未保存表单）。 */
+export async function testMyAiConfig(input: AiConfigInput): Promise<AiConnectionTestView> {
+  return aiApi.testMyConfig(input);
+}
+
+/** 读取平台全局 AI 配置（超管）。 */
+export async function adminGetAiConfig(): Promise<PlatformAiConfigView> {
+  try {
+    return await aiApi.adminGetConfig();
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 保存平台全局 AI 配置（超管）。 */
+export async function adminSaveAiConfig(input: PlatformAiConfigInput): Promise<PlatformAiConfigView> {
+  try {
+    return await aiApi.adminSaveConfig(input);
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 清除平台全局 AI 配置（超管）。 */
+export async function adminRemoveAiConfig(): Promise<void> {
+  try {
+    await aiApi.adminDeleteConfig();
+  } catch (error) {
+    mapAdminError(error);
+  }
+}
+
+/** 测试平台 AI 连通性（超管）。 */
+export async function adminTestAiConfig(input: AiConfigInput): Promise<AiConnectionTestView> {
+  try {
+    return await aiApi.adminTestConfig(input);
+  } catch (error) {
+    return mapAdminError(error);
+  }
+}
+
+/** 读取某计划的平台内生成入口选项。 */
+export async function getAiGenerationOptions(planId: string): Promise<AiGenerationOptionsView> {
+  return aiApi.getGenerationOptions(planId);
+}
+
+/** 提交平台内生成任务。 */
+export async function startAiGeneration(
+  planId: string,
+  input: CreateAiGenerationInput,
+): Promise<AiGenerationJob> {
+  return aiApi.createGeneration(planId, input);
+}
+
+/** 轮询生成任务状态。 */
+export async function getAiGeneration(jobId: string): Promise<AiGenerationJob> {
+  return aiApi.getGeneration(jobId);
+}
+
+/** 取消生成任务。 */
+export async function cancelAiGeneration(jobId: string): Promise<AiGenerationJob> {
+  return aiApi.cancelGeneration(jobId);
 }

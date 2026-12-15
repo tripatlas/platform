@@ -14,6 +14,8 @@
  * | `/api/admin/*` | 登录 + 超级管理员 | 平台治理（A10–A19） |
  * | `/plan/:planId/ai.txt` | 登录 C01 **或** `?share=` | 机器可读纯文本取材出口（R5，**不在 `/api` 下**） |
  * | `/api/plans/:planId/ai-channels` | 登录 + 计划成员 | 通道分级（R7） |
+ * | `/api/me/ai-config*`、`/api/admin/ai-config*` | 登录 / 超管 | 个人与平台 AI 配置、连通测试 |
+ * | `/api/plans/:planId/ai-options`、`/api/plans/:planId/ai-generations`、`/api/ai-generations/:id*` | 登录 + 计划能力 / 发起人 | 平台内 AI 生成任务 |
  * | `/api/mcp` | Bearer 令牌 | 最小取材端点（R7 · 第一档，JSON-RPC） |
  * | `/healthz`、`/readyz`、`/api/health` | 公开 | 健康检查（H01–H03） |
  */
@@ -34,6 +36,11 @@ import { createAdminRouter } from './modules/admin/routes.js';
 import { AdminRepository } from './modules/admin/repository.js';
 import { createAiChannelsRouter, createAiTxtRouter } from './modules/ai/routes.js';
 import { createMcpRouter } from './modules/ai/mcp.js';
+import { createAiGenerationRouter } from './modules/ai/generationRoutes.js';
+import { AiGenerationRunner, type AiGenerationDeps } from './modules/ai/generationService.js';
+import { createAiProviderClient, type AiProviderClient } from './modules/ai/providers.js';
+import { AiRepository } from './modules/ai/repository.js';
+import { createAiSettingsRouter } from './modules/ai/settingsRoutes.js';
 import { createAuthRouter } from './modules/auth/routes.js';
 import { SessionRepository, UserRepository } from './modules/auth/repository.js';
 import { createDraftsRouter } from './modules/drafts/routes.js';
@@ -95,6 +102,10 @@ export interface AppContext {
   sync: SyncRepository;
   /** 平台治理仓储。 */
   admin: AdminRepository;
+  /** AI 配置与生成任务仓储。 */
+  ai: AiRepository;
+  /** 供应商客户端（缺省为真实 HTTPS 适配器；测试可注入确定性替身）。 */
+  aiProviders?: AiProviderClient;
 }
 
 /**
@@ -304,6 +315,47 @@ export function createApp(context: AppContext): Express {
       logger,
     }),
   );
+
+  // ── 平台内 AI：配置、连通测试、生成任务 ─────────────────────────────────
+  // 生成任务执行器与请求共用同一个供应商客户端；启动时把上次中断的任务标记失败，
+  // 排队任务继续执行。`createAiSettingsRouter` 同时承载 `/api/me/*` 与 `/api/admin/ai-config`。
+  const aiProvider = context.aiProviders ?? createAiProviderClient();
+  const aiSettingsDeps = {
+    db,
+    ai: context.ai,
+    provider: aiProvider,
+    secretKey: config.secretKey,
+    logger,
+    users: context.users,
+    sessions: context.sessions,
+    members: context.members,
+  };
+  app.use('/api', createAiSettingsRouter(aiSettingsDeps));
+  const generationDeps: AiGenerationDeps = {
+    db,
+    plans: context.plans,
+    itinerary: context.itinerary,
+    drafts: context.drafts,
+    logger,
+    ai: context.ai,
+    provider: aiProvider,
+    secretKey: config.secretKey,
+    members: context.members,
+    users: context.users,
+  };
+  const aiRunner = new AiGenerationRunner(generationDeps);
+  app.use(
+    '/api',
+    createAiGenerationRouter({
+      db,
+      users: context.users,
+      sessions: context.sessions,
+      members: context.members,
+      generation: generationDeps,
+      runner: aiRunner,
+    }),
+  );
+  void aiRunner.start();
 
   // ── 取材出口 / 通道分级 / 最小取材端点（R5 · R7）──────────────────────
   // 【位置是契约】`/plan/:planId/ai.txt` **不带 `/api` 前缀**（它是给 AI 的

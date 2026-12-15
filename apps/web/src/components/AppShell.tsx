@@ -33,7 +33,7 @@ export interface AppShellProps {
 /** 全局导航项。 */
 const NAV: ReadonlyArray<{ to: string; label: string; icon: IconName; match: string }> = [
   { to: '/plans', label: '我的计划', icon: 'route', match: '/plans' },
-  { to: '/templates', label: '模板生成', icon: 'compass', match: '/templates' },
+  { to: '/templates', label: '生成行程', icon: 'compass', match: '/templates' },
 ];
 
 /** 应用外壳。 */
@@ -81,12 +81,18 @@ export function AppShell({ children, flush = false, actions, title }: AppShellPr
 
         {session ? (
           <>
-            <span className="ta-user" data-testid="current-user" title={session.user.email ?? ''}>
+            <Link
+              to="/account"
+              className="ta-user"
+              data-testid="current-user"
+              title={`${session.user.email ?? ''} · 个人管理`}
+              style={{ textDecoration: 'none', color: 'inherit' }}
+            >
               <span className="ta-avatar" aria-hidden="true">
                 {initial}
               </span>
               <span className="ta-user__name">{session.user.display_name}</span>
-            </span>
+            </Link>
             <Button
               size="small"
               variant="text"

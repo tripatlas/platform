@@ -15,6 +15,8 @@
  * - 读取（GET）→ `200` + `status: 'expired'` / `expired: true`；
  * - 写入（adopt / reject）→ `410 DRAFT_EXPIRED`「草稿已过期（保留 30 天）」。
  */
+import { createEmptyTrip } from '@tripatlas/shared/contract';
+
 import { AppError } from '../../lib/errors.js';
 import { addDaysIso, newId, nowIso } from '../../lib/ids.js';
 import { findIdempotentResult, recordIdempotentResult } from '../../lib/idempotency.js';
@@ -43,7 +45,7 @@ export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 export type DraftEffectiveStatus = DraftStatus | 'expired';
 
 /** 草稿来源通道。 */
-export const DRAFT_SOURCE_CHANNELS = ['inbox_html', 'inbox_json', 'inbox_text', 'ai_mcp', 'manual'] as const;
+export const DRAFT_SOURCE_CHANNELS = ['inbox_html', 'inbox_json', 'inbox_text', 'ai_mcp', 'platform_ai', 'manual'] as const;
 
 /** 草稿来源通道字面量联合。 */
 export type DraftSourceChannel = (typeof DRAFT_SOURCE_CHANNELS)[number];
@@ -383,6 +385,13 @@ async function toView(deps: DraftServiceDeps, row: DraftRow): Promise<DraftView>
   const currentVersionNo = Number(versions[0]?.version_no ?? 0);
   const baseRow = findBaseVersion(versions, summary.base_version_no);
   const payload = parseJson<Record<string, unknown>>(row.payload, {});
+  // 首版草稿以空行程为对照基线（base_version_no = 0），差异预览与后续版本同口径。
+  const baseline =
+    baseRow
+      ? parseJson<Record<string, unknown> | null>(baseRow.data_json, null)
+      : summary.base_version_no === 0
+        ? (createEmptyTrip() as unknown as Record<string, unknown>)
+        : null;
 
   return {
     ...summary,
@@ -391,7 +400,7 @@ async function toView(deps: DraftServiceDeps, row: DraftRow): Promise<DraftView>
     reply: row.reply ?? null,
     created_by: row.created_by ?? null,
     conflict: buildConflict(summary.base_version_no, currentVersionNo),
-    impact: baseRow ? summarizeDraftImpact(parseJson<Record<string, unknown> | null>(baseRow.data_json, null), payload) : null,
+    impact: baseline ? summarizeDraftImpact(baseline, payload) : null,
   };
 }
 
@@ -601,7 +610,7 @@ export async function adoptDraft(
   const version = await createVersion(deps, row.plan_id, actor.userId, {
     payload,
     source: 'ai',
-    note: `采纳自草稿（基于 v${baseVersionNo}）`,
+    note: baseVersionNo === 0 ? '采纳自草稿（首版）' : `采纳自草稿（基于 v${baseVersionNo}）`,
   });
 
   await deps.db.transaction(async (tx) => {
