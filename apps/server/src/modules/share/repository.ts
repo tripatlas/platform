@@ -3,13 +3,13 @@
  *
  * 【物理隔离，分享域的模块图禁令 / 分享域的物理隔离红线】
  * 本仓储的 SQL **只**触及三张表：
- *   - `plans`（计划域）
- *   - `itinerary_versions`（行程域）
- *   - `share_links` / `share_access_log`（分享域）
+ * - `plans`（计划域）
+ * - `itinerary_versions`（行程域）
+ * - `share_links` / `share_access_log`（分享域）
  * **绝不**触及 `expenses`（记账域）、`plan_members`（成员域）、`receipts`、`users`。
  *
  * 成员昵称通过 `plans.public_roster_json` 这一**应用层维护的冗余列**读取
- * （见 `003_admin_governance.sql`）—— 于是分享模块既不 import 成员域仓储，
+ * （见 `001_init.sql`）—— 于是分享模块既不 import 成员域仓储，
  * 也不查询成员域表；隔离在**数据访问层**同样成立，而不只是模块图层面。
  */
 import type { Database, Row } from '../../db/driver/types.js';
@@ -195,18 +195,58 @@ export class ShareRepository {
     return changed > 0;
   }
 
-  /** 访问计数 +1。 */
-  async incrementViewCount(linkId: string, at: string): Promise<void> {
-    await this.db.exec('UPDATE share_links SET view_count = view_count + 1, last_viewed_at = ? WHERE id = ?', [at, linkId]);
+  /**
+   * 原子占用一次访问额度：只有链接未撤销、未过期且未达 max_views 时计数才 +1。
+   *
+   * @returns 是否成功占用；false 表示额度已用尽或链接状态已变化。
+   */
+  async consumeView(linkId: string, at: string, now: string): Promise<boolean> {
+    const changed = await this.db.exec(
+      `UPDATE share_links
+          SET view_count = view_count + 1, last_viewed_at = ?
+        WHERE id = ?
+          AND revoked = 0
+          AND (expires_at IS NULL OR expires_at > ?)
+          AND (max_views IS NULL OR view_count < max_views)`,
+      [at, linkId, now],
+    );
+    return changed > 0;
   }
 
-  /** 记录密码错误并（可能）锁定。 */
-  async recordPasswordFailure(linkId: string, failedAttempts: number, lockedUntil: string | null): Promise<void> {
-    await this.db.exec('UPDATE share_links SET failed_attempts = ?, locked_until = ? WHERE id = ?', [
-      failedAttempts,
-      lockedUntil,
-      linkId,
-    ]);
+  /**
+   * 原子记录一次密码错误并返回最新失败次数与锁定时间。
+   * 锁定过期后的首次失败从 1 重新计数，避免一次输错就再次锁定。
+   */
+  async registerPasswordFailure(
+    linkId: string,
+    maxErrors: number,
+    lockMs: number,
+    now: string,
+  ): Promise<{ failedAttempts: number; lockedUntil: string | null }> {
+    const lockUntil = new Date(new Date(now).getTime() + lockMs).toISOString();
+    await this.db.exec(
+      `UPDATE share_links
+          SET failed_attempts = CASE
+                WHEN locked_until IS NOT NULL AND locked_until <= ? THEN 1
+                ELSE failed_attempts + 1
+              END,
+              locked_until = CASE
+                WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until <= ? THEN 1 ELSE failed_attempts + 1 END) >= ?
+                  THEN ?
+                WHEN locked_until IS NOT NULL AND locked_until <= ? THEN NULL
+                ELSE locked_until
+              END
+        WHERE id = ?`,
+      [now, now, maxErrors, lockUntil, now, linkId],
+    );
+    const { rows } = await this.db.query<{ failed_attempts: number; locked_until: string | null }>(
+      'SELECT failed_attempts, locked_until FROM share_links WHERE id = ?',
+      [linkId],
+    );
+    return {
+      failedAttempts: Number(rows[0]?.failed_attempts ?? 0),
+      lockedUntil: rows[0]?.locked_until ?? null,
+    };
   }
 
   /** 重置密码错误计数。 */

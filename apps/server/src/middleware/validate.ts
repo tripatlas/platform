@@ -6,7 +6,7 @@
  * 【约定】
  * - body 校验结果**直接替换** `req.body`（下游拿到的是已解析的强类型对象）；
  * - query 校验结果放在 `res.locals.query`（Express 4 的 `req.query` 是只读 getter，
- *   不能安全赋值）；
+ * 不能安全赋值）；
  * - 校验失败统一抛 `VALIDATION_FAILED`，`details.fields` 给出字段级错误。
  */
 import type { RequestHandler } from 'express';

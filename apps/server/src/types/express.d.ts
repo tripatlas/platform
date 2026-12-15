@@ -2,8 +2,8 @@
  * Express 请求上下文的类型增强。
  *
  * 这里承载的三个字段是「服务端强制的权限判定」的输入：
- * - `user`        —— 由 `requireAuth` 填充（来自 sessions 表）；
- * - `planRole`    —— 由 `requirePlanRole` 填充（来自 plan_members.role）；
+ * - `user` —— 由 `requireAuth` 填充（来自 sessions 表）；
+ * - `planRole` —— 由 `requirePlanRole` 填充（来自 plan_members.role）；
  * - `isSuperAdmin`—— 由 `requireSuperAdmin` 填充（来自 users.platform_role）。
  *
  * 平台级角色与计划级角色**分表正交**（平台级角色与计划级角色分表正交）：`user.platform_role` 与 `planRole` 互不推导。

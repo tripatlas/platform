@@ -1,5 +1,5 @@
 /**
- * 分享页服务端静态预渲染（R8 §2.10「静态化」）。
+ * 分享页服务端静态预渲染（§2.10「静态化」）。
  *
  * 钉住六条语义：
  * 1. `latest`：首字节里就有标题、第 1 天正文与 `og:title`，且**没有**账目字段与成员姓名；
@@ -67,7 +67,7 @@ function tripPayload(options: { dayTitle: string; title?: string }): Record<stri
   };
 }
 
-describe('分享页静态预渲染（R8）', () => {
+describe('分享页静态预渲染', () => {
   let harness: Harness;
   let ownerToken: string;
   let planId: string;
@@ -330,7 +330,7 @@ describe('分享页预渲染与 SPA 外壳（不出现两份内容）', () => {
     expect(html).toMatch(/<title>[^<]*滇西七日[^<]*<\/title>/);
     expect(html).not.toContain('<title>Tripatlas</title>');
     // ④ 只有一份正文骨架：一个根节点、一份渲染器骨架
-    //   （`DAY1_TITLE` 会出现两次是正常的：一次是可见正文，一次是数据区 JSON 载荷）
+    // （`DAY1_TITLE` 会出现两次是正常的：一次是可见正文，一次是数据区 JSON 载荷）
     expect(html.split('<div id="root">').length - 1).toBe(1);
     expect(html.split('<div id="app"').length - 1).toBe(1);
   });

@@ -1,5 +1,5 @@
 /**
- * 成员域服务（M01–M05）。
+ * 成员域服务。
  *
  * 【超管不在成员列表里，平台级角色与计划级角色分表正交】成员列表**只**来自 `plan_members`；
  * 超级管理员治理他人计划走 `/api/admin/*` 专用路由，**不会**被写进任何计划的成员列表。
@@ -94,7 +94,7 @@ async function refreshPublicRoster(deps: MemberServiceDeps, planId: string): Pro
 }
 
 /**
- * 列出成员（M01）—— participant 只见昵称与自己的角色。
+ * 列出成员—— participant 只见昵称与自己的角色。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -113,7 +113,7 @@ export async function listMembers(
 }
 
 /**
- * 创建邀请（M02）。
+ * 创建邀请。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -147,7 +147,7 @@ export async function createInvitation(
 }
 
 /**
- * 接受邀请（M03）。
+ * 接受邀请。
  *
  * @param deps 依赖。
  * @param token 明文 token。
@@ -201,7 +201,7 @@ export async function acceptInvitation(
 }
 
 /**
- * 修改成员角色（M04）。
+ * 修改成员角色。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -256,7 +256,7 @@ export async function updateMemberRole(
 }
 
 /**
- * 移除成员（M05）。
+ * 移除成员。
  *
  * 目标成员有未结清余额时必须带 `confirm`（`?confirm=true`）二次确认；
  * 未确认直接抛 409 `MEMBER_UNSETTLED_BALANCE`，不改变成员状态。

@@ -32,9 +32,9 @@ export interface SafeTarget {
 /** 出站 JSON 请求入参。 */
 export interface JsonRequestInput {
   url: URL;
-  method: 'POST';
+  method: 'GET' | 'POST';
   headers: Record<string, string>;
-  body: string;
+  body?: string;
   timeoutMs: number;
   maxBytes: number;
   signal?: AbortSignal;
@@ -204,9 +204,9 @@ export async function resolvePublicHttpsTarget(
 }
 
 /**
- * 发起一次受控的 HTTPS JSON POST。
+ * 发起一次受控的 HTTPS JSON 请求。
  *
- * 地址固定为已校验的 IP（SNI 仍用原主机名），不跟随 3xx。
+ * 地址固定为已校验的 IP（SNI 仍用原主机名），不跟随 3xx；GET 请求不携带正文。
  */
 export function requestHttpsJson(input: JsonRequestInput): Promise<JsonResponse> {
   return new Promise<JsonResponse>((resolve, reject) => {
@@ -225,7 +225,8 @@ export function requestHttpsJson(input: JsonRequestInput): Promise<JsonResponse>
       else callback(null, target.address, target.family);
     }) as unknown as LookupFunction;
 
-    const bodyBuffer = Buffer.from(input.body, 'utf8');
+    const hasBody = input.method === 'POST' && input.body !== undefined;
+    const bodyBuffer = hasBody ? Buffer.from(input.body as string, 'utf8') : null;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (fn: () => void): void => {
@@ -247,8 +248,12 @@ export function requestHttpsJson(input: JsonRequestInput): Promise<JsonResponse>
           method: input.method,
           headers: {
             ...input.headers,
-            'Content-Type': 'application/json',
-            'Content-Length': String(bodyBuffer.byteLength),
+            ...(bodyBuffer
+              ? {
+                  'Content-Type': 'application/json',
+                  'Content-Length': String(bodyBuffer.byteLength),
+                }
+              : {}),
             'Accept-Encoding': 'identity',
             'User-Agent': 'TripAtlas',
           },
@@ -315,7 +320,8 @@ export function requestHttpsJson(input: JsonRequestInput): Promise<JsonResponse>
     req.on('error', () => {
       finish(() => reject(new AppError(502, 'AI_UNREACHABLE', {}, '无法连接 AI 服务，请检查地址或网络')));
     });
-    req.end(bodyBuffer);
+    if (bodyBuffer) req.end(bodyBuffer);
+    else req.end();
   });
 }
 

@@ -8,7 +8,7 @@
  * 【解法】在应用装配时统一给路由层打补丁：把返回 Promise 的 handler 的
  * rejection 转交给 `next(error)`，从而进入 `middleware/errorHandler` 的统一错误映射。
  *
- * 【为什么用打补丁而不是逐个 `asyncHandler()` 包裹】
+ * 【为什么用打补丁而不是逐个 `asyncHandler` 包裹】
  * - 逐个包裹需要改 ~60 处路由，**漏一处就是一个线上挂起**；
  * - 打补丁是**一次性**的、对未来新增路由同样生效；
  * - 同步 handler 不受影响（返回 undefined，不触发 catch）。
@@ -19,11 +19,11 @@
  * | 对象 | HTTP 方法挂在哪 | 打补丁的正确目标 |
  * |---|---|---|
  * | `express.Router`（导出函数） | `Router.get/post/...` 是**导出函数自身的属性**；路由实例通过原型链继承它们 | `express.Router` 本身 |
- * | `express.application`（模块对象） | `app.get/post/...` 是**模块自身的属性**；`express()` 创建实例时用 `mixin` **拷贝**成实例的自有属性 | `express.application` 本身（且必须在 `express()` 之前打） |
+ * | `express.application`（模块对象） | `app.get/post/...` 是**模块自身的属性**；`express` 创建实例时用 `mixin` **拷贝**成实例的自有属性 | `express.application` 本身（且必须在 `express` 之前打） |
  *
  * `Router.prototype` 与 `Object.getPrototypeOf(app)` 都是**空对象** ——
  * 往它们身上打补丁是**静默无效**的（不报错，但 async 异常照样挂起）。
- * 因此本文件只认上面两个目标，并在 `installAsyncHandlerSupport()` 里显式断言补丁已生效。
+ * 因此本文件只认上面两个目标，并在 `installAsyncHandlerSupport` 里显式断言补丁已生效。
  */
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 
@@ -103,7 +103,7 @@ export function installAsyncHandlerSupport(): void {
   // ① 路由层：`express.Router` 导出函数自身的属性才是路由实例真正继承到的方法。
   patchPrototype(express.Router);
   // ② 应用层：`express.application` 模块的属性会被 `mixin` 拷贝成 app 实例的自有属性，
-  //    所以必须在 `express()` 创建实例**之前**打好。
+  // 所以必须在 `express` 创建实例**之前**打好。
   patchPrototype(express.application);
 }
 

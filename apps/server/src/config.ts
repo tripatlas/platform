@@ -3,11 +3,11 @@
  *
  * 变量清单严格对齐服务端环境变量清单。
  * - **密钥类变量（`JWT_SECRET` / `SECRET_KEY`）可以留空**：留空时**首次启动自动生成**
- *   并**持久化**到 `DATA_DIR/secrets/`（每个变量一个文件、权限 0600），重启后值不变。
- *   这样「一条命令起」不需要用户先手填随机串，同时**镜像内不含任何密钥**。
+ * 并**持久化**到 `DATA_DIR/secrets/`（每个变量一个文件、权限 0600），重启后值不变。
+ * 这样「一条命令起」不需要用户先手填随机串，同时**镜像内不含任何密钥**。
  * - 显式提供的密钥若**长度不足**，一律启动失败（显式给错值不能被静默替换）。
  * - 需要「密钥只能由外部 secrets 注入」的部署（KMS / secrets manager），
- *   置 `REQUIRE_EXPLICIT_SECRETS=true` 即可恢复 **缺失即启动失败** 的严格语义。
+ * 置 `REQUIRE_EXPLICIT_SECRETS=true` 即可恢复 **缺失即启动失败** 的严格语义。
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

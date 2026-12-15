@@ -1,16 +1,16 @@
 /**
- * 记账域路由（E01–E08）。
+ * 记账域路由。
  *
- * | # | 方法 | 路径 | 权限 |
- * |---|---|---|---|
- * | E01 | GET | `/api/plans/:planId/expenses` | C05（按角色裁剪） |
- * | E02 | POST | `/api/plans/:planId/expenses` | C05（幂等键） |
- * | E03 | PATCH | `/api/plans/:planId/expenses/:expenseId` | C06（participant 仅自己付款） |
- * | E04 | DELETE | `/api/plans/:planId/expenses/:expenseId` | C07（软删除） |
- * | E05 | POST | `/api/plans/:planId/expenses/:expenseId/restore` | C07 |
- * | E06 | GET | `/api/plans/:planId/expenses/summary` | C08（participant 仅 day + 自己） |
- * | E07 | GET | `/api/plans/:planId/settlement` | C10（participant 仅自己余额） |
- * | E08 | GET | `/api/plans/:planId/expenses/mine` | C11 |
+ * | 方法 | 路径 | 权限 |
+ * | --- | --- | --- |
+ * | GET | `/api/plans/:planId/expenses` | expense:create（按角色裁剪） |
+ * | POST | `/api/plans/:planId/expenses` | expense:create（幂等键） |
+ * | PATCH | `/api/plans/:planId/expenses/:expenseId` | expense:update（participant 仅自己付款） |
+ * | DELETE | `/api/plans/:planId/expenses/:expenseId` | expense:delete（软删除） |
+ * | POST | `/api/plans/:planId/expenses/:expenseId/restore` | expense:delete |
+ * | GET | `/api/plans/:planId/expenses/summary` | expense:team_summary（participant 仅 day + 自己） |
+ * | GET | `/api/plans/:planId/settlement` | settlement:view（participant 仅自己余额） |
+ * | GET | `/api/plans/:planId/expenses/mine` | settlement:self |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -33,7 +33,7 @@ import {
   type ExpenseServiceDeps,
 } from './service.js';
 
-/** 新建账单 schema（E02）。 */
+/** 新建账单 schema。 */
 const createExpenseSchema = z
   .object({
     occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD'),
@@ -58,7 +58,7 @@ const createExpenseSchema = z
   })
   .strict();
 
-/** 更新账单 schema（E03）。 */
+/** 更新账单 schema。 */
 const updateExpenseSchema = z
   .object({
     occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -82,12 +82,12 @@ const updateExpenseSchema = z
   })
   .strict();
 
-/** 汇总维度 schema（E06）。 */
+/** 汇总维度 schema。 */
 const summaryQuerySchema = z
   .object({ group: z.enum(['day', 'phase', 'category', 'method']).default('day') })
   .strip();
 
-/** 账单列表查询 schema（E01）。 */
+/** 账单列表查询 schema。 */
 const listQuerySchema = z
   .object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -125,11 +125,11 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     return member.member_id;
   };
 
-  // E06 汇总（先注册，避免被 /expenses/:expenseId 抢走）
+  // 汇总（先注册，避免被 /expenses/:expenseId 抢走）
   router.get(
     '/:planId/expenses/summary',
     requireAuth(rbac),
-    requireCapability(rbac, 'expense:team_summary'),
+    requireCapability(rbac, 'settlement:self'),
     async (req: Request, res: Response) => {
       const group = summaryQuerySchema.parse(req.query)['group'];
       const memberId = await resolveMemberId(req);
@@ -138,7 +138,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E08 我的账目
+  // 我的账目
   router.get(
     '/:planId/expenses/mine',
     requireAuth(rbac),
@@ -150,7 +150,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E01 账单列表
+  // 账单列表
   router.get(
     '/:planId/expenses',
     requireAuth(rbac),
@@ -163,7 +163,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E02 新建账单
+  // 新建账单
   router.post(
     '/:planId/expenses',
     requireAuth(rbac),
@@ -181,7 +181,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E03 编辑账单
+  // 编辑账单
   router.patch(
     '/:planId/expenses/:expenseId',
     requireAuth(rbac),
@@ -204,7 +204,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E04 删除账单（软删除）
+  // 删除账单（软删除）
   router.delete(
     '/:planId/expenses/:expenseId',
     requireAuth(rbac),
@@ -216,7 +216,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E05 恢复账单
+  // 恢复账单
   router.post(
     '/:planId/expenses/:expenseId/restore',
     requireAuth(rbac),
@@ -234,7 +234,7 @@ export function createExpensesRouter(deps: ExpenseRouteDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // E07 结算
+  // 结算
   router.get(
     '/:planId/settlement',
     requireAuth(rbac),

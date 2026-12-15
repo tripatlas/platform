@@ -38,7 +38,7 @@ export interface PlanRow extends Row {
   public_roster_json: string;
 }
 
-/** 计划列表排序白名单（P01 的 `sort` 参数）。 */
+/** 计划列表排序白名单（的 `sort` 参数）。 */
 export const PLAN_SORT_WHITELIST = ['created_at', 'start_date'] as const;
 
 /** 计划列表排序字段。 */
@@ -203,7 +203,7 @@ export class PlanRepository {
   }
 
   /**
-   * 维护「可公开花名册」冗余列（分享域隔离的关键一环，见 `003_admin_governance.sql`）。
+   * 维护「可公开花名册」冗余列（分享域隔离的关键一环，见 `001_init.sql`）。
    *
    * 分享模块**只读**这一列，因此 `modules/share/**` 既不 import 成员域仓储，
    * 也不查询 `plan_members` —— 分享域的模块图禁令 的物理隔离在数据访问层同样成立。

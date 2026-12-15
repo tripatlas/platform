@@ -393,7 +393,7 @@ export class AdminRepository {
     return { items: rows.map(toAuditItem), total };
   }
 
-  /** 平台计划详情（只读，A18）。 */
+  /** 平台计划详情（只读，）。 */
   async getPlanDetail(planId: string): Promise<Record<string, unknown> | undefined> {
     const { rows } = await this.db.query<PlanListRow>(
       `SELECT p.id, p.name, p.origin, p.destinations_json, p.start_date, p.end_date,
@@ -430,7 +430,7 @@ export class AdminRepository {
     }));
   }
 
-  /** 新增治理标记（A19）—— **只增不改**原数据。 */
+  /** 新增治理标记—— **只增不改**原数据。 */
   async addFlag(input: { id: string; planId: string; flag: string; reason: string; createdBy: string; createdAt: string }): Promise<void> {
     await this.db.exec(
       'INSERT INTO plan_flags (id, plan_id, flag, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',

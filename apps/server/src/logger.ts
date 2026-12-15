@@ -4,7 +4,7 @@
  * 健康检查与优雅停机 的要求：
  * - 生产统一 JSON 行，输出到 stdout / stderr（容器编排平台收集，`docker logs` 可直接消费）；
  * - 每条至少含 `timestamp` `level` `requestId` `route` `method` `status` `durationMs` `actorId` `ip`；
- * - **禁止**打印口令、令牌、密钥、完整证件号 —— 由 `redact()` 统一兜底；
+ * - **禁止**打印口令、令牌、密钥、完整证件号 —— 由 `redact` 统一兜底；
  * - 审计走 `audit_log` 表，运行日志走 stdout，二者用 `requestId` 串联。
  */
 import type { LogFormat, LogLevel } from './config.js';

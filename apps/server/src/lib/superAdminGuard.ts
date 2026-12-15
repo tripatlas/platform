@@ -1,7 +1,7 @@
 /**
  * 超级管理员的「默认禁止项」守卫（超管的默认禁止项）。
  *
- * | # | 禁止行为 | 错误码 |
+ * | 禁止行为 | 错误码 |
  * |---|---|---|
  * | 1 | 不得修改他人账单的金额（amount / amount_cny / unit_price / shares） | `SUPER_ADMIN_FORBIDDEN_AMOUNT_MUTATION` |
  * | 2 | 不得代替用户发起支付或结算 | `SUPER_ADMIN_FORBIDDEN_PAYMENT_ACT` |

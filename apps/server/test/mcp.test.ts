@@ -1,5 +1,5 @@
 /**
- * R7 · 最小取材端点（`POST /api/mcp`）。
+ * 最小取材端点（`POST /api/mcp`）。
  * ---------------------------------------------------------------
  * 验收口径：
  * - 未配置令牌 → 503；令牌不匹配 / 缺凭证 → 401；
@@ -71,7 +71,7 @@ function clone(value: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 }
 
-describe('R7 · 最小取材端点', () => {
+describe('最小取材端点', () => {
   let harness: Harness;
   let ownerToken: string;
   let planId: string;

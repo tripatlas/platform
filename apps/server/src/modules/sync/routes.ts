@@ -1,10 +1,10 @@
 /**
- * 同步域路由（Y01–Y02）。
+ * 同步域路由。
  *
- * | # | 方法 | 路径 | 权限 | 幂等 |
- * |---|---|---|---|---|
- * | Y01 | POST | `/api/sync/push` | 登录 | 幂等（`sync_mutations`） |
- * | Y02 | GET | `/api/sync/pull?since=&plan_id=` | 登录（仅自己可见范围） | 是 |
+ * | 方法 | 路径 | 权限 | 幂等 |
+ * | --- | --- | --- | --- |
+ * | POST | `/api/sync/push` | 登录 | 幂等（`sync_mutations`） |
+ * | GET | `/api/sync/pull?since=&plan_id=` | 登录（仅自己可见范围） | 是 |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -39,7 +39,7 @@ const pushSchema = z.object({ mutations: z.array(mutationSchema).max(500) }).str
 export function createSyncRouter(deps: SyncServiceDeps, rbac: RbacDeps): Router {
   const router = Router();
 
-  // Y01 推送变更
+  // 推送变更
   router.post(
     '/push',
     requireAuth(rbac),
@@ -51,7 +51,7 @@ export function createSyncRouter(deps: SyncServiceDeps, rbac: RbacDeps): Router 
     },
   );
 
-  // Y02 拉取变更
+  // 拉取变更
   router.get(
     '/pull',
     requireAuth(rbac),

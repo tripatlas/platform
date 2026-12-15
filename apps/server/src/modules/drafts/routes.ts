@@ -1,13 +1,13 @@
 /**
- * 草稿域路由（R3 · 草稿与提案）。
+ * 草稿域路由（草稿与提案）。
  *
  * | 方法 | 路径 | 权限 | 说明 |
  * |---|---|---|---|
- * | POST | `/api/plans/:planId/drafts` | C03 | 创建草稿（幂等键 `client_mutation_id`） |
- * | GET | `/api/plans/:planId/drafts` | C03 | 列出草稿（默认 `pending`，`?status=` 可指定） |
- * | GET | `/api/drafts/:draftId` | C03 | 草稿详情（含 `payload` / `impact` / `conflict`） |
- * | POST | `/api/drafts/:draftId/adopt` | C03 | 整份采纳 → 落一个新版本 |
- * | POST | `/api/drafts/:draftId/reject` | C03 | 打回（草稿保留，可再采纳） |
+ * | POST | `/api/plans/:planId/drafts` | itinerary:write | 创建草稿（幂等键 `client_mutation_id`） |
+ * | GET | `/api/plans/:planId/drafts` | itinerary:write | 列出草稿（默认 `pending`，`?status=` 可指定） |
+ * | GET | `/api/drafts/:draftId` | itinerary:write | 草稿详情（含 `payload` / `impact` / `conflict`） |
+ * | POST | `/api/drafts/:draftId/adopt` | itinerary:write | 整份采纳 → 落一个新版本 |
+ * | POST | `/api/drafts/:draftId/reject` | itinerary:write | 打回（草稿保留，可再采纳） |
  *
  * 【为什么挂在 `/api` 而不拆成两个 router】`/api/drafts/:id` 系列没有 `:planId`，
  * 而 `requireCapability` 的判定输入是 `req.params.planId` —— 因此这里先按草稿反查
@@ -157,7 +157,7 @@ function parseStatusFilter(raw: unknown): ListStatusFilter {
 export function createDraftsRouter(deps: DraftServiceDeps, rbac: RbacDeps): Router {
   const router = Router();
 
-  // POST 创建草稿（C03）—— **不落版本**，只写 `drafts`
+  // POST 创建草稿（itinerary:write）—— **不落版本**，只写 `drafts`
   router.post(
     '/plans/:planId/drafts',
     requireAuth(rbac),
@@ -170,7 +170,7 @@ export function createDraftsRouter(deps: DraftServiceDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // GET 列出草稿（C03）
+  // GET 列出草稿（itinerary:write）
   router.get(
     '/plans/:planId/drafts',
     requireAuth(rbac),
@@ -182,7 +182,7 @@ export function createDraftsRouter(deps: DraftServiceDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // GET 草稿详情（C03）—— 过期草稿照常 200，`expired: true`
+  // GET 草稿详情（itinerary:write）—— 过期草稿照常 200，`expired: true`
   router.get(
     '/drafts/:draftId',
     requireAuth(rbac),
@@ -193,7 +193,7 @@ export function createDraftsRouter(deps: DraftServiceDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // POST 采纳（C03，整份采纳 → 落新版本）
+  // POST 采纳（itinerary:write，整份采纳 → 落新版本）
   router.post(
     '/drafts/:draftId/adopt',
     requireAuth(rbac),
@@ -204,7 +204,7 @@ export function createDraftsRouter(deps: DraftServiceDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // POST 打回（C03，草稿保留）
+  // POST 打回（itinerary:write，草稿保留）
   router.post(
     '/drafts/:draftId/reject',
     requireAuth(rbac),

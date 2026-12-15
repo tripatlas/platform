@@ -1,5 +1,5 @@
 /**
- * 分享公开路由（S10）—— **匿名、独立 mount、独立中间件链**。
+ * 分享公开路由—— **匿名、独立 mount、独立中间件链**。
  *
  * 【五重隔离之一：路由隔离】本文件只导出 `createPublicShareRouter`，
  * 由 `app.ts` 以 `app.use('/api/public', publicShareRouter)` 挂载：
@@ -8,7 +8,7 @@
  * - **只注册 GET** —— 其它方法一律 405（地图实现约束与降级要求）。
  *
  * 【模块隔离】`modules/share/**` 对其它业务模块**零 import** ——
- * 分享链接的**管理**接口（S01–S03）需要计划级能力判定（要读成员域），
+ * 分享链接的**管理**接口需要计划级能力判定（要读成员域），
  * 若放在本模块会违反 分享域的模块图禁令 的模块图禁令，因此管理路由归入 `modules/plans/shareLinks.ts`。
  */
 import { Router, type Request, type Response } from 'express';
@@ -39,7 +39,7 @@ export function createPublicShareRouter(
     }),
   );
 
-  // S10 读取公开分享数据（**只读 GET**）
+  // 读取公开分享数据（**只读 GET**）
   router.get('/plans/:token', async (req: Request, res: Response) => {
     const token = String(req.params['token'] ?? '');
     const password = req.header('x-share-password') ?? null;

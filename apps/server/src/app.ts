@@ -6,18 +6,18 @@
  * 路由分区：
  * | 前缀 | 鉴权 | 说明 |
  * |---|---|---|
- * | `/api/auth/*`、`/api/me` | 部分公开 | 认证域（A01–A04） |
+ * | `/api/auth/*`、`/api/me` | 部分公开 | 认证域 |
  * | `/api/plans/*` | 登录 + 计划成员 | 计划 / 行程 / 记账 / 成员 / 分享链接 |
- * | `/api/public/*` | **匿名** | 分享公开读取（S10，独立 router、独立限流、只注册 GET） |
- * | `/api/sync/*` | 登录 | 同步（Y01–Y02） |
- * | `/api/receipts/*` | 登录 | 票据（R01–R02） |
- * | `/api/admin/*` | 登录 + 超级管理员 | 平台治理（A10–A19） |
- * | `/plan/:planId/ai.txt` | 登录 C01 **或** `?share=` | 机器可读纯文本取材出口（R5，**不在 `/api` 下**） |
- * | `/api/plans/:planId/ai-channels` | 登录 + 计划成员 | 通道分级（R7） |
+ * | `/api/public/*` | **匿名** | 分享公开读取（独立 router、独立限流、只注册 GET） |
+ * | `/api/sync/*` | 登录 | 同步 |
+ * | `/api/receipts/*` | 登录 | 票据 |
+ * | `/api/admin/*` | 登录 + 超级管理员 | 平台治理 |
+ * | `/plan/:planId/ai.txt` | 登录 itinerary:read **或** `?share=` | 机器可读纯文本取材出口（**不在 `/api` 下**） |
+ * | `/api/plans/:planId/ai-channels` | 登录 + 计划成员 | 通道分级 |
  * | `/api/me/ai-config*`、`/api/admin/ai-config*` | 登录 / 超管 | 个人与平台 AI 配置、连通测试 |
  * | `/api/plans/:planId/ai-options`、`/api/plans/:planId/ai-generations`、`/api/ai-generations/:id*` | 登录 + 计划能力 / 发起人 | 平台内 AI 生成任务 |
- * | `/api/mcp` | Bearer 令牌 | 最小取材端点（R7 · 第一档，JSON-RPC） |
- * | `/healthz`、`/readyz`、`/api/health` | 公开 | 健康检查（H01–H03） |
+ * | `/api/mcp` | Bearer 令牌 | 最小取材端点（第一档，JSON-RPC） |
+ * | `/healthz`、`/readyz`、`/api/health` | 公开 | 健康检查 |
  */
 import express, { type Express } from 'express';
 
@@ -68,7 +68,7 @@ import { SyncRepository } from './modules/sync/repository.js';
  * 【必须跟着发布走】发布 tag 时一起改 —— 它是「线上到底跑的是哪版」的唯一凭据，
  * 落后于 package.json 会让排障时误判「线上到底跑的是哪版」。
  */
-export const SERVER_VERSION = '0.3.0';
+export const SERVER_VERSION = '0.3.1';
 
 /** 应用上下文 —— 全部依赖的聚合。 */
 export interface AppContext {
@@ -90,7 +90,7 @@ export interface AppContext {
   invitations: InvitationRepository;
   /** 行程仓储。 */
   itinerary: ItineraryRepository;
-  /** 草稿仓储（R3）。 */
+  /** 草稿仓储。 */
   drafts: DraftRepository;
   /** 账单仓储。 */
   expenses: ExpenseRepository;
@@ -132,12 +132,12 @@ export function createApp(context: AppContext): Express {
   app.use(express.urlencoded({ extended: true, limit: config.jsonBodyLimit }));
 
   // ── 健康检查（健康检查端点约定）────────────────────────────────────────
-  // H02 /healthz：存活，**不查依赖**，不含敏感信息。
+  // /healthz：存活，**不查依赖**，不含敏感信息。
   app.get('/healthz', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
 
-  // H03 /readyz：DB 连通 **且** 迁移已完成；否则 503 + 原因（同样不含敏感信息）。
+  // /readyz：DB 连通 **且** 迁移已完成；否则 503 + 原因（同样不含敏感信息）。
   app.get('/readyz', async (_req, res) => {
     try {
       const alive = await db.ping();
@@ -156,7 +156,7 @@ export function createApp(context: AppContext): Express {
     }
   });
 
-  // H01 /api/health：运维探针（返回版本与驱动名，不含任何敏感信息）。
+  // /api/health：运维探针（返回版本与驱动名，不含任何敏感信息）。
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
       ok: true,
@@ -181,12 +181,18 @@ export function createApp(context: AppContext): Express {
         logger,
         cache: shareCache,
         tokenSecret: config.secretKey,
+        get maxPasswordErrors() {
+          return config.sharePasswordMaxErrors;
+        },
+        get passwordLockMs() {
+          return config.sharePasswordLockMs;
+        },
       },
       { windowMs: config.shareRateWindowSec * 1000, max: config.shareRateMax },
     ),
   );
 
-  // 认证域（A01–A04）
+  // 认证域
   app.use(
     '/api',
     createAuthRouter({
@@ -197,7 +203,7 @@ export function createApp(context: AppContext): Express {
     }),
   );
 
-  // 成员域（M01–M05）
+  // 成员域
   const memberDeps = {
     db,
     members: context.members,
@@ -214,7 +220,7 @@ export function createApp(context: AppContext): Express {
   app.use('/api/plans', createMembersRouter(memberDeps, rbacDeps));
   app.use('/api/invitations', createInvitationsRouter(memberDeps, rbacDeps));
 
-  // 分享链接管理（S01–S03）
+  // 分享链接管理
   app.use(
     '/api/plans',
     createShareLinksRouter(
@@ -224,19 +230,28 @@ export function createApp(context: AppContext): Express {
         logger,
         cache: shareCache,
         tokenSecret: config.secretKey,
+        get maxPasswordErrors() {
+          return config.sharePasswordMaxErrors;
+        },
+        get passwordLockMs() {
+          return config.sharePasswordLockMs;
+        },
+        get defaultDays() {
+          return config.shareDefaultDays;
+        },
         members: context.members,
       },
       rbacDeps,
     ),
   );
 
-  // 行程域（I01–I06）
+  // 行程域
   app.use(
     '/api/plans',
     createItineraryRouter({ db, itinerary: context.itinerary, plans: context.plans, logger }, rbacDeps),
   );
 
-  // 草稿域（R3）—— 挂在 `/api`：既有 `/api/plans/:planId/drafts`，
+  // 草稿域—— 挂在 `/api`：既有 `/api/plans/:planId/drafts`，
   // 也有不含计划的 `/api/drafts/:draftId`（成员判定由草稿反查 plan_id 后完成）。
   app.use(
     '/api',
@@ -246,13 +261,13 @@ export function createApp(context: AppContext): Express {
     ),
   );
 
-  // 记账域（E01–E08）
+  // 记账域
   app.use(
     '/api/plans',
     createExpensesRouter({ db, expenses: context.expenses, members: context.members, logger }, rbacDeps),
   );
 
-  // 计划域（P01–P06 + M06）
+  // 计划域（ +）
   app.use(
     '/api/plans',
     createPlansRouter(
@@ -269,7 +284,7 @@ export function createApp(context: AppContext): Express {
     ),
   );
 
-  // 票据域（R01–R02）
+  // 票据域
   app.use(
     '/api',
     createReceiptsRouter(
@@ -286,7 +301,7 @@ export function createApp(context: AppContext): Express {
     ),
   );
 
-  // 同步域（Y01–Y02）
+  // 同步域
   app.use(
     '/api/sync',
     createSyncRouter(
@@ -304,7 +319,7 @@ export function createApp(context: AppContext): Express {
     ),
   );
 
-  // 平台治理（A10–A19）
+  // 平台治理
   app.use(
     '/api/admin',
     createAdminRouter({
@@ -357,7 +372,7 @@ export function createApp(context: AppContext): Express {
   );
   void aiRunner.start();
 
-  // ── 取材出口 / 通道分级 / 最小取材端点（R5 · R7）──────────────────────
+  // ── 取材出口 / 通道分级 / 最小取材端点──────────────────────
   // 【位置是契约】`/plan/:planId/ai.txt` **不带 `/api` 前缀**（它是给 AI 的
   // 只读入口，不是前端 API），必须和业务 API 一起、且在 `serveWeb` / `notFound`
   // 之前注册；`/api/mcp` 也不进上面的 `/api/plans` 分区。
@@ -377,7 +392,7 @@ export function createApp(context: AppContext): Express {
   app.use(createAiTxtRouter(aiDeps));
   app.use('/api/mcp', createMcpRouter(aiDeps));
 
-  // ── 分享页静态预渲染（R8）────────────────────────────────────────────
+  // ── 分享页静态预渲染────────────────────────────────────────────
   // 【位置是契约】必须**早于**下面的 `serveWeb`：否则 SPA 兜底会先把
   // `/s/:token` 兜成空壳 `index.html`，`og:meta` 与正文永远不会出现在首字节里
   // （微信内置浏览器与搜索引擎读的就是首字节）。
@@ -389,9 +404,9 @@ export function createApp(context: AppContext): Express {
   );
 
   // ── Web 静态产物（同源托管：单容器形态下 `/` 就是 UI）──────────────────
-  // 【位置是契约】必须在**全部** `/api/*` 与探针之后、`notFound()` 之前：
-  //   · 放在前面 → 会截走 API 路由；
-  //   · 放在 notFound 之后 → 永远轮不到它，UI 依旧 404。
+  // 【位置是契约】必须在**全部** `/api/*` 与探针之后、`notFound` 之前：
+  // · 放在前面 → 会截走 API 路由；
+  // · 放在 notFound 之后 → 永远轮不到它，UI 依旧 404。
   // 只兜「导航请求」（Accept 含 text/html 且路径无扩展名），API 的 404 仍是 JSON。
   app.use(serveWeb(config.webDistDir, logger));
 

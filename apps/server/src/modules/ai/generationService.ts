@@ -15,6 +15,7 @@ import {
   type PlatformPromptPlan,
 } from '@tripatlas/shared/ai';
 
+import type { Database } from '../../db/driver/types.js';
 import { hasCapability, type PlanRole } from '../../lib/capabilities.js';
 import { AppError } from '../../lib/errors.js';
 import { newId, nowIso } from '../../lib/ids.js';
@@ -269,65 +270,91 @@ export async function createGenerationJob(
   const snapshotPlan = buildPlanSnapshot(plan, input.days);
   const snapshot: RequestSnapshot = { plan: snapshotPlan, extra_requirements: extra };
 
-  let protocol: string;
-  let baseUrl: string;
-  let model: string;
-  let maxConcurrency = 1;
-  if (source === 'personal') {
-    const config = await deps.ai.getUserConfig(userId);
-    if (!config) {
-      throw new AppError(409, 'AI_NOT_CONFIGURED', { source }, '尚未配置个人 AI 服务，请先到个人管理填写');
-    }
-    const active = await deps.ai.countActiveJobs(userId, 'personal');
-    if (active >= 1) {
-      throw new AppError(409, 'AI_BUSY', { source }, '你还有生成任务在进行中，请等它结束');
-    }
-    protocol = config.protocol;
-    baseUrl = config.base_url;
-    model = config.model;
-  } else {
-    const config = await deps.ai.getPlatformConfig();
-    if (!config || Number(config.enabled) !== 1) {
-      throw new AppError(409, 'AI_NOT_CONFIGURED', { source }, '平台 AI 生成暂未开放');
-    }
-    const used = await deps.ai.countPlatformJobsSince(userId, utcDayStartIso());
-    if (used >= Number(config.daily_limit)) {
-      throw new AppError(
-        429,
-        'AI_QUOTA_EXCEEDED',
-        { limit: Number(config.daily_limit), used },
-        `今日平台生成次数已用完（每人每天 ${Number(config.daily_limit)} 次）`,
+  const jobId = newId('aigen');
+  const createdAt = nowIso();
+  let settled: AiJobRow | null = null;
+  let created = false;
+
+  // 并发上限与每日配额都在同一事务内计数并写入任务，避免并发提交同时通过检查后超额。
+  for (let attempt = 0; attempt < 2 && settled === null; attempt += 1) {
+    try {
+      await deps.db.transaction(
+        async (tx) => {
+          const ai = new AiRepository(tx as unknown as Database);
+          const raced = await ai.findJobByMutation(userId, mutationId);
+          if (raced) {
+            settled = raced;
+            return;
+          }
+
+          let protocol: string;
+          let baseUrl: string;
+          let model: string;
+          if (source === 'personal') {
+            const config = await ai.getUserConfig(userId);
+            if (!config) {
+              throw new AppError(409, 'AI_NOT_CONFIGURED', { source }, '尚未配置个人 AI 服务，请先到个人管理填写');
+            }
+            const active = await ai.countActiveJobs(userId, 'personal');
+            if (active >= 1) {
+              throw new AppError(409, 'AI_BUSY', { source }, '你还有生成任务在进行中，请等它结束');
+            }
+            protocol = config.protocol;
+            baseUrl = config.base_url;
+            model = config.model;
+          } else {
+            const config = await ai.getPlatformConfig();
+            if (!config || Number(config.enabled) !== 1) {
+              throw new AppError(409, 'AI_NOT_CONFIGURED', { source }, '平台 AI 生成暂未开放');
+            }
+            const used = await ai.countPlatformJobsSince(userId, utcDayStartIso());
+            if (used >= Number(config.daily_limit)) {
+              throw new AppError(
+                429,
+                'AI_QUOTA_EXCEEDED',
+                { limit: Number(config.daily_limit), used },
+                `今日平台生成次数已用完（每人每天 ${Number(config.daily_limit)} 次）`,
+              );
+            }
+            const maxConcurrency = Math.max(1, Number(config.max_concurrency));
+            const active = await ai.countActiveJobs(userId, 'platform');
+            if (active >= maxConcurrency) {
+              throw new AppError(409, 'AI_BUSY', { source }, '你还有平台生成任务在进行中，请等它结束');
+            }
+            protocol = config.protocol;
+            baseUrl = config.base_url;
+            model = config.model;
+          }
+
+          await ai.createJob({
+            id: jobId,
+            planId,
+            userId,
+            source,
+            protocol,
+            baseUrl,
+            model,
+            requestJson: JSON.stringify(snapshot),
+            clientMutationId: mutationId,
+            createdAt,
+          });
+          created = true;
+        },
+        { isolation: 'serializable' },
       );
+      break;
+    } catch (error) {
+      const raced = await deps.ai.findJobByMutation(userId, mutationId);
+      if (raced) {
+        settled = raced;
+        break;
+      }
+      if (error instanceof AppError || attempt > 0) throw error;
     }
-    maxConcurrency = Math.max(1, Number(config.max_concurrency));
-    const active = await deps.ai.countActiveJobs(userId, 'platform');
-    if (active >= maxConcurrency) {
-      throw new AppError(409, 'AI_BUSY', { source }, '你还有平台生成任务在进行中，请等它结束');
-    }
-    protocol = config.protocol;
-    baseUrl = config.base_url;
-    model = config.model;
   }
 
-  const jobId = newId('aigen');
-  try {
-    await deps.ai.createJob({
-      id: jobId,
-      planId,
-      userId,
-      source,
-      protocol,
-      baseUrl,
-      model,
-      requestJson: JSON.stringify(snapshot),
-      clientMutationId: mutationId,
-      createdAt: nowIso(),
-    });
-  } catch (error) {
-    const raced = await deps.ai.findJobByMutation(userId, mutationId);
-    if (raced) return { job: toJobView(raced), created: false };
-    throw error;
-  }
+  if (settled !== null) return { job: toJobView(settled), created: false };
+  if (!created) throw AppError.conflict({ reason: 'generation_job_not_created' }, '生成任务提交失败，请重试');
   const row = await deps.ai.findJobById(jobId);
   if (!row) throw AppError.notFound('生成任务不存在');
   runner.kick();

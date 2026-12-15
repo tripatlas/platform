@@ -64,6 +64,9 @@ function createFakeProvider(): FakeProvider {
       fake.generateCalls.push({ config, prompt });
       return { text: await responder(config, prompt) };
     },
+    async listModels() {
+      return [];
+    },
   };
   return fake;
 }
@@ -335,7 +338,7 @@ describe('平台内 AI', () => {
     expect(options.body['can_generate']).toBe(true);
   });
 
-  it('只有 C03 能发起生成；固定（不存在的）邀请成员为参与角色时被拒', async () => {
+  it('只有 itinerary:write 能发起生成；固定（不存在的）邀请成员为参与角色时被拒', async () => {
     // 未加入计划的其他用户：连选项都读不到。
     const nonMember = await harness
       .request()
@@ -467,7 +470,7 @@ describe('平台内 AI', () => {
     expect((after.body as unknown[]).length).toBe(beforeCount);
   });
 
-  it('平台全局开启：所有 C03 用户可用，受每人每日上限约束；清空后不受理', async () => {
+  it('平台全局开启：所有 itinerary:write 用户可用，受每人每日上限约束；清空后不受理', async () => {
     const enabled = await harness
       .request()
       .put('/api/admin/ai-config')
@@ -569,5 +572,57 @@ describe('平台内 AI', () => {
       (item) => item.payload?.title === '被取消',
     );
     expect(cancelledDraft).toBeUndefined();
+  });
+
+  it('并发提交平台生成时每日配额不会被突破', async () => {
+    const fresh = await registerUser(harness, 'ai-race@example.com', 'password-123', '并发用户');
+    const created = await harness
+      .request()
+      .post('/api/plans')
+      .set('Authorization', `Bearer ${fresh.token}`)
+      .send({
+        name: '并发配额测试',
+        origin: '杭州',
+        destinations: ['云岭'],
+        headcount: 2,
+        start_date: '2031-05-01',
+        end_date: '2031-05-02',
+      });
+    expect(created.status).toBe(201);
+    const racePlanId = String(created.body['id']);
+    await harness
+      .request()
+      .put('/api/admin/ai-config')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        enabled: true,
+        protocol: 'openai_chat',
+        base_url: 'https://api.example.com/v1',
+        model: 'platform-model',
+        api_key: 'platform-secret-key-1234',
+        daily_limit: 2,
+        max_concurrency: 2,
+      });
+    fake.setResponder(
+      () =>
+        new Promise<string>((resolve) => {
+          setTimeout(() => resolve(JSON.stringify({ trip: tripForDays(2, '并发') })), 30);
+        }),
+    );
+
+    const responses = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        harness
+          .request()
+          .post(`/api/plans/${racePlanId}/ai-generations`)
+          .set('Authorization', `Bearer ${fresh.token}`)
+          .send({ source: 'platform', client_mutation_id: `race-${index}` }),
+      ),
+    );
+    const statuses = responses.map((response) => response.status).sort((a, b) => a - b);
+    expect(statuses.filter((status) => status === 202)).toHaveLength(2);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(4);
+
+    await harness.request().delete('/api/admin/ai-config').set('Authorization', `Bearer ${adminToken}`);
   });
 });

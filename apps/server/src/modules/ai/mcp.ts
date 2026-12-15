@@ -1,5 +1,5 @@
 /**
- * 最小取材端点（`POST /api/mcp`，R7 · 第一档）。
+ * 最小取材端点（`POST /api/mcp`， · 第一档）。
  *
  * 【协议】JSON-RPC 2.0，单次请求单次响应（不做 SSE、不做 OAuth 授权码流程）。
  * 方法：`initialize` / `ping` / `tools/list` / `tools/call`。

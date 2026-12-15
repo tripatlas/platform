@@ -63,7 +63,7 @@ function buildApp(): express.Express {
 
 describe('异步错误传递（Express 4 缺口）', () => {
   beforeAll(() => {
-    // 与 `createApp()` 一样：**先**装补丁，再创建任何 app / router。
+    // 与 `createApp` 一样：**先**装补丁，再创建任何 app / router。
     installAsyncHandlerSupport();
   });
 

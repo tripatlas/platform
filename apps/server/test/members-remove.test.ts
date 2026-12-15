@@ -1,5 +1,5 @@
 /**
- * M05 移除成员：未结清余额强提示 + 二次确认。
+ * 移除成员：未结清余额强提示 + 二次确认。
  * ---------------------------------------------------------------
  * 验收口径：
  * - 目标成员有未结清余额时，无 `?confirm` 的 DELETE → 409 `MEMBER_UNSETTLED_BALANCE`，成员仍 active；
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createHarness, createPlan, registerUser, type Harness } from './helpers/harness.js';
 
-describe('M05 移除成员（未结清余额二次确认）', () => {
+describe('移除成员（未结清余额二次确认）', () => {
   let harness: Harness;
   let ownerToken: string;
   let memberToken: string;

@@ -1,7 +1,7 @@
 /**
- * 记账域服务（E01–E08）。
+ * 记账域服务。
  *
- * 【角色裁剪在服务端做，不是前端隐藏】（服务端接口清单 E01 / E06 / E07）：
+ * 【角色裁剪在服务端做，不是前端隐藏】（服务端接口清单）：
  * - participant 请求账单列表时，SQL 层就加上「付款人是我 **或** 我是参与者」；
  * - participant 请求汇总时，只能 `group=day` 且仅自己的；
  * - participant 请求结算时，只能拿到自己的余额，且响应里**不存在** `team_total`。
@@ -21,6 +21,7 @@ import {
 
 import type { Database } from '../../db/driver/types.js';
 import { AppError } from '../../lib/errors.js';
+import { findIdempotentEntry, recordIdempotentResult } from '../../lib/idempotency.js';
 import { newId, nowIso } from '../../lib/ids.js';
 import { hasCapability, type PlanRole } from '../../lib/capabilities.js';
 import type { Logger } from '../../logger.js';
@@ -123,7 +124,7 @@ export function toExpenseView(row: ExpenseRow): ExpenseView {
 }
 
 /**
- * 列出账单（E01，服务端按角色裁剪）。
+ * 列出账单（服务端按角色裁剪）。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -170,7 +171,7 @@ export interface CreateExpenseInput {
 }
 
 /**
- * 新增账单（E02）。
+ * 新增账单。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -183,64 +184,97 @@ export async function createExpense(
   memberId: string,
   input: CreateExpenseInput,
 ): Promise<ExpenseView> {
-  if (!Number.isInteger(input.amount)) {
-    throw AppError.validation({ fields: { amount: '金额必须是整数（单位：分）' } }, '金额必须是整数分');
+  if (!Number.isSafeInteger(input.amount)) {
+    throw AppError.validation({ fields: { amount: '金额必须是安全整数（单位：分）' } }, '金额必须是安全整数（单位：分）');
+  }
+  if (!isValidDate(input.occurred_on)) {
+    throw AppError.validation({ fields: { occurred_on: '日期格式应为 YYYY-MM-DD' } }, '日期格式不正确');
   }
   const memberRows = await deps.members.listByPlan(planId);
+  const activeIds = new Set(memberRows.map((row) => row.member_id));
+  if (!activeIds.has(input.payer_id)) {
+    throw AppError.validation({ fields: { payer_id: '付款人必须是该计划的有效成员' } }, '付款人无效');
+  }
+  assertKnownParticipants(input.participants, activeIds);
   const order = memberRows.map((row) => row.member_id);
-  const participants = (input.participants ?? []).filter((id) => order.includes(id));
-
-  if (input.split_mode !== 'exclude_all' && participants.length === 0) {
-    throw new AppError(400, 'SPLIT_NO_PARTICIPANTS', { fields: { participants: '至少需要一位参与者' } }, '至少需要一位参与者');
-  }
-
-  const shares = computeShares(input, participants, order, memberRows);
-  const sum = Object.values(shares).reduce((acc, value) => acc + value, 0);
-  if (input.split_mode !== 'exclude_all' && sum !== input.amount) {
-    throw new AppError(
-      400,
-      'SPLIT_SUM_MISMATCH',
-      { expected: input.amount, actual: sum },
-      '份额总额与账单金额不符',
-    );
-  }
-
-  const amountCny = input.fx_rate ? Math.round(input.amount * input.fx_rate) : input.amount;
+  const actorUserId = memberRows.find((row) => row.member_id === memberId)?.user_id ?? null;
+  const participants = (input.participants ?? []).filter((id) => activeIds.has(id));
+  const shares = computeValidatedShares(input, participants, order, memberRows);
+  const amountCny = computeAmountCny(input.amount, input.fx_rate ?? null);
   const id = newId('exp');
   const createdAt = nowIso();
 
-  await deps.expenses.create({
-    id,
-    planId,
-    occurredOn: input.occurred_on,
-    phaseId: input.phase_id ?? null,
-    phaseAuto: input.phase_auto ?? true,
-    category: input.category,
-    paymentMethod: input.payment_method,
-    payerId: input.payer_id,
-    amount: input.amount,
-    amountCny,
-    currency: input.currency ?? 'CNY',
-    fxRate: input.fx_rate ?? null,
-    unitBasis: input.unit_basis,
-    unitPrice: input.unit_price ?? null,
-    quantity: input.quantity ?? null,
-    splitMode: input.split_mode,
-    participants,
-    shares,
-    note: input.note ?? null,
-    receipts: [],
-    relatedExpenseId: input.related_expense_id ?? null,
-    createdAt,
-  });
+  const insert = async (db: Database): Promise<void> => {
+    const repository = new ExpenseRepository(db);
+    await repository.create({
+      id,
+      planId,
+      occurredOn: input.occurred_on,
+      phaseId: input.phase_id ?? null,
+      phaseAuto: input.phase_auto ?? true,
+      category: input.category,
+      paymentMethod: input.payment_method,
+      payerId: input.payer_id,
+      amount: input.amount,
+      amountCny,
+      currency: input.currency ?? 'CNY',
+      fxRate: input.fx_rate ?? null,
+      unitBasis: input.unit_basis,
+      unitPrice: input.unit_price ?? null,
+      quantity: input.quantity ?? null,
+      splitMode: input.split_mode,
+      participants,
+      shares,
+      note: input.note ?? null,
+      receipts: [],
+      relatedExpenseId: input.related_expense_id ?? null,
+      createdAt,
+    });
+    if (input.client_mutation_id) {
+      if (!actorUserId) throw AppError.forbidden({ reason: 'not_a_member' }, '你不是该旅行的成员');
+      await recordIdempotentResult(db, input.client_mutation_id, actorUserId, planId, id);
+    }
+  };
+
+  if (!input.client_mutation_id) {
+    await insert(deps.db);
+  } else {
+    const existing = await findIdempotentEntry(deps.db, input.client_mutation_id);
+    if (existing) return resolveIdempotentExpense(deps, planId, existing, actorUserId);
+    try {
+      await deps.db.transaction(async (tx) => {
+        await insert(tx as unknown as Database);
+      });
+    } catch (error) {
+      const raced = await findIdempotentEntry(deps.db, input.client_mutation_id);
+      if (raced) return resolveIdempotentExpense(deps, planId, raced, actorUserId);
+      throw error;
+    }
+  }
 
   const row = await deps.expenses.findByPlanAndId(planId, id);
   if (!row) throw AppError.notFound('账单创建失败');
   return toExpenseView(row);
 }
 
+async function resolveIdempotentExpense(
+  deps: ExpenseServiceDeps,
+  planId: string,
+  entry: { userId: string; resultId: string | null },
+  actorUserId: string | null,
+): Promise<ExpenseView> {
+  // 幂等键由客户端生成，必须拒绝冒用其他账号的键，否则会读出别人的账单。
+  if (!actorUserId || actorUserId !== entry.userId) {
+    throw AppError.conflict({ reason: 'idempotency_key_owned_by_another_user' }, '幂等键已被其他账号占用');
+  }
+  if (!entry.resultId) throw AppError.conflict({ reason: 'idempotency_in_progress' }, '相同请求正在处理中');
+  const row = await deps.expenses.findByPlanAndId(planId, entry.resultId);
+  if (!row) throw AppError.conflict({ reason: 'idempotency_key_reused' }, '幂等键已用于其他操作');
+  return toExpenseView(row);
+}
+
 /**
- * 编辑账单（E03）—— participant 只能改**自己付款**的账单。
+ * 编辑账单—— participant 只能改**自己付款**的账单。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -271,7 +305,62 @@ export async function updateExpense(
     );
   }
 
-  const changed = await deps.expenses.update(planId, expenseId, patch, revision);
+  const clean = sanitizeExpensePatch(patch);
+  const touchesSplit =
+    clean['amount'] !== undefined ||
+    clean['split_mode'] !== undefined ||
+    clean['participants'] !== undefined ||
+    clean['shares'] !== undefined ||
+    clean['ratios'] !== undefined ||
+    clean['fx_rate'] !== undefined ||
+    clean['currency'] !== undefined;
+
+  const memberRows = await deps.members.listByPlan(planId);
+  const activeIds = new Set(memberRows.map((item) => item.member_id));
+  if (clean['payer_id'] !== undefined && !activeIds.has(String(clean['payer_id']))) {
+    throw AppError.validation({ fields: { payer_id: '付款人必须是该计划的有效成员' } }, '付款人无效');
+  }
+
+  if (touchesSplit) {
+    const splitMode = String(clean['split_mode'] ?? row.split_mode);
+    const amount = clean['amount'] !== undefined ? Number(clean['amount']) : row.amount;
+    if (!Number.isSafeInteger(amount)) {
+      throw AppError.validation({ fields: { amount: '金额必须是安全整数（单位：分）' } }, '金额必须是安全整数（单位：分）');
+    }
+    const rawParticipants =
+      clean['participants'] !== undefined
+        ? (clean['participants'] as string[])
+        : safeParseArray<string>(row.participants_json);
+    if (clean['participants'] !== undefined) assertKnownParticipants(rawParticipants, activeIds);
+    const participants = rawParticipants.filter((id) => activeIds.has(id));
+    const input: CreateExpenseInput = {
+      occurred_on: String(clean['occurred_on'] ?? row.occurred_on),
+      category: String(clean['category'] ?? row.category),
+      payment_method: String(clean['payment_method'] ?? row.payment_method),
+      payer_id: String(clean['payer_id'] ?? row.payer_id),
+      amount,
+      currency: String(clean['currency'] ?? row.currency),
+      fx_rate: clean['fx_rate'] !== undefined ? (clean['fx_rate'] as number | null) : row.fx_rate,
+      unit_basis: String(clean['unit_basis'] ?? row.unit_basis),
+      split_mode: splitMode,
+      participants,
+      shares:
+        clean['shares'] !== undefined
+          ? (clean['shares'] as Record<string, number>)
+          : safeParseObject<Record<string, number>>(row.shares_json),
+      ...(clean['ratios'] !== undefined ? { ratios: clean['ratios'] as Record<string, number> } : {}),
+    };
+    const shares = computeValidatedShares(input, participants, memberRows.map((item) => item.member_id), memberRows);
+    clean['participants'] = participants;
+    clean['shares'] = shares;
+    clean['split_mode'] = splitMode;
+    clean['amount'] = amount;
+    clean['fx_rate'] = input.fx_rate ?? null;
+    clean['amount_cny'] = computeAmountCny(amount, input.fx_rate ?? null);
+    delete clean['ratios'];
+  }
+
+  const changed = await deps.expenses.update(planId, expenseId, clean, revision);
   if (!changed) {
     const latest = await deps.expenses.findByPlanAndId(planId, expenseId);
     throw AppError.conflict(
@@ -285,7 +374,7 @@ export async function updateExpense(
 }
 
 /**
- * 删除账单（E04，软删除）。
+ * 删除账单（软删除）。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -312,7 +401,7 @@ export async function deleteExpense(
 }
 
 /**
- * 恢复账单（E05）。
+ * 恢复账单。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -342,7 +431,7 @@ export async function restoreExpense(
 }
 
 /**
- * 汇总（E06）—— participant 只能 `group=day` 且仅自己的。
+ * 汇总—— participant 只能 `group=day` 且仅自己的。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -357,13 +446,11 @@ export async function summarize(
   memberId: string,
   group: SummaryGroup,
 ): Promise<{ groups: SummaryGroupResult[]; team_total: number; member_count: number }> {
-  if (role === 'participant') {
-    if (!hasCapability(role, 'expense:team_summary')) {
-      throw AppError.forbidden(
-        { capability: 'expense:team_summary', actual_role: role, reason: 'participant_day_only' },
-        '参与者只能查看按天的个人汇总',
-      );
-    }
+  if (role === 'participant' && group !== 'day') {
+    throw AppError.forbidden(
+      { capability: 'expense:team_summary', actual_role: role, reason: 'participant_day_only' },
+      '参与者只能查看按天的个人汇总',
+    );
   }
 
   const memberRows = await deps.members.listByPlan(planId);
@@ -402,7 +489,7 @@ export async function summarize(
 }
 
 /**
- * 结算（E07）—— participant 只拿自己的余额，且响应里**不存在** `team_total`。
+ * 结算—— participant 只拿自己的余额，且响应里**不存在** `team_total`。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -446,7 +533,7 @@ export async function getSettlement(
 }
 
 /**
- * 我的账目（E08）。
+ * 我的账目。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -530,6 +617,149 @@ export async function getMemberBalance(
 }
 
 /* ── 内部工具 ───────────────────────────────────────────────────────────── */
+
+/** 校验日期为真实存在的 YYYY-MM-DD。 */
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** 校验新建账单提交的参与者都属于当前有效成员。 */
+function assertKnownParticipants(participants: string[] | undefined, activeIds: ReadonlySet<string>): void {
+  for (const id of participants ?? []) {
+    if (!activeIds.has(id)) {
+      throw AppError.validation({ fields: { participants: '参与者必须是该计划的有效成员' } }, '参与者无效');
+    }
+  }
+}
+
+/** 计算并校验金额分摊，保证份额快照之和与账单金额一致。 */
+function computeValidatedShares(
+  input: CreateExpenseInput,
+  participants: string[],
+  order: string[],
+  memberRows: MemberRow[],
+): Record<string, number> {
+  if (input.split_mode !== 'exclude_all' && participants.length === 0) {
+    throw new AppError(400, 'SPLIT_NO_PARTICIPANTS', { fields: { participants: '至少需要一位参与者' } }, '至少需要一位参与者');
+  }
+  const shares = computeShares(input, participants, order, memberRows);
+  const sum = Object.values(shares).reduce((acc, value) => acc + value, 0);
+  if (input.split_mode !== 'exclude_all' && sum !== input.amount) {
+    throw new AppError(
+      400,
+      'SPLIT_SUM_MISMATCH',
+      { expected: input.amount, actual: sum },
+      '份额总额与账单金额不符',
+    );
+  }
+  return shares;
+}
+
+/** 按快照汇率计算人民币金额，并保证不超出安全整数范围。 */
+function computeAmountCny(amount: number, fxRate: number | null): number {
+  const value = fxRate ? Math.round(amount * fxRate) : amount;
+  if (!Number.isSafeInteger(value)) {
+    throw AppError.validation({ fields: { amount: '金额换算后超出可表示范围' } }, '金额过大');
+  }
+  return value;
+}
+
+/** 只允许更新账单的业务字段，并对类型做服务层校验（REST 与同步共用）。 */
+function sanitizeExpensePatch(patch: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  const fail = (field: string, message: string): never => {
+    throw AppError.validation({ fields: { [field]: message } }, message);
+  };
+
+  const occurredOn = patch['occurred_on'];
+  if (occurredOn !== undefined) {
+    if (typeof occurredOn !== 'string' || !isValidDate(occurredOn)) fail('occurred_on', '日期格式应为 YYYY-MM-DD');
+    clean['occurred_on'] = occurredOn;
+  }
+  for (const key of ['category', 'payment_method', 'unit_basis', 'currency'] as const) {
+    const value = patch[key];
+    if (value !== undefined) {
+      if (typeof value !== 'string' || value.length === 0) fail(key, '必须是字符串');
+      clean[key] = value;
+    }
+  }
+  const splitMode = patch['split_mode'];
+  if (splitMode !== undefined) {
+    if (!['equal', 'by_amount', 'by_ratio', 'exclude_all'].includes(String(splitMode))) {
+      fail('split_mode', '不支持的分摊方式');
+    }
+    clean['split_mode'] = splitMode;
+  }
+  const payerId = patch['payer_id'];
+  if (payerId !== undefined) {
+    if (typeof payerId !== 'string' || payerId.length === 0) fail('payer_id', '必须指定付款人');
+    clean['payer_id'] = payerId;
+  }
+  const amount = patch['amount'];
+  if (amount !== undefined) {
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount)) fail('amount', '金额必须是安全整数（单位：分）');
+    clean['amount'] = amount;
+  }
+  const fxRate = patch['fx_rate'];
+  if (fxRate !== undefined) {
+    if (fxRate !== null && (typeof fxRate !== 'number' || !Number.isFinite(fxRate) || fxRate <= 0)) {
+      fail('fx_rate', '汇率必须为正数');
+    }
+    clean['fx_rate'] = fxRate;
+  }
+  const unitPrice = patch['unit_price'];
+  if (unitPrice !== undefined) {
+    if (unitPrice !== null && (typeof unitPrice !== 'number' || !Number.isSafeInteger(unitPrice))) {
+      fail('unit_price', '单价必须是整数分');
+    }
+    clean['unit_price'] = unitPrice;
+  }
+  const quantity = patch['quantity'];
+  if (quantity !== undefined) {
+    if (quantity !== null && (typeof quantity !== 'number' || !Number.isFinite(quantity))) {
+      fail('quantity', '数量必须是数字');
+    }
+    clean['quantity'] = quantity;
+  }
+  if (patch['phase_auto'] !== undefined) {
+    if (typeof patch['phase_auto'] !== 'boolean') fail('phase_auto', '必须是布尔值');
+    clean['phase_auto'] = patch['phase_auto'];
+  }
+  for (const key of ['phase_id', 'note', 'related_expense_id'] as const) {
+    const value = patch[key];
+    if (value !== undefined) {
+      if (value !== null && typeof value !== 'string') fail(key, '必须是字符串或 null');
+      clean[key] = value;
+    }
+  }
+  const participants = patch['participants'];
+  if (participants !== undefined) {
+    if (!Array.isArray(participants) || participants.some((id) => typeof id !== 'string')) {
+      fail('participants', '参与者必须是成员 id 列表');
+    }
+    clean['participants'] = participants;
+  }
+  const shares = patch['shares'];
+  if (shares !== undefined) {
+    if (!isNumberRecord(shares)) fail('shares', '份额必须是成员 id 到金额的映射');
+    clean['shares'] = shares;
+  }
+  const ratios = patch['ratios'];
+  if (ratios !== undefined) {
+    if (!isNumberRecord(ratios) || Object.values(ratios as Record<string, number>).some((value) => value <= 0)) {
+      fail('ratios', '比例必须是正数');
+    }
+    clean['ratios'] = ratios;
+  }
+  return clean;
+}
+
+function isNumberRecord(value: unknown): value is Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value as Record<string, unknown>).every((item) => typeof item === 'number' && Number.isFinite(item));
+}
 
 /**
  * 计算份额（复用共享包引擎）。

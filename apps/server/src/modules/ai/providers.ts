@@ -43,10 +43,23 @@ export interface AiProviderClientOptions {
   testTimeoutMs?: number;
 }
 
+/** 供应商可选模型。 */
+export interface AiModelOption {
+  id: string;
+  label?: string;
+  /** 同一网关按模型提供不同协议时的建议协议。 */
+  protocol?: AiProtocol;
+}
+
+/** 模型列表查询入参（不需要已选模型）。 */
+export type AiModelListConfig = Pick<AiRuntimeConfig, 'protocol' | 'baseUrl' | 'apiKey'>;
+
 /** 供应商客户端。 */
 export interface AiProviderClient {
   /** 最小请求测试鉴权 / 模型 / 网络，不携带任何用户数据。 */
   testConnection(config: AiRuntimeConfig): Promise<AiConnectionTestResult>;
+  /** 从供应商读取可用模型列表。 */
+  listModels(config: AiModelListConfig): Promise<AiModelOption[]>;
   /** 生成一次；失败抛 AppError。 */
   generate(
     config: AiRuntimeConfig,
@@ -159,6 +172,116 @@ function extractText(protocol: AiProtocol, json: unknown): string {
     .join('');
 }
 
+/** 模型列表端点与鉴权头。 */
+function buildModelsRequest(config: AiModelListConfig): { urlPath: string; headers: Record<string, string> } {
+  if (config.protocol === 'openai_chat') {
+    return { urlPath: 'models', headers: { Authorization: `Bearer ${config.apiKey}` } };
+  }
+  if (config.protocol === 'anthropic_messages') {
+    return {
+      urlPath: 'models?limit=1000',
+      headers: { 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01' },
+    };
+  }
+  return { urlPath: 'models?pageSize=1000', headers: { 'x-goog-api-key': config.apiKey } };
+}
+
+/** OpenCode Zen 的模型目录带有各 API surface 元数据，据此推断本服务可用的协议。 */
+function isOpenCodeZen(baseUrl: URL): boolean {
+  return baseUrl.hostname.toLowerCase() === 'opencode.ai' && /^\/zen\/v1\/?$/.test(baseUrl.pathname);
+}
+
+const OPENCODE_SURFACES: ReadonlyArray<readonly [string, AiProtocol]> = [
+  ['chat-completions', 'openai_chat'],
+  ['messages', 'anthropic_messages'],
+  ['generate-content', 'gemini_generate'],
+];
+
+function openCodeProtocolOf(item: Record<string, unknown>): AiProtocol | null {
+  const api = asRecord(item['api']);
+  if (!api) return null;
+  const available = new Map<string, AiProtocol>();
+  for (const [surface, protocol] of OPENCODE_SURFACES) {
+    if (asRecord(api[surface])) available.set(surface, protocol);
+  }
+  if (available.size === 0) return null;
+  const recommended = typeof item['recommended_api'] === 'string' ? item['recommended_api'] : '';
+  const preferred = available.get(recommended);
+  if (preferred) return preferred;
+  for (const [surface, protocol] of OPENCODE_SURFACES) {
+    if (available.get(surface)) return protocol;
+  }
+  return null;
+}
+
+function parseOpenCodeModels(json: unknown): AiModelOption[] {
+  const data = asRecord(json)?.['data'];
+  if (!Array.isArray(data)) throw new AppError(502, 'AI_BAD_RESPONSE', {}, 'AI 服务返回的模型列表无法识别');
+  const options: AiModelOption[] = [];
+  for (const raw of data) {
+    const item = asRecord(raw);
+    if (!item || item['type'] === 'decision') continue;
+    const id = typeof item['id'] === 'string' ? item['id'].trim() : '';
+    if (!id) continue;
+    const protocol = openCodeProtocolOf(item);
+    if (!protocol) continue;
+    const name = typeof item['name'] === 'string' && item['name'].trim() ? item['name'].trim() : undefined;
+    options.push({ id, ...(name ? { label: name } : {}), protocol });
+  }
+  return options;
+}
+
+function parseModels(protocol: AiProtocol, json: unknown, openCode: boolean): AiModelOption[] {
+  if (openCode) return parseOpenCodeModels(json);
+  const root = asRecord(json);
+  if (!root) throw new AppError(502, 'AI_BAD_RESPONSE', {}, 'AI 服务返回的模型列表无法识别');
+  const options: AiModelOption[] = [];
+  if (protocol === 'gemini_generate') {
+    const models = root['models'];
+    if (!Array.isArray(models)) throw new AppError(502, 'AI_BAD_RESPONSE', {}, 'AI 服务返回的模型列表无法识别');
+    for (const raw of models) {
+      const item = asRecord(raw);
+      if (!item || typeof item['name'] !== 'string') continue;
+      const methods = item['supportedGenerationMethods'];
+      if (Array.isArray(methods) && !methods.includes('generateContent')) continue;
+      const id = item['name'].replace(/^models\//, '').trim();
+      if (!id) continue;
+      const label = typeof item['displayName'] === 'string' && item['displayName'].trim() ? item['displayName'].trim() : undefined;
+      options.push({ id, ...(label ? { label } : {}) });
+    }
+    return options;
+  }
+  const data = root['data'];
+  if (!Array.isArray(data)) throw new AppError(502, 'AI_BAD_RESPONSE', {}, 'AI 服务返回的模型列表无法识别');
+  for (const raw of data) {
+    const item = asRecord(raw);
+    if (!item || typeof item['id'] !== 'string') continue;
+    const id = item['id'].trim();
+    if (!id) continue;
+    const rawLabel = protocol === 'anthropic_messages' ? item['display_name'] : item['name'];
+    const label = typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim() : undefined;
+    options.push({ id, ...(label ? { label } : {}) });
+  }
+  return options;
+}
+
+/** 去重并按显示名（缺省用 id）排序。 */
+function sortModelOptions(options: AiModelOption[]): AiModelOption[] {
+  const seen = new Set<string>();
+  return options
+    .filter((item) => {
+      const key = `${item.protocol ?? ''}:${item.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => {
+      const left = (a.label ?? a.id).toLowerCase();
+      const right = (b.label ?? b.id).toLowerCase();
+      return left.localeCompare(right, 'zh-CN') || a.id.localeCompare(b.id);
+    });
+}
+
 /** 上游非 2xx → 用户可读且不含上游正文的错误。 */
 function mapHttpError(status: number): AppError {
   if (status === 401 || status === 403) {
@@ -224,6 +347,27 @@ export function createAiProviderClient(options: AiProviderClientOptions = {}): A
   }
 
   return {
+    async listModels(config) {
+      assertProtocol(config.protocol);
+      if (!config.apiKey) throw new AppError(400, 'AI_KEY_MISSING', {}, '缺少 API Key');
+      const target = await resolveTarget(config.baseUrl);
+      const base = target.url.toString().replace(/\/+$/, '');
+      const openCode = isOpenCodeZen(target.url);
+      const modelsRequest = buildModelsRequest(config);
+      const url = new URL(`${base}/${modelsRequest.urlPath}`);
+      const headers = openCode ? { Authorization: `Bearer ${config.apiKey}` } : modelsRequest.headers;
+      const response = await requester({
+        url,
+        method: 'GET',
+        headers,
+        timeoutMs: testTimeoutMs,
+        maxBytes: 512 * 1024,
+        addresses: target.addresses,
+      });
+      if (response.status < 200 || response.status >= 300) throw mapHttpError(response.status);
+      return sortModelOptions(parseModels(config.protocol, response.json, openCode));
+    },
+
     async testConnection(config) {
       const startedAt = Date.now();
       try {

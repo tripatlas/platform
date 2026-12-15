@@ -26,6 +26,8 @@ import {
   deleteUserConfig,
   getPlatformConfigView,
   getUserConfigView,
+  listPlatformModels,
+  listUserModels,
   savePlatformConfig,
   saveUserConfig,
   testPlatformConfig,
@@ -40,6 +42,15 @@ const aiConfigSchema = z
     protocol: z.enum(AI_PROTOCOLS),
     base_url: z.string().trim().min(1, 'Base URL 必填').max(500),
     model: z.string().trim().min(1, '模型名称必填').max(200),
+    api_key: z.string().trim().max(4096).optional(),
+  })
+  .strict();
+
+/** 模型列表查询 schema（不需要已选模型）。 */
+const aiModelsSchema = z
+  .object({
+    protocol: z.enum(AI_PROTOCOLS),
+    base_url: z.string().trim().min(1, 'Base URL 必填').max(500),
     api_key: z.string().trim().max(4096).optional(),
   })
   .strict();
@@ -96,6 +107,11 @@ export function createAiSettingsRouter(deps: AiSettingsRouteDeps): Router {
     res.status(200).json(await testUserConfig(deps, req.user!.id, body));
   });
 
+  router.post('/me/ai-models', auth, validateBody(aiModelsSchema), async (req: Request, res: Response) => {
+    const body = req.body as z.infer<typeof aiModelsSchema>;
+    res.status(200).json(await listUserModels(deps, req.user!.id, body));
+  });
+
   /* ── 平台全局配置 ─────────────────────────────────────── */
 
   router.get('/admin/ai-config', auth, guard, async (_req: Request, res: Response) => {
@@ -126,6 +142,17 @@ export function createAiSettingsRouter(deps: AiSettingsRouteDeps): Router {
     async (req: Request, res: Response) => {
       const body = req.body as z.infer<typeof aiConfigSchema>;
       res.status(200).json(await testPlatformConfig(deps, actorOf(req), body));
+    },
+  );
+
+  router.post(
+    '/admin/ai-models',
+    auth,
+    guard,
+    validateBody(aiModelsSchema),
+    async (req: Request, res: Response) => {
+      const body = req.body as z.infer<typeof aiModelsSchema>;
+      res.status(200).json(await listPlatformModels(deps, body));
     },
   );
 

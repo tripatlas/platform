@@ -28,6 +28,19 @@ export async function findIdempotentResult(db: Writable, clientMutationId: strin
   return rows[0]?.result_id ?? null;
 }
 
+/** 查询幂等键的归属与首次结果（用于区分重复请求与跨账号撞键）。 */
+export async function findIdempotentEntry(
+  db: Writable,
+  clientMutationId: string,
+): Promise<{ userId: string; resultId: string | null } | null> {
+  const { rows } = await db.query<{ user_id: string; result_id: string | null }>(
+    'SELECT user_id, result_id FROM sync_mutations WHERE client_mutation_id = ?',
+    [clientMutationId],
+  );
+  const row = rows[0];
+  return row ? { userId: String(row.user_id), resultId: row.result_id ?? null } : null;
+}
+
 /**
  * 记录一次幂等执行及其结果。
  *

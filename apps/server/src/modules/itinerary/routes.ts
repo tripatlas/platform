@@ -1,15 +1,15 @@
 /**
- * 行程域路由（I01–I06 + I06 阶段覆盖）。
+ * 行程域路由（ + 阶段覆盖）。
  *
- * | # | 方法 | 路径 | 权限 | 幂等 |
- * |---|---|---|---|---|
- * | I01 | GET | `/api/plans/:planId/itinerary` | C01 | 是 |
- * | I02 | GET | `/api/plans/:planId/itinerary/versions/:versionId` | C01 | 是 |
- * | I03 | POST | `/api/plans/:planId/itinerary/versions` | C03 | 幂等键 `client_mutation_id` |
- * | I05 | DELETE | `/api/plans/:planId/itinerary/versions/:versionId` | C03 | 是 |
- * | I06 | PUT | `/api/plans/:planId/phases` | C03 | revision 乐观锁 |
+ * | 方法 | 路径 | 权限 | 幂等 |
+ * | --- | --- | --- | --- |
+ * | GET | `/api/plans/:planId/itinerary` | itinerary:read | 是 |
+ * | GET | `/api/plans/:planId/itinerary/versions/:versionId` | itinerary:read | 是 |
+ * | POST | `/api/plans/:planId/itinerary/versions` | itinerary:write | 幂等键 `client_mutation_id` |
+ * | DELETE | `/api/plans/:planId/itinerary/versions/:versionId` | itinerary:write | 是 |
+ * | PUT | `/api/plans/:planId/phases` | itinerary:write | revision 乐观锁 |
  *
- * 查看与生效分离：没有原地激活某个历史版本的端点；回退走 I03：
+ * 查看与生效分离：没有原地激活某个历史版本的端点；回退走 
  * `POST /versions` 带 `source: 'restore'` + `note: '回退自 vN'`，落成新版本。
  */
 import { Router, type Request, type Response } from 'express';
@@ -42,11 +42,11 @@ const phaseSchema = z
   })
   .strict();
 
-/** 创建版本 schema（I03）。 */
+/** 创建版本 schema。 */
 const createVersionSchema = z
   .object({
     payload: z.record(z.unknown()),
-    // `restore` = 回退产生的版本；`ai` = 采纳 AI 草稿产生的版本（R3）。
+    // `restore` = 回退产生的版本；`ai` = 采纳 AI 草稿产生的版本。
     source: z.enum(['import', 'manual', 'legacy', 'ai', 'restore']).optional(),
     import_level: z.enum(['L0', 'L1', 'L2']).optional(),
     import_report: z.record(z.unknown()).optional(),
@@ -56,7 +56,7 @@ const createVersionSchema = z
   })
   .strict();
 
-/** 阶段覆盖 schema（I06）。 */
+/** 阶段覆盖 schema。 */
 const phasesSchema = z
   .object({
     phases: z.array(phaseSchema),
@@ -74,7 +74,7 @@ const phasesSchema = z
 export function createItineraryRouter(deps: ItineraryServiceDeps, rbac: RbacDeps): Router {
   const router = Router();
 
-  // I01 读取行程
+  // 读取行程
   router.get(
     '/:planId/itinerary',
     requireAuth(rbac),
@@ -85,7 +85,7 @@ export function createItineraryRouter(deps: ItineraryServiceDeps, rbac: RbacDeps
     },
   );
 
-  // I02 读取指定版本
+  // 读取指定版本
   router.get(
     '/:planId/itinerary/versions/:versionId',
     requireAuth(rbac),
@@ -96,7 +96,7 @@ export function createItineraryRouter(deps: ItineraryServiceDeps, rbac: RbacDeps
     },
   );
 
-  // I03 创建版本（幂等键）
+  // 创建版本（幂等键）
   router.post(
     '/:planId/itinerary/versions',
     requireAuth(rbac),
@@ -109,7 +109,7 @@ export function createItineraryRouter(deps: ItineraryServiceDeps, rbac: RbacDeps
     },
   );
 
-  // I05 删除版本
+  // 删除版本
   router.delete(
     '/:planId/itinerary/versions/:versionId',
     requireAuth(rbac),
@@ -120,7 +120,7 @@ export function createItineraryRouter(deps: ItineraryServiceDeps, rbac: RbacDeps
     },
   );
 
-  // I06 覆盖阶段
+  // 覆盖阶段
   router.put(
     '/:planId/phases',
     requireAuth(rbac),

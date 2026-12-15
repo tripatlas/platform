@@ -1,12 +1,12 @@
 /**
- * 认证域路由（A01–A04）。
+ * 认证域路由。
  *
- * | # | 方法 | 路径 | 权限 |
- * |---|---|---|---|
- * | A01 | POST | `/api/auth/register` | 公开 |
- * | A02 | POST | `/api/auth/login` | 公开 |
- * | A03 | POST | `/api/auth/logout` | 需登录 |
- * | A04 | GET | `/api/me` | 需登录 |
+ * | 方法 | 路径 | 权限 |
+ * | --- | --- | --- |
+ * | POST | `/api/auth/register` | 公开 |
+ * | POST | `/api/auth/login` | 公开 |
+ * | POST | `/api/auth/logout` | 需登录 |
+ * | GET | `/api/me` | 需登录 |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -43,21 +43,21 @@ const loginSchema = z
 export function createAuthRouter(deps: AuthServiceDeps): Router {
   const router = Router();
 
-  // A01 注册
+  // 注册
   router.post('/auth/register', validateBody(registerSchema), async (req: Request, res: Response) => {
     const body = req.body as z.infer<typeof registerSchema>;
     const result = await register(deps, body);
     res.status(201).json(result);
   });
 
-  // A02 登录
+  // 登录
   router.post('/auth/login', validateBody(loginSchema), async (req: Request, res: Response) => {
     const body = req.body as z.infer<typeof loginSchema>;
     const result = await login(deps, body);
     res.status(200).json(result);
   });
 
-  // A03 登出
+  // 登出
   router.post('/auth/logout', requireAuth(deps), async (req: Request, res: Response) => {
     const header = req.header('authorization');
     const token = /^Bearer\s+(.+)$/i.exec(header ?? '')?.[1]?.trim();
@@ -66,7 +66,7 @@ export function createAuthRouter(deps: AuthServiceDeps): Router {
     res.status(204).end();
   });
 
-  // A04 当前用户
+  // 当前用户
   router.get('/me', requireAuth(deps), async (req: Request, res: Response) => {
     const result = await getMe(deps, req.user!.id);
     res.status(200).json(result);

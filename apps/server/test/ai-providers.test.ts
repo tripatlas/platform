@@ -116,7 +116,7 @@ describe('AI 供应商协议适配', () => {
     expect(request.url.toString()).toBe('https://api.example.com/v1/chat/completions');
     expect(request.headers['Authorization']).toBe('Bearer sk-openai-secret');
     expect(request.url.toString()).not.toContain('sk-openai-secret');
-    const body = JSON.parse(request.body) as Record<string, unknown>;
+    const body = JSON.parse(request.body ?? '{}') as Record<string, unknown>;
     expect(body['model']).toBe('gpt-x');
     expect(body['max_tokens']).toBe(8192);
     expect((body['messages'] as Array<{ content: string }>)[0]?.content).toBe('生成行程');
@@ -137,7 +137,7 @@ describe('AI 供应商协议适配', () => {
     expect(request.headers['x-api-key']).toBe('sk-ant-secret');
     expect(request.headers['anthropic-version']).toBe('2023-06-01');
     expect(request.url.toString()).not.toContain('sk-ant-secret');
-    const body = JSON.parse(request.body) as Record<string, unknown>;
+    const body = JSON.parse(request.body ?? '{}') as Record<string, unknown>;
     expect(body['max_tokens']).toBe(8192);
   });
 
@@ -155,14 +155,14 @@ describe('AI 供应商协议适配', () => {
     );
     expect(generateRequest.url.toString()).not.toContain('AIza-secret');
     expect(generateRequest.headers['x-goog-api-key']).toBe('AIza-secret');
-    const genBody = JSON.parse(generateRequest.body) as { generationConfig: Record<string, unknown> };
+    const genBody = JSON.parse(generateRequest.body ?? '{}') as { generationConfig: Record<string, unknown> };
     expect(genBody.generationConfig['responseMimeType']).toBe('application/json');
 
     const testResult = await client.testConnection(config);
     expect(testResult.ok).toBe(true);
     const testRequest = requests[1]!;
     expect(testRequest.url.toString()).not.toContain('AIza-secret');
-    const testBody = JSON.parse(testRequest.body) as { generationConfig: Record<string, unknown> };
+    const testBody = JSON.parse(testRequest.body ?? '{}') as { generationConfig: Record<string, unknown> };
     expect(testBody.generationConfig['responseMimeType']).toBeUndefined();
   });
 
@@ -181,7 +181,7 @@ describe('AI 供应商协议适配', () => {
     expect(result.code).toBe('AI_AUTH_FAILED');
     expect(result.message).not.toContain('sk-leaked');
     expect(result.message).not.toContain('Incorrect API key');
-    const body = JSON.parse(requests[0]!.body) as { messages: Array<{ content: string }> };
+    const body = JSON.parse(requests[0]!.body ?? '{}') as { messages: Array<{ content: string }> };
     expect(body.messages[0]?.content).not.toContain('AI 规划测试');
   });
 
@@ -205,5 +205,159 @@ describe('AI 供应商协议适配', () => {
         ),
       ).rejects.toMatchObject({ code });
     }
+  });
+});
+
+describe('AI 模型列表', () => {
+  it('OpenCode Zen：按模型 API surface 推断协议，过滤不受支持与决策模型并按名称排序', async () => {
+    const requests: JsonRequestInput[] = [];
+    const client = createAiProviderClient({
+      resolveTarget: async (baseUrl) => fakeTarget(baseUrl),
+      requester: async (input) => {
+        requests.push(input);
+        return {
+          status: 200,
+          json: {
+            object: 'list',
+            data: [
+              {
+                id: 'deepseek-v4.1-flash',
+                name: 'DeepSeek V4.1 Flash',
+                type: 'chat',
+                recommended_api: 'chat-completions',
+                api: { 'chat-completions': { base_url: 'https://opencode.ai/inference/openai/v1' } },
+              },
+              {
+                id: 'claude-sonnet-5',
+                name: 'Claude Sonnet 5',
+                type: 'chat',
+                recommended_api: 'messages',
+                api: { messages: { base_url: 'https://opencode.ai/inference/anthropic/v1' } },
+              },
+              {
+                id: 'gemini-3.5-flash',
+                name: 'Gemini 3.5 Flash',
+                type: 'chat',
+                recommended_api: 'interactions',
+                api: { 'generate-content': {}, interactions: {} },
+              },
+              {
+                id: 'gpt-5',
+                name: 'GPT-5',
+                type: 'chat',
+                recommended_api: 'responses',
+                api: { responses: {} },
+              },
+              {
+                id: 'jev-1.13',
+                name: 'Jev',
+                type: 'decision',
+                recommended_api: 'systemone',
+                api: { systemone: {} },
+              },
+            ],
+          },
+          bytes: 100,
+        };
+      },
+    });
+
+    const models = await client.listModels({
+      protocol: 'openai_chat',
+      baseUrl: 'https://opencode.ai/zen/v1',
+      apiKey: 'sk-zen-secret',
+    });
+    expect(models).toEqual([
+      { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', protocol: 'anthropic_messages' },
+      { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', protocol: 'openai_chat' },
+      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', protocol: 'gemini_generate' },
+    ]);
+    const request = requests[0]!;
+    expect(request.url.toString()).toBe('https://opencode.ai/zen/v1/models');
+    expect(request.method).toBe('GET');
+    expect(request.body).toBeUndefined();
+    expect(request.headers['Authorization']).toBe('Bearer sk-zen-secret');
+    expect(request.headers['x-api-key']).toBeUndefined();
+  });
+
+  it('OpenAI 兼容 / Anthropic / Gemini 各自的模型端点、鉴权头与解析', async () => {
+    const requests: JsonRequestInput[] = [];
+    const responses: JsonResponse[] = [
+      {
+        status: 200,
+        json: {
+          data: [
+            { id: 'gpt-b', name: 'Model B' },
+            { id: 'gpt-a', name: 'Model A' },
+          ],
+        },
+        bytes: 50,
+      },
+      {
+        status: 200,
+        json: {
+          data: [
+            { id: 'claude-b', display_name: 'Claude B' },
+            { id: 'claude-a', display_name: 'Claude A' },
+          ],
+        },
+        bytes: 50,
+      },
+      {
+        status: 200,
+        json: {
+          models: [
+            { name: 'models/gemini-b', displayName: 'Gemini B', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/embedding-a', displayName: 'Embedding A', supportedGenerationMethods: ['embedContent'] },
+            { name: 'models/gemini-a', displayName: 'Gemini A' },
+          ],
+        },
+        bytes: 50,
+      },
+    ];
+    const client = createAiProviderClient({
+      resolveTarget: async (baseUrl) => fakeTarget(baseUrl),
+      requester: async (input) => {
+        requests.push(input);
+        return responses.shift()!;
+      },
+    });
+
+    const openai = await client.listModels({ protocol: 'openai_chat', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-o' });
+    expect(openai.map((item) => item.id)).toEqual(['gpt-a', 'gpt-b']);
+    expect(requests[0]!.url.toString()).toBe('https://api.example.com/v1/models');
+    expect(requests[0]!.headers['Authorization']).toBe('Bearer sk-o');
+    expect(requests[0]!.method).toBe('GET');
+
+    const anthropic = await client.listModels({
+      protocol: 'anthropic_messages',
+      baseUrl: 'https://api.anthropic.com/v1',
+      apiKey: 'sk-a',
+    });
+    expect(anthropic.map((item) => item.id)).toEqual(['claude-a', 'claude-b']);
+    expect(requests[1]!.url.toString()).toBe('https://api.anthropic.com/v1/models?limit=1000');
+    expect(requests[1]!.headers['x-api-key']).toBe('sk-a');
+    expect(requests[1]!.headers['anthropic-version']).toBe('2023-06-01');
+    expect(requests[1]!.url.toString()).not.toContain('sk-a');
+
+    const gemini = await client.listModels({
+      protocol: 'gemini_generate',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: 'AIza-secret',
+    });
+    expect(gemini.map((item) => item.id)).toEqual(['gemini-a', 'gemini-b']);
+    expect(requests[2]!.url.toString()).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000');
+    expect(requests[2]!.headers['x-goog-api-key']).toBe('AIza-secret');
+    expect(requests[2]!.url.toString()).not.toContain('AIza-secret');
+  });
+
+  it('模型列表上游鉴权失败映射为 AI_AUTH_FAILED 且不泄漏正文', async () => {
+    const client = createAiProviderClient({
+      resolveTarget: async (baseUrl) => fakeTarget(baseUrl),
+      requester: async () => ({ status: 401, json: { error: 'bad key sk-leaked' }, bytes: 20 }),
+    });
+    await expect(
+      client.listModels({ protocol: 'openai_chat', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-x' }),
+    ).rejects.toMatchObject({ code: 'AI_AUTH_FAILED', message: expect.not.stringContaining('sk-leaked') });
   });
 });

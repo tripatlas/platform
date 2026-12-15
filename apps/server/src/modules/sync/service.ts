@@ -1,39 +1,31 @@
 /**
- * 同步域服务（Y01–Y02）。
+ * 同步域服务：推送离线变更、按复合游标增量拉取。
  *
- * 【幂等】每条 mutation 带 `client_mutation_id`（UUID v4），服务端唯一索引 → 重复 push 返回首次结果。
- * 【冲突】`base_rev` 与服务端 `revision` 不一致 → 返回 `conflict` 条目（不静默覆盖）。
+ * 每条推送 mutation 的业务写入、幂等键占用与结果记录在同一事务内完成；
+ * 失败会整体回滚，客户端可以用同一个 client_mutation_id 安全重试。
  */
 import type { Database } from '../../db/driver/types.js';
 import { AppError } from '../../lib/errors.js';
-import { nowIso } from '../../lib/ids.js';
 import type { Logger } from '../../logger.js';
 import { createExpense, deleteExpense, updateExpense } from '../expenses/service.js';
-import type { ExpenseRepository } from '../expenses/repository.js';
-import type { ItineraryRepository } from '../itinerary/repository.js';
-import type { MemberRepository } from '../members/repository.js';
+import { ExpenseRepository } from '../expenses/repository.js';
+import { ItineraryRepository } from '../itinerary/repository.js';
+import { MemberRepository } from '../members/repository.js';
 import { updatePlan } from '../plans/service.js';
-import type { PlanRepository } from '../plans/repository.js';
-import type { UserRepository } from '../auth/repository.js';
-import { SyncRepository, type SyncChange } from './repository.js';
+import { PlanRepository } from '../plans/repository.js';
+import { UserRepository } from '../auth/repository.js';
+import { decodeSyncCursor, encodeSyncCursor } from '@tripatlas/shared/sync';
+import { SYNC_PULL_LIMIT, SyncRepository, type SyncChange } from './repository.js';
 
 /** 同步服务依赖。 */
 export interface SyncServiceDeps {
-  /** 数据库句柄。 */
   db: Database;
-  /** 同步仓储。 */
   sync: SyncRepository;
-  /** 成员仓储。 */
   members: MemberRepository;
-  /** 计划仓储。 */
   plans: PlanRepository;
-  /** 行程仓储（`updatePlan` 复用计划域服务所需）。 */
   itinerary: ItineraryRepository;
-  /** 用户仓储。 */
   users: UserRepository;
-  /** 账单仓储。 */
   expenses: ExpenseRepository;
-  /** 日志器。 */
   logger: Logger;
 }
 
@@ -56,71 +48,120 @@ export interface SyncMutationResult {
   server_value?: unknown;
 }
 
-/**
- * 推送本地离线变更（Y01）。
- *
- * @param deps 依赖。
- * @param userId 当前用户。
- * @param mutations 变更列表。
- */
+/** 在指定数据库句柄（通常是事务）上重建全部仓储，保证写入与幂等记录同事务。 */
+function withDatabase(deps: SyncServiceDeps, db: Database): SyncServiceDeps {
+  return {
+    db,
+    sync: new SyncRepository(db),
+    members: new MemberRepository(db),
+    plans: new PlanRepository(db),
+    itinerary: new ItineraryRepository(db),
+    users: new UserRepository(db),
+    expenses: new ExpenseRepository(db),
+    logger: deps.logger,
+  };
+}
+
+/** 用于让事务回滚并携带业务结果的内部信号。 */
+class RejectedMutation extends Error {
+  constructor(readonly outcome: SyncMutationResult) {
+    super(outcome.message ?? outcome.status);
+  }
+}
+
+const RACE_MARKER = Symbol('sync-claim-race');
+
+/** 推送本地离线变更。 */
 export async function push(
   deps: SyncServiceDeps,
   userId: string,
   mutations: readonly SyncMutation[],
-): Promise<{ results: SyncMutationResult[]; server_cursor: string }> {
+): Promise<{ results: SyncMutationResult[] }> {
   const results: SyncMutationResult[] = [];
 
   for (const mutation of mutations) {
-    // 幂等键由客户端生成，服务端无法阻止两个账号撞同一个键。
-    // 只判断「键是否存在」会让撞键方拿到 already_applied 并删掉自己的队列行
-    // → 账静默丢失。因此必须区分「自己的键」与「别人的键」。
-    const owner = await deps.sync.findMutationOwner(mutation.client_mutation_id);
-    if (owner !== null) {
-      results.push(
-        owner === userId
-          ? { client_mutation_id: mutation.client_mutation_id, status: 'already_applied' }
-          : {
-              client_mutation_id: mutation.client_mutation_id,
-              status: 'failed',
-              message: '幂等键已被其他账号占用，请换新键后重试',
-            },
-      );
-      continue;
-    }
+    const planId = mutation.plan_id ?? String(mutation.payload['plan_id'] ?? mutation.payload['id'] ?? '');
     try {
-      const outcome = await applyOne(deps, userId, mutation);
-      results.push(outcome);
-      if (outcome.status === 'applied') {
-        await deps.sync.recordMutation(mutation.client_mutation_id, userId, mutation.plan_id ?? null);
+      const result = await deps.db.transaction(async (tx) => {
+        const txDeps = withDatabase(deps, tx as unknown as Database);
+        const owner = await txDeps.sync.findMutationOwner(mutation.client_mutation_id);
+        if (owner !== null) {
+          return owner === userId
+            ? { client_mutation_id: mutation.client_mutation_id, status: 'already_applied' as const }
+            : {
+                client_mutation_id: mutation.client_mutation_id,
+                status: 'failed' as const,
+                message: '幂等键已被其他账号占用，请换新键后重试',
+              };
+        }
+        const claimed = await txDeps.sync.claimMutation(
+          mutation.client_mutation_id,
+          userId,
+          planId || null,
+        );
+        if (!claimed) return RACE_MARKER;
+
+        let outcome: SyncMutationResult;
+        try {
+          outcome = await applyOne(txDeps, userId, mutation);
+        } catch (error) {
+          if (error instanceof AppError) {
+            throw new RejectedMutation({
+              client_mutation_id: mutation.client_mutation_id,
+              status: error.code === 'CONFLICT' ? 'conflict' : 'failed',
+              message: error.message,
+              ...(error.code === 'CONFLICT' ? { server_value: error.details } : {}),
+            });
+          }
+          throw error;
+        }
+        if (outcome.status !== 'applied') throw new RejectedMutation(outcome);
+        await txDeps.sync.setMutationResult(
+          mutation.client_mutation_id,
+          outcome.rev !== undefined ? String(outcome.rev) : 'ok',
+        );
+        return outcome;
+      });
+
+      if (result === RACE_MARKER) {
+        const owner = await deps.sync.findMutationOwner(mutation.client_mutation_id);
+        results.push(
+          owner === userId
+            ? { client_mutation_id: mutation.client_mutation_id, status: 'already_applied' }
+            : {
+                client_mutation_id: mutation.client_mutation_id,
+                status: 'failed',
+                message: '幂等键正被其他请求占用，请重试',
+              },
+        );
+      } else {
+        results.push(result);
       }
     } catch (error) {
-      if (error instanceof AppError && error.code === 'CONFLICT') {
-        results.push({
-          client_mutation_id: mutation.client_mutation_id,
-          status: 'conflict',
-          message: error.message,
-          server_value: error.details,
-        });
+      if (error instanceof RejectedMutation) {
+        results.push(error.outcome);
         continue;
       }
+      deps.logger.error('同步变更应用失败', {
+        client_mutation_id: mutation.client_mutation_id,
+        error: error instanceof Error ? error.message : String(error),
+      });
       results.push({
         client_mutation_id: mutation.client_mutation_id,
         status: 'failed',
-        message: error instanceof Error ? error.message : String(error),
+        message: '同步失败，请稍后重试',
       });
     }
   }
 
-  return { results, server_cursor: nowIso() };
+  return { results };
 }
 
 /**
- * 拉取服务端变更（Y02）—— **仅自己可见范围**。
+ * 拉取服务端变更（仅自己可见范围）。
  *
- * @param deps 依赖。
- * @param userId 当前用户。
- * @param since 游标（ISO 时间）。
- * @param planId 限定计划（可空）。
+ * 游标指向本批最后一条变更的 `(updated_at, id, entity)`；无法识别的游标按空游标处理，
+ * 从最早记录重新拉取。单批上限按合并后的结果计数，不会因某一类数据被截断而跳过另一类。
  */
 export async function pull(
   deps: SyncServiceDeps,
@@ -128,25 +169,29 @@ export async function pull(
   since: string,
   planId?: string,
 ): Promise<{ changes: SyncChange[]; server_cursor: string }> {
-  const sinceIso = since.length > 0 ? since : '1970-01-01T00:00:00.000Z';
-  const plans = await deps.sync.pullPlansSince(userId, sinceIso);
-  const expenses = await deps.sync.pullExpensesSince(userId, sinceIso, planId);
-  const changes = [...plans, ...expenses].sort((a, b) => {
-    if (a.updated_at === b.updated_at) return a.id.localeCompare(b.id);
-    return a.updated_at < b.updated_at ? -1 : 1;
-  });
+  const cursor = decodeSyncCursor(since);
+  const fetchLimit = SYNC_PULL_LIMIT + 1;
+  const [plans, expenses] = await Promise.all([
+    deps.sync.pullPlansSince(userId, cursor, fetchLimit, planId),
+    deps.sync.pullExpensesSince(userId, cursor, fetchLimit, planId),
+  ]);
 
-  // 游标必须是**本批最后一条变更的时间**，不能是 `nowIso()`。
-  //
-  // 用 now 会制造永久漏拉：若此刻之前有变更没进本批（例如被 PULL_LIMIT 截断，
-  // 或恰好在查询之后、取时间之前提交），下次 `updated_at > now` 会把它们跳过，
-  // 且客户端再也无法察觉。取「最后一条」则天然可续：下一批从它之后继续。
-  //
-  // 【已知局限】`WHERE updated_at > ?` 是严格大于，同一毫秒内多条变更时，
-  // 与游标同毫秒的其余行会被跳过。当前写入时间戳精度为毫秒且写事务串行化，
-  // 同毫秒多行的概率极低；彻底解决需要复合游标（updated_at + id），当前尚未实现。
-  const cursor = changes.length > 0 ? (changes[changes.length - 1]?.updated_at ?? sinceIso) : sinceIso;
-  return { changes, server_cursor: cursor };
+  const changes = [...plans, ...expenses].sort(compareChanges);
+  const page = changes.slice(0, SYNC_PULL_LIMIT);
+  const last = page[page.length - 1];
+  const nextCursor = last
+    ? encodeSyncCursor({ updated_at: last.updated_at, id: last.id, entity: last.entity })
+    : cursor
+      ? encodeSyncCursor(cursor)
+      : '';
+  return { changes: page, server_cursor: nextCursor };
+}
+
+function compareChanges(a: SyncChange, b: SyncChange): number {
+  if (a.updated_at !== b.updated_at) return a.updated_at < b.updated_at ? -1 : 1;
+  if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+  if (a.entity === b.entity) return 0;
+  return a.entity === 'plan' ? -1 : 1;
 }
 
 /** 应用单条 mutation。 */
@@ -164,43 +209,48 @@ async function applyOne(
     if (!member) {
       return { client_mutation_id: mutation.client_mutation_id, status: 'failed', message: '你不是该旅行的成员' };
     }
-    const expenseDeps = { db: deps.db, expenses: deps.expenses, members: deps.members, logger: deps.logger };
+    const expenseDeps = {
+      db: deps.db,
+      expenses: deps.expenses,
+      members: deps.members,
+      logger: deps.logger,
+    };
 
     if (mutation.op === 'create') {
-      // 与 REST 路由的 zod schema 保持同一口径：必须是安全整数（NaN / 小数 /
-      // 超安全整数一律拒绝）；负数（退款）按数据契约合法，不拒绝。
-      const amount = Number(mutation.payload['amount'] ?? 0);
-      if (!Number.isSafeInteger(amount)) {
-        return {
-          client_mutation_id: mutation.client_mutation_id,
-          status: 'failed',
-          message: '金额必须是安全整数（单位：分）',
-        };
-      }
-
-      // 付款人必须是**本计划的活动成员**：只校验 participants 不够 ——
-      // payer_id 可被伪造成任意 id（含其它计划的成员），结算里会出现幽灵付款人。
-      const payerId = String(mutation.payload['payer_id'] ?? member.member_id);
-      const payer = await deps.members.findByPlanAndMember(planId, payerId);
-      if (!payer || payer.status !== 'active') {
-        return {
-          client_mutation_id: mutation.client_mutation_id,
-          status: 'failed',
-          message: '付款人不是该旅行的成员',
-        };
-      }
-
+      const p = mutation.payload;
       const created = await createExpense(expenseDeps, planId, member.member_id, {
-        occurred_on: String(mutation.payload['occurred_on'] ?? nowIso().slice(0, 10)),
-        category: String(mutation.payload['category'] ?? '其他'),
-        payment_method: String(mutation.payload['payment_method'] ?? '现金'),
-        payer_id: payerId,
-        amount,
-        unit_basis: String(mutation.payload['unit_basis'] ?? 'per_person'),
-        split_mode: String(mutation.payload['split_mode'] ?? 'equal'),
-        participants: Array.isArray(mutation.payload['participants'])
-          ? (mutation.payload['participants'] as string[])
-          : [member.member_id],
+        occurred_on: String(p['occurred_on'] ?? ''),
+        category: String(p['category'] ?? '其他'),
+        payment_method: String(p['payment_method'] ?? '现金'),
+        payer_id: String(p['payer_id'] ?? member.member_id),
+        amount: Number(p['amount'] ?? 0),
+        ...(typeof p['currency'] === 'string' ? { currency: p['currency'] } : {}),
+        ...(typeof p['fx_rate'] === 'number' || p['fx_rate'] === null
+          ? { fx_rate: p['fx_rate'] as number | null }
+          : {}),
+        unit_basis: String(p['unit_basis'] ?? 'per_person'),
+        ...(typeof p['unit_price'] === 'number' || p['unit_price'] === null
+          ? { unit_price: p['unit_price'] as number | null }
+          : {}),
+        ...(typeof p['quantity'] === 'number' || p['quantity'] === null
+          ? { quantity: p['quantity'] as number | null }
+          : {}),
+        split_mode: String(p['split_mode'] ?? 'equal'),
+        participants: Array.isArray(p['participants']) ? (p['participants'] as string[]) : [member.member_id],
+        ...(p['shares'] && typeof p['shares'] === 'object'
+          ? { shares: p['shares'] as Record<string, number> }
+          : {}),
+        ...(p['ratios'] && typeof p['ratios'] === 'object'
+          ? { ratios: p['ratios'] as Record<string, number> }
+          : {}),
+        ...(typeof p['note'] === 'string' || p['note'] === null ? { note: p['note'] as string | null } : {}),
+        ...(typeof p['phase_id'] === 'string' || p['phase_id'] === null
+          ? { phase_id: p['phase_id'] as string | null }
+          : {}),
+        ...(typeof p['phase_auto'] === 'boolean' ? { phase_auto: p['phase_auto'] } : {}),
+        ...(typeof p['related_expense_id'] === 'string' || p['related_expense_id'] === null
+          ? { related_expense_id: p['related_expense_id'] as string | null }
+          : {}),
       });
       return { client_mutation_id: mutation.client_mutation_id, status: 'applied', rev: created.revision };
     }
@@ -227,13 +277,28 @@ async function applyOne(
   }
 
   if (mutation.entity === 'plan') {
+    if (mutation.op !== 'update') {
+      return {
+        client_mutation_id: mutation.client_mutation_id,
+        status: 'unsupported',
+        message: '计划仅支持在同步中更新，创建与删除请使用计划接口',
+      };
+    }
     const planId = mutation.plan_id ?? String(mutation.payload['id'] ?? '');
     const member = await deps.members.findByPlanAndUser(planId, userId);
     if (!member) {
       return { client_mutation_id: mutation.client_mutation_id, status: 'failed', message: '你不是该旅行的成员' };
     }
     const updated = await updatePlan(
-      { db: deps.db, plans: deps.plans, members: deps.members, users: deps.users, itinerary: deps.itinerary, expenses: deps.expenses, logger: deps.logger },
+      {
+        db: deps.db,
+        plans: deps.plans,
+        members: deps.members,
+        users: deps.users,
+        itinerary: deps.itinerary,
+        expenses: deps.expenses,
+        logger: deps.logger,
+      },
       planId,
       member.role,
       mutation.payload,

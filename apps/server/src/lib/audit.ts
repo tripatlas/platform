@@ -2,8 +2,8 @@
  * 审计日志 —— **强制写审计的唯一入口**（审计日志强制写入 / 审计只增不改）。
  *
  * 【唯一入口】任何其它位置的 SQL 写 `audit_log` 都视为代码违规 ——
- *   ESLint 规则 `no-restricted-syntax` 已把 `UPDATE audit_log` / `DELETE FROM audit_log`
- *   的 SQL 字面量挡在 `src/lib/audit.ts` 之外；**并且本模块不提供任何 UPDATE / DELETE 方法**。
+ * ESLint 规则 `no-restricted-syntax` 已把 `UPDATE audit_log` / `DELETE FROM audit_log`
+ * 的 SQL 字面量挡在 `src/lib/audit.ts` 之外；**并且本模块不提供任何 UPDATE / DELETE 方法**。
  *
  * 【只增不改】审计表只有 INSERT，没有改与删的 API；任何角色（含超管）都没有删除审计的接口。
  *

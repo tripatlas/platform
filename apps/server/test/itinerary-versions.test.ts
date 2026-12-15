@@ -1,5 +1,5 @@
 /**
- * R1 · 版本语义（查看与生效分离，回退产生新版本）。
+ * 版本语义（查看与生效分离，回退产生新版本）。
  * ---------------------------------------------------------------
  * 验收口径：
  * - 新建版本即生效（「最新 = 生效」），分享页按 `is_active` 取数；
@@ -40,7 +40,7 @@ function buildPayload(title: string): Record<string, unknown> {
   };
 }
 
-describe('R1 · 版本语义', () => {
+describe('版本语义', () => {
   let harness: Harness;
   let ownerToken: string;
   let participantToken: string;
@@ -156,7 +156,7 @@ describe('R1 · 版本语义', () => {
     expect(after.body['versions']).toHaveLength(2);
   });
 
-  it('participant 不能落回退版本 → 403（C03）', async () => {
+  it('participant 不能落回退版本 → 403（itinerary:write）', async () => {
     const response = await harness
       .request()
       .post(`/api/plans/${planId}/itinerary/versions`)

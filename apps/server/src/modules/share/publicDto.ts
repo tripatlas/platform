@@ -7,12 +7,12 @@
  * 因此本文件**逐字段挑选**并**重新组装**，绝不 `...spread` 任何业务对象。
  *
  * 【字段集恰好是四个顶层键】
- * `Object.keys(dto).sort()` ⊆ `['budget_items', 'itinerary', 'plan_public', 'public_meta']`
+ * `Object.keys(dto).sort` ⊆ `['budget_items', 'itinerary', 'plan_public', 'public_meta']`
  *
  * 【自动化断言】（测试：share-dto.test.ts）
  * - 分享接口零账单字段-1 顶层字段集；
  * - 分享接口零账单字段-2 递归键扫描（禁键：`expenses?` `settlements?` `transfers?` `balances?` `shares`
- *   `paid` `due` `net` `payer` `receipts?` `contacts?` `emails?` `phones?`）；
+ * `paid` `due` `net` `payer` `receipts?` `contacts?` `emails?` `phones?`）；
  * - 分享接口零账单字段-3 成员姓名扫描（`show_members=false` 时不得出现任何成员 display_name）；
  * - 分享接口零账单字段-4 票据路径扫描（不得出现 `/uploads/`、`/receipts/`）。
  */

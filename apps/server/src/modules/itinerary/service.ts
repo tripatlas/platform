@@ -1,8 +1,8 @@
 /**
- * 行程域服务（I01–I06）。
+ * 行程域服务。
  *
  * 【行程域 ≠ 记账域】导入只覆盖行程域；账单永不被导入影响（上传 HTML 与 App 数据的双向同步（谁是真源））。
- * 【幂等】I03 接受 `client_mutation_id`，重复提交返回首次结果。
+ * 【幂等】 接受 `client_mutation_id`，重复提交返回首次结果。
  */
 import { CONTRACT_VERSION, RENDERER_VERSION } from '@tripatlas/shared';
 import { normalizeTripCrs, type CrsPlaceLike } from '@tripatlas/shared/geo';
@@ -54,7 +54,7 @@ export interface ItineraryVersionView extends ItineraryVersionSummary {
   import_report: unknown;
 }
 
-/** 行程读取结果（I01）。 */
+/** 行程读取结果。 */
 export interface ItineraryView {
   versions: ItineraryVersionSummary[];
   active: ItineraryVersionSummary | null;
@@ -64,7 +64,7 @@ export interface ItineraryView {
 
 /**
  * 记账域字段黑名单 —— 出现在导入载荷里时**剥离**并记录 `UNKNOWN_FIELD_IGNORED`，
- * 而不是直接拒绝整个导入（服务端接口清单「I03 的入参」说明）。
+ * 而不是直接拒绝整个导入（服务端接口清单「 的入参」说明）。
  */
 export const LEDGER_DOMAIN_FIELDS: ReadonlySet<string> = new Set([
   'amount',
@@ -119,7 +119,7 @@ function parseJson<T>(text: string | null | undefined, fallback: T): T {
 }
 
 /**
- * 读取行程（I01）。
+ * 读取行程。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -137,7 +137,7 @@ export async function getItinerary(deps: ItineraryServiceDeps, planId: string): 
 }
 
 /**
- * 读取指定版本（I02）。
+ * 读取指定版本。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -159,7 +159,7 @@ export async function getVersion(
 }
 
 /**
- * 创建行程版本（I03）。
+ * 创建行程版本。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -236,7 +236,7 @@ export async function createVersion(
     });
     // 【新版本即生效】导入 / 手改 / AI 采纳 / 回退都产生新版本，而「当前行程」
     // 永远是最新版本 —— 「查看历史」与「生效」因此天然分离，回退也不必原地
-    // 改标记（R1）。分享页读的就是这条 is_active，所以这一步不能省。
+    // 改标记。分享页读的就是这条 is_active，所以这一步不能省。
     await deps.itinerary.clearActive(planId);
     await deps.itinerary.markActive(versionId);
     await deps.plans.setActiveVersion(planId, versionId);
@@ -258,7 +258,7 @@ export async function createVersion(
 }
 
 /**
- * 删除版本（I05）。
+ * 删除版本。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -284,7 +284,7 @@ export async function deleteVersion(deps: ItineraryServiceDeps, planId: string, 
 }
 
 /**
- * 覆盖阶段定义（I06，乐观锁）。
+ * 覆盖阶段定义（乐观锁）。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -350,11 +350,11 @@ export interface TripPayloadSanitization {
 /**
  * 净化一份行程载荷（**行程域载荷口径的唯一实现**）。
  *
- * 【为什么导出】草稿域（R3）必须与落版本走**同一套**口径 ——
+ * 【为什么导出】草稿域必须与落版本走**同一套**口径 ——
  * 否则「草稿能建、采纳时被拒」这种割裂会变成线上事故。任何新增的
  * 行程域顶层字段只改这里（`TRIP_TOP_LEVEL_FIELDS`），草稿域自动跟随。
  *
- * 规则（R-3 / 服务端接口清单「I03 的入参」）：
+ * 规则（R-3 / 服务端接口清单「 的入参」）：
  * - 记账域字段（`LEDGER_DOMAIN_FIELDS`）→ **剥离**并回报字段名，绝不入库；
  * - 其余未知顶层字段 → 留在 `unknownFields` 里，由调用方拒绝。
  *

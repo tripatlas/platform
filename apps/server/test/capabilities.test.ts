@@ -19,40 +19,40 @@ import {
 
 /** 计划级能力矩阵 能力矩阵的期望值（owner / admin / participant）。 */
 const EXPECTED: Record<Capability, Record<PlanRole, boolean>> = {
-  // C01 查看行程（全部 Tab，含预算估算）—— 三种角色都可以
+  // itinerary:read 查看行程（全部 Tab，含预算估算）—— 三种角色都可以
   'itinerary:read': { owner: true, admin: true, participant: true },
-  // C02 查看「总览与提醒」
+  // overview:read 查看「总览与提醒」
   'overview:read': { owner: true, admin: true, participant: true },
-  // C03 编辑 / 重新导入行程
+  // itinerary:write 编辑 / 重新导入行程
   'itinerary:write': { owner: true, admin: true, participant: false },
-  // C04 导出 HTML（participant 允许；分享页不提供）
+  // itinerary:export 导出 HTML（participant 允许；分享页不提供）
   'itinerary:export': { owner: true, admin: true, participant: true },
-  // C05 新增账单
+  // expense:create 新增账单
   'expense:create': { owner: true, admin: true, participant: true },
-  // C06 编辑账单（participant 仅自己付款的）
+  // expense:update 编辑账单（participant 仅自己付款的）
   'expense:update': { owner: true, admin: true, participant: true },
-  // C07 删除账单（participant 仅自己付款的）
+  // expense:delete 删除账单（participant 仅自己付款的）
   'expense:delete': { owner: true, admin: true, participant: true },
-  // C08 查看团队总额 / 分类汇总
+  // expense:team_summary 查看团队总额 / 分类汇总
   'expense:team_summary': { owner: true, admin: true, participant: false },
-  // C09 查看他人分摊明细
+  // expense:others_detail 查看他人分摊明细
   'expense:others_detail': { owner: true, admin: true, participant: false },
-  // C10 查看结算清单（全局）
+  // settlement:view 查看结算清单（全局）
   'settlement:view': { owner: true, admin: true, participant: false },
-  // C11 查看自己的应付/已付/净额
+  // settlement:self 查看自己的应付/已付/净额
   'settlement:self': { owner: true, admin: true, participant: true },
-  // C12 邀请/移除成员、改角色
+  // member:manage 邀请/移除成员、改角色
   'member:manage': { owner: true, admin: true, participant: false },
-  // C13 创建/撤销分享链接
+  // share:manage 创建/撤销分享链接
   'share:manage': { owner: true, admin: true, participant: false },
-  // C14 删除整个 Plan
+  // plan:delete 删除整个 Plan
   'plan:delete': { owner: true, admin: false, participant: false },
-  // C15 转移所有权
+  // plan:transfer 转移所有权
   'plan:transfer': { owner: true, admin: false, participant: false },
 };
 
 describe('计划级权限矩阵（计划级能力矩阵，15 条能力）', () => {
-  it('能力码恰好是 15 条（C01–C15）', () => {
+  it('能力码恰好是 15 条（itinerary:read–plan:transfer）', () => {
     expect(ALL_CAPABILITIES).toHaveLength(15);
     expect(new Set(ALL_CAPABILITIES).size).toBe(15);
   });

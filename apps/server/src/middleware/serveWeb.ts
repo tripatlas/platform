@@ -10,12 +10,12 @@
  * 【三条硬约束】
  * 1. **绝不吞 API**：`/api/*` 与探针路径一律不进本中间件，API 的 404 必须仍是 JSON（`NOT_FOUND`）。
  * 2. **绝不给资源请求兜底**：只有「导航请求」（`Accept` 含 `text/html` **且** 路径无扩展名）
- *    才回 `index.html`。否则缺失的 `.js` 会被兜成 HTML，浏览器拿到 `text/html` 的脚本 →
- *    白屏 + 报错，比 404 更难查。
+ * 才回 `index.html`。否则缺失的 `.js` 会被兜成 HTML，浏览器拿到 `text/html` 的脚本 →
+ * 白屏 + 报错，比 404 更难查。
  * 3. **dist 缺失不致命**：纯 API 部署（未构建前端）仍能启动，只记一条 warn；
- *    否则「服务端起不来」会把一个可用的 API 部署变成完全不可用。
+ * 否则「服务端起不来」会把一个可用的 API 部署变成完全不可用。
  *
- * 【路由顺序】必须挂在全部 `/api/*` 与探针之后、`notFound()` 之前（见 `app.ts`）。
+ * 【路由顺序】必须挂在全部 `/api/*` 与探针之后、`notFound` 之前（见 `app.ts`）。
  */
 import { existsSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
@@ -37,7 +37,7 @@ const RESERVED_PREFIXES = ['/api', '/healthz', '/readyz'] as const;
 /**
  * 解析 Web 产物目录。
  *
- * 【为什么不用 `process.cwd()`】服务端的启动目录在不同场景下不一致
+ * 【为什么不用 `process.cwd`】服务端的启动目录在不同场景下不一致
  * （容器内 `/app`、本地 `apps/server`、测试临时目录），拼出来的路径会各错一处。
  * 以**本文件位置**为锚点：`src/middleware/` 与 `dist/middleware/` 深度相同，
  * `../../../web/dist` 在两种形态下都指向 `apps/web/dist`。

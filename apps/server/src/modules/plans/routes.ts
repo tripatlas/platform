@@ -1,15 +1,15 @@
 /**
- * 旅行计划域路由（P01–P06 + M06）。
+ * 旅行计划域路由（ +）。
  *
- * | # | 方法 | 路径 | 权限 | 幂等 |
- * |---|---|---|---|---|
- * | P01 | GET | `/api/plans` | 登录（仅自己参与的） | 是 |
- * | P02 | POST | `/api/plans` | 登录 | 否 |
- * | P03 | GET | `/api/plans/:planId` | 计划成员 | 是 |
- * | P04 | PATCH | `/api/plans/:planId` | C03 | revision 乐观锁 |
- * | P05 | DELETE | `/api/plans/:planId` | C14（owner） | 是（软删除） |
- * | P06 | POST | `/api/plans/:planId/restore` | C14 | 是 |
- * | M06 | POST | `/api/plans/:planId/transfer-ownership` | C15 | revision |
+ * | 方法 | 路径 | 权限 | 幂等 |
+ * | --- | --- | --- | --- |
+ * | GET | `/api/plans` | 登录（仅自己参与的） | 是 |
+ * | POST | `/api/plans` | 登录 | 否 |
+ * | GET | `/api/plans/:planId` | 计划成员 | 是 |
+ * | PATCH | `/api/plans/:planId` | itinerary:write | revision 乐观锁 |
+ * | DELETE | `/api/plans/:planId` | plan:delete（owner） | 是（软删除） |
+ * | POST | `/api/plans/:planId/restore` | plan:delete | 是 |
+ * | POST | `/api/plans/:planId/transfer-ownership` | plan:transfer | revision |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -29,7 +29,7 @@ import {
   type PlanServiceDeps,
 } from './service.js';
 
-/** 计划表单 schema（P02 / P04）。 */
+/** 计划表单 schema。 */
 const planFormSchema = z
   .object({
     name: z.string().trim().min(1, '计划名不能为空').max(120),
@@ -50,10 +50,10 @@ const planFormSchema = z
   })
   .strict();
 
-/** 更新计划 schema（P04）：字段全可选 + 乐观锁 revision。 */
+/** 更新计划 schema：字段全可选 + 乐观锁 revision。 */
 const planPatchSchema = planFormSchema.partial().extend({ revision: z.number().int().min(0).optional() }).strict();
 
-/** 转移所有权 schema（M06）。 */
+/** 转移所有权 schema。 */
 const transferSchema = z
   .object({ to_member_id: z.string().trim().min(1, '必须指定目标成员') })
   .strict();
@@ -68,7 +68,7 @@ const transferSchema = z
 export function createPlansRouter(deps: PlanServiceDeps, rbac: RbacDeps): Router {
   const router = Router();
 
-  // P01 计划列表
+  // 计划列表
   router.get('/', requireAuth(rbac), async (req: Request, res: Response) => {
     const rawSort = String(req.query['sort'] ?? 'created_at');
     const sort: PlanSortField = rawSort === 'start_date' ? 'start_date' : 'created_at';
@@ -76,19 +76,19 @@ export function createPlansRouter(deps: PlanServiceDeps, rbac: RbacDeps): Router
     res.status(200).json(items);
   });
 
-  // P02 创建计划
+  // 创建计划
   router.post('/', requireAuth(rbac), validateBody(planFormSchema), async (req: Request, res: Response) => {
     const plan = await createPlan(deps, req.user!.id, req.body as z.infer<typeof planFormSchema>);
     res.status(201).json(plan);
   });
 
-  // P03 计划详情
+  // 计划详情
   router.get('/:planId', requireAuth(rbac), requirePlanRole(rbac, 'owner', 'admin', 'participant'), async (req: Request, res: Response) => {
     const plan = await getPlan(deps, String(req.params['planId']), req.user!.id);
     res.status(200).json(plan);
   });
 
-  // P04 更新计划（乐观锁）
+  // 更新计划（乐观锁）
   router.patch(
     '/:planId',
     requireAuth(rbac),
@@ -102,7 +102,7 @@ export function createPlansRouter(deps: PlanServiceDeps, rbac: RbacDeps): Router
     },
   );
 
-  // P05 删除计划（软删除）
+  // 删除计划（软删除）
   router.delete(
     '/:planId',
     requireAuth(rbac),
@@ -113,7 +113,7 @@ export function createPlansRouter(deps: PlanServiceDeps, rbac: RbacDeps): Router
     },
   );
 
-  // P06 恢复计划（**必须**允许作用在软删除的资源上）
+  // 恢复计划（**必须**允许作用在软删除的资源上）
   router.post(
     '/:planId/restore',
     requireAuth(rbac),
@@ -124,7 +124,7 @@ export function createPlansRouter(deps: PlanServiceDeps, rbac: RbacDeps): Router
     },
   );
 
-  // M06 转移所有权
+  // 转移所有权
   router.post(
     '/:planId/transfer-ownership',
     requireAuth(rbac),

@@ -1,5 +1,5 @@
 /**
- * P01 计划列表摘要字段（Web 改为只读服务端后，卡片依赖这些数字）。
+ * 计划列表摘要字段（Web 改为只读服务端后，卡片依赖这些数字）。
  *
  * 用真实 SQLite + 真实 HTTP（harness）：验证六个摘要字段的类型与口径，
  * 以及 participant 角色裁剪（不得泄漏团队总额）与 headcount=0 不 500。
@@ -57,14 +57,14 @@ const TRIP_PAYLOAD = {
   budget_items: BUDGET_ITEMS,
 };
 
-/** 在 P01 响应里取指定计划的摘要行。 */
+/** 在 响应里取指定计划的摘要行。 */
 async function fetchSummary(harness: Harness, token: string, planId: string): Promise<SummaryRow | undefined> {
   const response = await harness.request().get('/api/plans').set('Authorization', `Bearer ${token}`);
   expect(response.status).toBe(200);
   return (response.body as SummaryRow[]).find((row) => row.id === planId);
 }
 
-describe('P01 计划列表摘要字段', () => {
+describe('计划列表摘要字段', () => {
   let harness: Harness;
   let ownerToken: string;
   let memberToken: string;
@@ -186,7 +186,7 @@ describe('P01 计划列表摘要字段', () => {
     expect(row!.budget_estimate_yuan).toBe(summarizeBudget(BUDGET_ITEMS, 3).avg);
   });
 
-  it('headcount=0 的计划出现在 P01 里且 200 不 500（人数兜到 1）', async () => {
+  it('headcount=0 的计划出现在 里且 200 不 500（人数兜到 1）', async () => {
     const zero = await createPlan(harness, ownerToken, '人数为 0 的计划');
     // 直接把 headcount 置 0：API 的 schema 限制为 >=1，这条路径只能从数据层模拟脏数据。
     await harness.db.exec('UPDATE plans SET headcount = 0 WHERE id = ?', [zero.planId]);

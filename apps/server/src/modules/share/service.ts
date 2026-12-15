@@ -1,5 +1,5 @@
 /**
- * 分享域服务（S01–S03 + S10）。
+ * 分享域服务（ +）。
  *
  * 【物理隔离】本模块**只**依赖 `modules/share/repository`（分享域专属只读仓储），
  * 对其它模块**零 import** —— 于是 `modules/share/**` 在模块图上与记账域 / 成员域完全不相连。
@@ -16,6 +16,7 @@ import {
 } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { newId, nowIso } from '../../lib/ids.js';
+import { findIdempotentEntry, recordIdempotentResult } from '../../lib/idempotency.js';
 import { TtlCache, SHARE_CACHE_PREFIX } from '../../lib/cache.js';
 import type { Phase } from '@tripatlas/shared';
 import type { Database } from '../../db/driver/types.js';
@@ -96,11 +97,21 @@ export interface CreatedShareLink {
 }
 
 /** 行 → 元信息。 */
-function toMeta(row: ShareLinkRow, tokenSecret: string): ShareLinkMeta {
+function decryptTokenOrNull(ciphertext: string | null, tokenSecret: string, logger: Logger): string | null {
+  if (!ciphertext) return null;
+  try {
+    return decryptSecret(ciphertext, tokenSecret);
+  } catch {
+    logger.warn?.('share.token_decrypt_failed', { reason: 'secret_key_changed' });
+    return null;
+  }
+}
+
+function toMeta(row: ShareLinkRow, tokenSecret: string, logger: Logger): ShareLinkMeta {
   return {
     id: row.id,
     plan_id: row.plan_id,
-    token: row.token_ciphertext ? decryptSecret(row.token_ciphertext, tokenSecret) : null,
+    token: decryptTokenOrNull(row.token_ciphertext, tokenSecret, logger),
     include_budget: row.include_budget === 1,
     show_members: row.show_members === 1,
     include_notes: row.include_notes === 1,
@@ -119,7 +130,7 @@ function toMeta(row: ShareLinkRow, tokenSecret: string): ShareLinkMeta {
 }
 
 /**
- * 创建分享链接（S01）。
+ * 创建分享链接。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -161,40 +172,82 @@ export async function createShareLink(
     frozenVersionId = active?.id ?? null;
   }
 
-  await deps.share.create({
-    id,
-    planId,
-    tokenHash: sha256(token),
-    tokenCiphertext: encryptSecret(token, deps.tokenSecret),
-    createdBy,
-    includeBudget: input.include_budget ?? true,
-    showMembers: input.show_members ?? false,
-    includeNotes: input.include_notes ?? true,
-    expiresAt,
-    passwordHash: input.password ? hashPassword(input.password) : null,
-    maxViews: input.max_views ?? null,
-    createdAt,
-    mode,
-    frozenVersionId,
-    showMap: input.show_map ?? true,
-  });
+  const tokenCiphertext = encryptSecret(token, deps.tokenSecret);
+  const passwordHash = input.password ? hashPassword(input.password) : null;
+  const insertLink = async (db: Database): Promise<void> => {
+    await new ShareRepository(db).create({
+      id,
+      planId,
+      tokenHash: sha256(token),
+      tokenCiphertext,
+      createdBy,
+      includeBudget: input.include_budget ?? true,
+      showMembers: input.show_members ?? false,
+      includeNotes: input.include_notes ?? true,
+      expiresAt,
+      passwordHash,
+      maxViews: input.max_views ?? null,
+      createdAt,
+      mode,
+      frozenVersionId,
+      showMap: input.show_map ?? true,
+    });
+    if (input.client_mutation_id) {
+      await recordIdempotentResult(db, input.client_mutation_id, createdBy, planId, id);
+    }
+  };
+
+  if (!input.client_mutation_id) {
+    await insertLink(deps.db);
+  } else {
+    const existing = await findIdempotentEntry(deps.db, input.client_mutation_id);
+    if (existing) return resolveIdempotentShareLink(deps, planId, createdBy, existing);
+    try {
+      await deps.db.transaction(async (tx) => {
+        await insertLink(tx as unknown as Database);
+      });
+    } catch (error) {
+      const raced = await findIdempotentEntry(deps.db, input.client_mutation_id!);
+      if (raced) return resolveIdempotentShareLink(deps, planId, createdBy, raced);
+      throw error;
+    }
+  }
 
   return { id, token, url: `/s/${token}`, expires_at: expiresAt };
 }
 
+async function resolveIdempotentShareLink(
+  deps: ShareServiceDeps,
+  planId: string,
+  createdBy: string,
+  entry: { userId: string; resultId: string | null },
+): Promise<CreatedShareLink> {
+  if (entry.userId !== createdBy) {
+    throw AppError.conflict({ reason: 'idempotency_key_owned_by_another_user' }, '幂等键已被其他账号占用');
+  }
+  if (!entry.resultId) throw AppError.conflict({ reason: 'idempotency_in_progress' }, '相同请求正在处理中');
+  const row = await deps.share.findByPlanAndId(planId, entry.resultId);
+  if (!row) throw AppError.conflict({ reason: 'idempotency_key_reused' }, '幂等键已用于其他操作');
+  const token = decryptTokenOrNull(row.token_ciphertext, deps.tokenSecret, deps.logger);
+  if (!token) {
+    throw AppError.conflict({ reason: 'share_token_unrecoverable' }, '原分享链接令牌无法恢复，请重新创建');
+  }
+  return { id: row.id, token, url: `/s/${token}`, expires_at: row.expires_at };
+}
+
 /**
- * 列出分享链接（S02）—— 路由层已要求 `share:manage`，创建者可随时复制同一 URL。
+ * 列出分享链接—— 路由层已要求 `share:manage`，创建者可随时复制同一 URL。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
  */
 export async function listShareLinks(deps: ShareServiceDeps, planId: string): Promise<ShareLinkMeta[]> {
   const rows = await deps.share.listByPlan(planId);
-  return rows.map((row) => toMeta(row, deps.tokenSecret));
+  return rows.map((row) => toMeta(row, deps.tokenSecret, deps.logger));
 }
 
 /**
- * 撤销分享链接（S03）。
+ * 撤销分享链接。
  *
  * 【撤销 ≠ 删除】记录保留，审计链不断；撤销即刻失效（首次撤销即按前缀清空分享缓存）。
  *
@@ -214,13 +267,13 @@ export async function revokeShareLink(deps: ShareServiceDeps, planId: string, li
 }
 
 /**
- * 读取公开分享数据（S10）。
+ * 读取公开分享数据。
  *
- * 【版本口径（R8）】
+ * 【版本口径】
  * - `mode = 'latest'`（默认）→ 读当前生效版本（`is_active = 1`）；
  * - `mode = 'frozen'` → 读 `frozen_version_id` 指向的**那一版**。
- *   于是行程之后怎么更新、回退、重新导入，冻结链接都仍显示创建时刻的内容。
- *   冻结时没有记录到版本（创建时计划还没有行程）→ 视为「没有可显示的版本」。
+ * 于是行程之后怎么更新、回退、重新导入，冻结链接都仍显示创建时刻的内容。
+ * 冻结时没有记录到版本（创建时计划还没有行程）→ 视为「没有可显示的版本」。
  *
  * @param deps 依赖。
  * @param token 明文 token。
@@ -228,7 +281,7 @@ export async function revokeShareLink(deps: ShareServiceDeps, planId: string, li
  * @param ip 客户端 IP。
  * @param userAgent User-Agent。
  * @param options `countView = false` 时不累加访问计数 / 不写访问日志
- *   （服务端静态预渲染与随后的 API 请求是**同一次**访问，不能算两次）。
+ * （服务端静态预渲染与随后的 API 请求是**同一次**访问，不能算两次）。
  * @returns 分享响应 DTO。
  */
 export async function getPublicPlan(
@@ -256,17 +309,22 @@ export async function getPublicPlan(
     throw new AppError(423, 'PASSWORD_LOCKED', {}, '密码错误次数过多，请稍后再试');
   }
 
+  const lockMs = deps.passwordLockMs ?? 30 * 60 * 1000;
+  const lockMinutes = Math.max(1, Math.round(lockMs / 60_000));
   if (row.password_hash) {
     if (!password) {
       throw new AppError(423, 'PASSWORD_REQUIRED', {}, '该链接需要访问密码');
     }
     if (!verifyPassword(password, row.password_hash)) {
       const maxErrors = deps.maxPasswordErrors ?? 3;
-      const failed = row.failed_attempts + 1;
-      const lockUntil = failed >= maxErrors ? new Date(Date.now() + (deps.passwordLockMs ?? 30 * 60 * 1000)).toISOString() : null;
-      await deps.share.recordPasswordFailure(row.id, failed, lockUntil);
-      if (lockUntil) {
-        throw new AppError(423, 'PASSWORD_LOCKED', { retry_after_minutes: 30 }, '密码错误次数过多，链接已锁定 30 分钟');
+      const state = await deps.share.registerPasswordFailure(row.id, maxErrors, lockMs, nowIso());
+      if (state.lockedUntil) {
+        throw new AppError(
+          423,
+          'PASSWORD_LOCKED',
+          { retry_after_minutes: lockMinutes },
+          `密码错误次数过多，链接已锁定 ${lockMinutes} 分钟`,
+        );
       }
       throw new AppError(423, 'PASSWORD_REQUIRED', { wrong_password: true }, '访问密码不正确');
     }
@@ -290,7 +348,10 @@ export async function getPublicPlan(
 
   const cacheKey = `${SHARE_CACHE_PREFIX}${tokenHash}:${itineraryRow?.id ?? 'none'}`;
   const cached = deps.cache.get<PublicPlanDTO>(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    await finishView(deps, row.id, ip, userAgent, options);
+    return cached;
+  }
 
   const roster = safeParseArray<string[]>(plan.public_roster_json)
     .map((entry) => (typeof entry === 'string' ? entry : (entry as { display_name?: string })?.display_name ?? ''))
@@ -325,19 +386,31 @@ export async function getPublicPlan(
   });
 
   deps.cache.set(cacheKey, dto);
-
-  if (options.countView !== false) {
-    await deps.share.incrementViewCount(row.id, nowIso());
-    await deps.share.logAccess({
-      id: newId('slog'),
-      linkId: row.id,
-      visitedAt: nowIso(),
-      ipPrefix: ipPrefix(ip),
-      userAgent,
-    });
-  }
-
+  await finishView(deps, row.id, ip, userAgent, options);
   return dto;
+}
+
+/** 记录一次有效访问：原子占用额度后写访问日志，缓存命中与未命中走同一条路径。 */
+async function finishView(
+  deps: ShareServiceDeps,
+  linkId: string,
+  ip: string,
+  userAgent: string | null,
+  options: { countView?: boolean },
+): Promise<void> {
+  if (options.countView === false) return;
+  const at = nowIso();
+  const consumed = await deps.share.consumeView(linkId, at, at);
+  if (!consumed) {
+    throw new AppError(410, 'LINK_EXPIRED', { reason: 'max_views' }, '链接访问次数已达上限');
+  }
+  await deps.share.logAccess({
+    id: newId('slog'),
+    linkId,
+    visitedAt: at,
+    ipPrefix: ipPrefix(ip),
+    userAgent,
+  });
 }
 
 /**

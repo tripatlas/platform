@@ -3,8 +3,8 @@
  *
  * | 方法 | 路径 | 权限 | 说明 |
  * |---|---|---|---|
- * | GET | `/api/plans/:planId/ai-options` | C01 | 当前用户可用来源 / 默认来源 / 今日剩余次数 |
- * | POST | `/api/plans/:planId/ai-generations` | C03 | 提交生成任务（需幂等键） |
+ * | GET | `/api/plans/:planId/ai-options` | itinerary:read | 当前用户可用来源 / 默认来源 / 今日剩余次数 |
+ * | POST | `/api/plans/:planId/ai-generations` | itinerary:write | 提交生成任务（需幂等键） |
  * | GET | `/api/ai-generations/:jobId` | 发起人 | 轮询任务状态 |
  * | POST | `/api/ai-generations/:jobId/cancel` | 发起人 | 取消任务 |
  */

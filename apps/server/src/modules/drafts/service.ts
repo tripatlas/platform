@@ -1,11 +1,11 @@
 /**
- * 草稿域服务（R3 · 草稿与提案）。
+ * 草稿域服务（草稿与提案）。
  *
  * 【核心不变量】草稿**永远不写真源**：
  * - 创建 / 打回都不产生 `itinerary_versions` 行 → 不进版本列表、不出现在分享页、
- *   不影响任何现有读取路径；
+ * 不影响任何现有读取路径；
  * - 只有「采纳」才由行程域 `createVersion` 落一个**新版本**（`source = 'ai'`，
- *   `note = 采纳自草稿（基于 vN）`），人确认才生效（规格 §2.5）。
+ * `note = 采纳自草稿（基于 vN）`），人确认才生效（规格 §2.5）。
  *
  * 【载荷口径复用】草稿的 `payload` 必须能通过与落版本**同一套**校验 ——
  * 因此这里直接复用 `itinerary/service.ts` 的 `sanitizeTripPayload`（R-2 / R-3），
@@ -424,7 +424,7 @@ function baseAheadError(baseVersionNo: number, currentVersionNo: number): AppErr
 /**
  * 创建草稿（`POST /api/plans/:planId/drafts`）。
  *
- * **不写 `itinerary_versions`** —— 这是 R3 的核心不变量。
+ * **不写 `itinerary_versions`** —— 这是 的核心不变量。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -554,7 +554,7 @@ export async function getDraft(deps: DraftServiceDeps, draftId: string): Promise
  * @param deps 依赖。
  * @param planId 计划 id。
  * @param filter 状态过滤：`pending` / `adopted` / `rejected` / `expired` / `all`。
- *   默认 `pending`；`expired` 是**时间推导**出来的（只匹配未处理且已过期的草稿）。
+ * 默认 `pending`；`expired` 是**时间推导**出来的（只匹配未处理且已过期的草稿）。
  */
 export async function listDrafts(
   deps: DraftServiceDeps,
@@ -572,7 +572,7 @@ export async function listDrafts(
  * 采纳草稿（`POST /api/drafts/:id/adopt`）—— **整份采纳**，落一个新版本。
  *
  * 采纳是本模块唯一会写 `itinerary_versions` 的路径，且**通过行程域**
- * （`createVersion`）落版本：来源 `ai`、备注记基准版本、新版本即生效（R1）。
+ * （`createVersion`）落版本：来源 `ai`、备注记基准版本、新版本即生效。
  *
  * @param deps 依赖。
  * @param draftId 草稿 id。

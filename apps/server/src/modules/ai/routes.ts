@@ -1,10 +1,10 @@
 /**
- * 取材出口与通道分级路由（R5 / R7）。
+ * 取材出口与通道分级路由。
  *
- * | # | 方法 | 路径 | 鉴权 | 说明 |
- * |---|---|---|---|---|
- * | R5 | GET | `/plan/:planId/ai.txt` | 登录 C01 **或** `?share=<token>` | 机器可读纯文本（不在 `/api` 前缀下） |
- * | R7 | GET | `/api/plans/:planId/ai-channels` | 登录 C01 | 通道分级（内部字段 `l1..l4`） |
+ * | 方法 | 路径 | 鉴权 | 说明 |
+ * | --- | --- | --- | --- |
+ * | GET | `/plan/:planId/ai.txt` | 登录 itinerary:read **或** `?share=<token>` | 机器可读纯文本（不在 `/api` 前缀下） |
+ * | GET | `/api/plans/:planId/ai-channels` | 登录 itinerary:read | 通道分级（内部字段 `l1..l4`） |
  *
  * 【`ai.txt` 的鉴权顺序】Bearer 优先（已登录成员），其次 `?share=`（只读分享令牌），
  * 都没有 → `401`。分享令牌失效 / 不属于该计划 / 带密码时统一 `404` ——
@@ -154,7 +154,7 @@ interface AiTxtSource {
   phases: Phase[];
 }
 
-/** 已登录成员路径：C01 直读生效版本。 */
+/** 已登录成员路径：itinerary:read 直读生效版本。 */
 async function loadForMember(deps: AiDeps, planId: string, userId: string): Promise<AiTxtSource> {
   const loaded = await loadMembership(deps, planId, userId);
   if (!loaded) {
@@ -230,7 +230,7 @@ export function createAiTxtRouter(deps: AiDeps): Router {
 }
 
 /**
- * 创建通道分级路由（`/api/plans/:planId/ai-channels`，C01）。
+ * 创建通道分级路由（`/api/plans/:planId/ai-channels`，itinerary:read）。
  *
  * @param deps 取材依赖。
  * @param rbac RBAC 依赖。

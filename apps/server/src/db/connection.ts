@@ -3,9 +3,9 @@
  *
  * ```ts
  * export function createDatabase(url: string = process.env.DATABASE_URL!): Database {
- *   if (url.startsWith('file:')) return createSqliteDatabase(url);
- *   if (url.startsWith('postgres:') || url.startsWith('postgresql:')) return createPostgresDatabase(url);
- *   throw new Error(...);
+ * if (url.startsWith('file:')) return createSqliteDatabase(url);
+ * if (url.startsWith('postgres:') || url.startsWith('postgresql:')) return createPostgresDatabase(url);
+ * throw new Error(...);
  * }
  * ```
  *

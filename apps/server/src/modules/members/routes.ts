@@ -1,13 +1,13 @@
 /**
- * 成员域路由（M01–M05）。
+ * 成员域路由。
  *
- * | # | 方法 | 路径 | 权限 |
- * |---|---|---|---|
- * | M01 | GET | `/api/plans/:planId/members` | 计划成员（participant 只见昵称与自己的角色） |
- * | M02 | POST | `/api/plans/:planId/members/invitations` | C12 |
- * | M03 | POST | `/api/invitations/:token/accept` | 登录（受 max_uses 限制） |
- * | M04 | PATCH | `/api/plans/:planId/members/:memberId` | C12（owner 不可被改角色/移除） |
- * | M05 | DELETE | `/api/plans/:planId/members/:memberId` | C12（有未结清余额需 `?confirm=true`） |
+ * | 方法 | 路径 | 权限 |
+ * | --- | --- | --- |
+ * | GET | `/api/plans/:planId/members` | 计划成员（participant 只见昵称与自己的角色） |
+ * | POST | `/api/plans/:planId/members/invitations` | member:manage |
+ * | POST | `/api/invitations/:token/accept` | 登录（受 max_uses 限制） |
+ * | PATCH | `/api/plans/:planId/members/:memberId` | member:manage（owner 不可被改角色/移除） |
+ * | DELETE | `/api/plans/:planId/members/:memberId` | member:manage（有未结清余额需 `?confirm=true`） |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -20,7 +20,7 @@ import type { MemberRepository } from '../members/repository.js';
 import type { MemberServiceDeps } from './service.js';
 import { acceptInvitation, createInvitation, listMembers, removeMember, updateMemberRole } from './service.js';
 
-/** 创建邀请 schema（M02）。 */
+/** 创建邀请 schema。 */
 const createInvitationSchema = z
   .object({
     role: z.enum(['admin', 'participant']),
@@ -30,10 +30,10 @@ const createInvitationSchema = z
   })
   .strict();
 
-/** 修改角色 schema（M04）。 */
+/** 修改角色 schema。 */
 const updateRoleSchema = z.object({ role: z.enum(['admin', 'participant']) }).strict();
 
-/** 接受邀请 schema（M03）。 */
+/** 接受邀请 schema。 */
 const acceptSchema = z.object({ display_name: z.string().trim().min(1).max(60).optional() }).strip();
 
 /** 成员路由依赖。 */
@@ -59,7 +59,7 @@ export function createMembersRouter(deps: MemberRouteDeps, rbac: RbacDeps): Rout
     return member.member_id;
   };
 
-  // M01 成员列表
+  // 成员列表
   router.get(
     '/:planId/members',
     requireAuth(rbac),
@@ -71,7 +71,7 @@ export function createMembersRouter(deps: MemberRouteDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // M02 创建邀请
+  // 创建邀请
   router.post(
     '/:planId/members/invitations',
     requireAuth(rbac),
@@ -85,7 +85,7 @@ export function createMembersRouter(deps: MemberRouteDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // M04 修改成员角色
+  // 修改成员角色
   router.patch(
     '/:planId/members/:memberId',
     requireAuth(rbac),
@@ -111,7 +111,7 @@ export function createMembersRouter(deps: MemberRouteDeps, rbac: RbacDeps): Rout
     },
   );
 
-  // M05 移除成员
+  // 移除成员
   router.delete(
     '/:planId/members/:memberId',
     requireAuth(rbac),
@@ -141,7 +141,7 @@ export function createMembersRouter(deps: MemberRouteDeps, rbac: RbacDeps): Rout
 }
 
 /**
- * 创建邀请接受路由（M03）—— 独立 mount 于 `/api/invitations`。
+ * 创建邀请接受路由—— 独立 mount 于 `/api/invitations`。
  *
  * @param deps 依赖。
  * @param rbac RBAC 依赖。

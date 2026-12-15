@@ -1,5 +1,5 @@
 /**
- * 分享链接**管理**路由（S01–S03）。
+ * 分享链接**管理**路由。
  *
  * 【为什么放在 `modules/plans` 而不是 `modules/share`】
  * 这三个接口需要**计划级能力判定**（`share:manage`），而能力判定要读成员域
@@ -7,7 +7,7 @@
  * `modules/share → modules/members` 的 import —— **直接违反 分享域的模块图禁令 的模块图禁令**
  * （ESLint `no-restricted-imports` + 依赖图自动化测试都会拦下）。
  * 因此：
- * - `modules/share/**` 只保留**匿名公开读取**路径（S10），对其它业务模块零 import；
+ * - `modules/share/**` 只保留**匿名公开读取**路径，对其它业务模块零 import；
  * - 分享链接的管理路径归入计划域（本文件）。
  * 二者共享 `modules/share/service.ts` 的业务逻辑，但依赖方向始终是「计划域 → 分享域」。
  */
@@ -22,7 +22,7 @@ import type { MemberRepository } from '../members/repository.js';
 import type { ShareServiceDeps } from '../share/service.js';
 import { createShareLink, listShareLinks, revokeShareLink } from '../share/service.js';
 
-/** 创建分享链接 schema（S01）。 */
+/** 创建分享链接 schema。 */
 const createLinkSchema = z
   .object({
     include_budget: z.boolean().optional(),
@@ -56,7 +56,7 @@ export interface ShareLinksDeps extends ShareServiceDeps {
 export function createShareLinksRouter(deps: ShareLinksDeps, rbac: RbacDeps): Router {
   const router = Router();
 
-  // S01 创建分享链接
+  // 创建分享链接
   router.post(
     '/:planId/share-links',
     requireAuth(rbac),
@@ -72,7 +72,7 @@ export function createShareLinksRouter(deps: ShareLinksDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // S02 列出分享链接（仅 share:manage；令牌密文在此解密，创建者可随时复制）
+  // 列出分享链接（仅 share:manage；令牌密文在此解密，创建者可随时复制）
   router.get(
     '/:planId/share-links',
     requireAuth(rbac),
@@ -83,7 +83,7 @@ export function createShareLinksRouter(deps: ShareLinksDeps, rbac: RbacDeps): Ro
     },
   );
 
-  // S03 撤销分享链接（撤销 ≠ 删除；记录保留，审计链不断）
+  // 撤销分享链接（撤销 ≠ 删除；记录保留，审计链不断）
   router.delete(
     '/:planId/share-links/:linkId',
     requireAuth(rbac),

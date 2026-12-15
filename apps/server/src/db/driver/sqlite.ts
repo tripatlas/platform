@@ -5,7 +5,7 @@
  * - **SL-1a** `PRAGMA journal_mode = WAL` —— 读写不互斥；
  * - **SL-1b** `PRAGMA busy_timeout` —— 写锁冲突时等待重试而不是立即报 `SQLITE_BUSY`；
  * - **SL-1c** 应用层**写事务串行化** —— 所有语句经一个串行队列执行，同一时刻仅一条语句 / 一个事务在途；
- *   事务内再叠加 `BEGIN IMMEDIATE`（避免写锁升级死锁）与 `SAVEPOINT`（嵌套事务）。
+ * 事务内再叠加 `BEGIN IMMEDIATE`（避免写锁升级死锁）与 `SAVEPOINT`（嵌套事务）。
  *
  * 边界（诚实声明）：串行化范围是**单进程内**。单容器形态下服务端只有 1 个进程，
  * 因此串行化即全局串行化；切 `postgres` profile 后由连接池承担并发，**无需改这一层**。

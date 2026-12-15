@@ -70,7 +70,7 @@ describe('审计只增不改（审计日志强制写入 / 审计只增不改）'
     expect(content).not.toMatch(/export\s+(async\s+)?function\s+(delete|remove|purge)/i);
   });
 
-  it('没有删除审计的 API 路由（A20 → 404）', async () => {
+  it('没有删除审计的 API 路由（→ 404）', async () => {
     const admin = await registerUser(harness, 'audit-admin@example.com', 'password-123', '审计管理员');
     await harness.db.exec("UPDATE users SET platform_role = 'super_admin' WHERE id = ?", [admin.userId]);
 

@@ -1,5 +1,5 @@
 /**
- * 旅行计划域服务（P01–P06 + M06）。
+ * 旅行计划域服务（ +）。
  *
  * 【乐观锁】`plans.revision` 不匹配 → 409 CONFLICT 并返回服务端最新值，供前端做字段级合并。
  * 【能力判定】全部走 `lib/capabilities.ts` 的 15 条能力矩阵，服务端强制。
@@ -144,7 +144,7 @@ function isBudgetItemLike(value: unknown): value is BudgetItem {
  * 从版本 `data_json` 里算出预算估算合计均价（元）。
  *
  * 解析失败 / `budget_items` 不是数组 / 项结构不合法时一律返回 0 —— 列表摘要
- * 是**只读快照**，脏数据不得让整页 P01 抛异常。
+ * 是**只读快照**，脏数据不得让整页 抛异常。
  *
  * @param dataJson 版本 `data_json`（可能为 null）。
  * @param travelers 已规整的出行人数（仅影响人均，`avg` 不受影响）。
@@ -197,7 +197,7 @@ export async function toPlanView(deps: PlanServiceDeps, row: PlanRow, role: Plan
 }
 
 /**
- * 列出「我参与的计划」（P01）。
+ * 列出「我参与的计划」。
  *
  * @param deps 依赖。
  * @param userId 当前用户。
@@ -258,7 +258,7 @@ export async function listPlans(
 }
 
 /**
- * 创建计划（P02）—— 创建者自动成为 owner。
+ * 创建计划—— 创建者自动成为 owner。
  *
  * @param deps 依赖。
  * @param userId 当前用户。
@@ -330,7 +330,7 @@ export async function createPlan(
 }
 
 /**
- * 读取计划详情（P03）。
+ * 读取计划详情。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -345,7 +345,7 @@ export async function getPlan(deps: PlanServiceDeps, planId: string, userId: str
 }
 
 /**
- * 更新计划（P04）。
+ * 更新计划。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -381,7 +381,7 @@ export async function updatePlan(
 }
 
 /**
- * 删除计划（P05，软删除）。
+ * 删除计划（软删除）。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -398,7 +398,7 @@ export async function deletePlan(deps: PlanServiceDeps, planId: string, role: Pl
 }
 
 /**
- * 恢复计划（P06）。
+ * 恢复计划。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -418,7 +418,7 @@ export async function restorePlan(deps: PlanServiceDeps, planId: string, role: P
 }
 
 /**
- * 转移所有权（M06）。
+ * 转移所有权。
  *
  * @param deps 依赖。
  * @param planId 计划 id。

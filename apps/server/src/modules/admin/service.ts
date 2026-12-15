@@ -1,5 +1,5 @@
 /**
- * 平台治理服务（A10–A19）。
+ * 平台治理服务。
  *
  * 【强制写审计】平台级查询**本身**也被记录（`platform.plan.list` / `platform.user.list` /
  * `audit_log.view`），连同查询条件、结果条数、耗时；`total > 1000` 时标 `large_result`。
@@ -57,7 +57,7 @@ export interface AdminPlanListResponse {
 }
 
 /**
- * 平台计划列表（A10）。
+ * 平台计划列表。
  *
  * @param deps 依赖。
  * @param query 查询条件。
@@ -98,7 +98,7 @@ export async function listPlans(
 }
 
 /**
- * 平台用户列表（A11）。
+ * 平台用户列表。
  *
  * @param deps 依赖。
  * @param query 查询条件。
@@ -139,7 +139,7 @@ export async function listUsers(
 }
 
 /**
- * 审计日志列表（A12）—— **只有 GET，没有任何 update / delete 变体**。
+ * 审计日志列表—— **只有 GET，没有任何 update / delete 变体**。
  *
  * @param deps 依赖。
  * @param query 查询条件。
@@ -180,7 +180,7 @@ export async function listAuditLogs(
 }
 
 /**
- * 封禁账号（A13）。
+ * 封禁账号。
  *
  * @param deps 依赖。
  * @param userId 目标用户。
@@ -234,7 +234,7 @@ export async function banUser(
 }
 
 /**
- * 解封账号（A14）。
+ * 解封账号。
  *
  * @param deps 依赖。
  * @param userId 目标用户。
@@ -268,7 +268,7 @@ export async function unbanUser(
 }
 
 /**
- * 重置密码（A15）—— 一次性链接，30 分钟 / 1 次；**审计不含任何口令信息**。
+ * 重置密码—— 一次性链接，30 分钟 / 1 次；**审计不含任何口令信息**。
  *
  * @param deps 依赖。
  * @param userId 目标用户。
@@ -308,7 +308,7 @@ export async function passwordReset(
 }
 
 /**
- * 授予超级管理员（A16）。
+ * 授予超级管理员。
  *
  * @param deps 依赖。
  * @param userId 目标用户。
@@ -361,7 +361,7 @@ export async function grantSuperAdmin(
 }
 
 /**
- * 回收超级管理员（A17）—— 最后一个超管不可被回收；不能回收自己。
+ * 回收超级管理员—— 最后一个超管不可被回收；不能回收自己。
  *
  * @param deps 依赖。
  * @param userId 目标用户。
@@ -432,7 +432,7 @@ export async function revokeSuperAdmin(
 }
 
 /**
- * 平台计划详情（A18）—— **只读**，无任何编辑控件。
+ * 平台计划详情—— **只读**，无任何编辑控件。
  *
  * @param deps 依赖。
  * @param planId 计划 id。
@@ -462,7 +462,7 @@ export async function getPlanDetail(
 }
 
 /**
- * 新增治理标记（A19）—— **仅新增标记，不改原数据**。
+ * 新增治理标记—— **仅新增标记，不改原数据**。
  *
  * @param deps 依赖。
  * @param planId 计划 id。

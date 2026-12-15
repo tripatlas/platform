@@ -1,19 +1,19 @@
 /**
- * 平台治理路由（A10–A19）。
+ * 平台治理路由。
  *
- * | # | 方法 | 路径 | 权限 |
- * |---|---|---|---|
- * | A10 | GET | `/api/admin/plans` | 超管（page / pageSize 必填） |
- * | A11 | GET | `/api/admin/users` | 超管（page / pageSize 必填） |
- * | A12 | GET | `/api/admin/audit-logs` | 超管（**只有 GET**） |
- * | A13 | POST | `/api/admin/users/:userId/ban` | 超管（不能禁自己） |
- * | A14 | POST | `/api/admin/users/:userId/unban` | 超管 |
- * | A15 | POST | `/api/admin/users/:userId/password-reset` | 超管 |
- * | A16 | POST | `/api/admin/users/:userId/grant-superadmin` | 超管（不能自助提权） |
- * | A17 | POST | `/api/admin/users/:userId/revoke-superadmin` | 超管（最后一个超管不可回收） |
- * | A18 | GET | `/api/admin/plans/:planId` | 超管（只读） |
- * | A19 | POST | `/api/admin/plans/:planId/flags` | 超管（仅新增标记） |
- * | A20 | DELETE | `/api/admin/audit-logs/:id` | **不存在该路由**（404） |
+ * | 方法 | 路径 | 权限 |
+ * | --- | --- | --- |
+ * | GET | `/api/admin/plans` | 超管（page / pageSize 必填） |
+ * | GET | `/api/admin/users` | 超管（page / pageSize 必填） |
+ * | GET | `/api/admin/audit-logs` | 超管（**只有 GET**） |
+ * | POST | `/api/admin/users/:userId/ban` | 超管（不能禁自己） |
+ * | POST | `/api/admin/users/:userId/unban` | 超管 |
+ * | POST | `/api/admin/users/:userId/password-reset` | 超管 |
+ * | POST | `/api/admin/users/:userId/grant-superadmin` | 超管（不能自助提权） |
+ * | POST | `/api/admin/users/:userId/revoke-superadmin` | 超管（最后一个超管不可回收） |
+ * | GET | `/api/admin/plans/:planId` | 超管（只读） |
+ * | POST | `/api/admin/plans/:planId/flags` | 超管（仅新增标记） |
+ * | DELETE | `/api/admin/audit-logs/:id` | **不存在该路由**（404） |
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -41,7 +41,7 @@ import {
   type AdminServiceDeps,
 } from './service.js';
 
-/** 封禁 schema（A13）。 */
+/** 封禁 schema。 */
 const banSchema = z
   .object({
     reason: z.string().trim().min(1, '封禁理由必填').max(500),
@@ -49,10 +49,10 @@ const banSchema = z
   })
   .strict();
 
-/** 授予/回收超管 schema（A16 / A17）。 */
+/** 授予/回收超管 schema。 */
 const reasonSchema = z.object({ reason: z.string().trim().min(1, '理由必填').max(500) }).strict();
 
-/** 治理标记 schema（A19）。 */
+/** 治理标记 schema。 */
 const flagSchema = z
   .object({
     flag: z.string().trim().min(1, '标记必填').max(64),
@@ -63,7 +63,7 @@ const flagSchema = z
 /**
  * 解析**必填**分页参数。
  *
- * 平台级查询接口的通用要求 分页参数必填：分页参数**均为必填**（不 `.optional()`）；
+ * 平台级查询接口的通用要求 分页参数必填：分页参数**均为必填**（不 `.optional`）；
  * 缺失 → `400 PAGINATION_REQUIRED`；`pageSize > 100` → `400 PAGE_SIZE_EXCEEDED`（**不做截断**）。
  */
 function parsePagination(query: Record<string, unknown>): { page: number; pageSize: number } {
@@ -130,7 +130,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     requestId: req.requestId,
   });
 
-  // A10 平台计划列表
+  // 平台计划列表
   router.get(
     '/plans',
     auth,
@@ -158,7 +158,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A11 平台用户列表
+  // 平台用户列表
   router.get(
     '/users',
     auth,
@@ -186,7 +186,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A12 审计日志列表（**只有 GET**）
+  // 审计日志列表（**只有 GET**）
   router.get(
     '/audit-logs',
     auth,
@@ -211,7 +211,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A13 封禁账号
+  // 封禁账号
   router.post(
     '/users/:userId/ban',
     auth,
@@ -230,7 +230,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A14 解封账号
+  // 解封账号
   router.post(
     '/users/:userId/unban',
     auth,
@@ -241,7 +241,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A15 重置密码
+  // 重置密码
   router.post(
     '/users/:userId/password-reset',
     auth,
@@ -252,7 +252,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A16 授予超级管理员
+  // 授予超级管理员
   router.post(
     '/users/:userId/grant-superadmin',
     auth,
@@ -265,7 +265,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A17 回收超级管理员
+  // 回收超级管理员
   router.post(
     '/users/:userId/revoke-superadmin',
     auth,
@@ -278,7 +278,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A18 平台计划详情（只读）
+  // 平台计划详情（只读）
   router.get(
     '/plans/:planId',
     auth,
@@ -289,7 +289,7 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A19 新增治理标记
+  // 新增治理标记
   router.post(
     '/plans/:planId/flags',
     auth,
@@ -302,12 +302,12 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // ⚠ A20 `DELETE /api/admin/audit-logs/:id` **不存在** —— 审计只增不改、不可删除。
-  //    这里**不注册**该路由，落到全局 404。
+  // ⚠ `DELETE /api/admin/audit-logs/:id` **不存在** —— 审计只增不改、不可删除。
+  // 这里**不注册**该路由，落到全局 404。
 
   // ── 超管默认禁止项（超管的默认禁止项）—— 路由存在的目的就是**拒绝并留痕** ──────
-  // A21 PATCH /api/admin/plans/:planId/expenses/:expenseId
-  //   禁止修改他人账单的金额 → 403 SUPER_ADMIN_FORBIDDEN_AMOUNT_MUTATION + 写审计
+  // PATCH /api/admin/plans/:planId/expenses/:expenseId
+  // 禁止修改他人账单的金额 → 403 SUPER_ADMIN_FORBIDDEN_AMOUNT_MUTATION + 写审计
   router.patch(
     '/plans/:planId/expenses/:expenseId',
     auth,
@@ -334,8 +334,8 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A22 POST /api/admin/plans/:planId/expenses
-  //   禁止代替用户发起支付 → 403 SUPER_ADMIN_FORBIDDEN_PAYMENT_ACT + 写审计
+  // POST /api/admin/plans/:planId/expenses
+  // 禁止代替用户发起支付 → 403 SUPER_ADMIN_FORBIDDEN_PAYMENT_ACT + 写审计
   router.post(
     '/plans/:planId/expenses',
     auth,
@@ -358,8 +358,8 @@ export function createAdminRouter(deps: AdminServiceDeps): Router {
     },
   );
 
-  // A23 DELETE /api/admin/plans/:planId/share-links/:linkId
-  //   禁止删除他人分享链接（可撤销）→ 403 SUPER_ADMIN_FORBIDDEN_SHARE_DELETE + 写审计
+  // DELETE /api/admin/plans/:planId/share-links/:linkId
+  // 禁止删除他人分享链接（可撤销）→ 403 SUPER_ADMIN_FORBIDDEN_SHARE_DELETE + 写审计
   router.delete(
     '/plans/:planId/share-links/:linkId',
     auth,

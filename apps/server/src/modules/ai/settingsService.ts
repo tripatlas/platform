@@ -12,7 +12,7 @@ import { decryptScopedSecret, encryptScopedSecret } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { nowIso } from '../../lib/ids.js';
 import type { Logger } from '../../logger.js';
-import type { AiProviderClient, AiRuntimeConfig } from './providers.js';
+import type { AiModelOption, AiProviderClient, AiRuntimeConfig } from './providers.js';
 import {
   AiRepository,
   type PlatformAiConfigRow,
@@ -85,6 +85,18 @@ export interface PlatformAiConfigWriteInput extends AiConfigWriteInput {
   enabled: boolean;
   daily_limit: number;
   max_concurrency: number;
+}
+
+/** 查询可选模型的入参。 */
+export interface AiModelListInput {
+  protocol: string;
+  base_url: string;
+  api_key?: string;
+}
+
+/** 查询可选模型的结果。 */
+export interface AiModelListView {
+  models: AiModelOption[];
 }
 
 /** 连通测试结果（接口始终 200 返回，便于界面展示具体原因）。 */
@@ -234,6 +246,28 @@ function normalizeConfigInput(input: AiConfigWriteInput): {
   };
 }
 
+/** 规范化模型列表查询入参。 */
+function normalizeModelListInput(input: AiModelListInput): { protocol: AiProtocol; baseUrl: string; apiKey?: string } {
+  return {
+    protocol: parseProtocol(input.protocol),
+    baseUrl: normalizeBaseUrl(input.base_url),
+    apiKey: cleanApiKey(input.api_key),
+  };
+}
+
+/** 解析列表查询使用的 Key：优先使用表单临时 Key，否则解密已保存 Key。 */
+function resolveModelListKey(apiKey: string | undefined, savedCiphertext: string | null, secretKey: string, scope: string): string {
+  if (apiKey) return apiKey;
+  if (!savedCiphertext) {
+    throw new AppError(400, 'AI_KEY_MISSING', { field: 'api_key' }, '请先填写 API Key');
+  }
+  const decrypted = decryptScopedSecret(savedCiphertext, secretKey, scope);
+  if (!decrypted) {
+    throw new AppError(409, 'AI_KEY_UNREADABLE', { field: 'api_key' }, '已保存的 API Key 无法解密，请重新填写');
+  }
+  return decrypted;
+}
+
 /* ── 个人配置 ───────────────────────────────────────────── */
 
 /** 读取当前用户的个人 AI 配置。 */
@@ -328,6 +362,28 @@ export async function testUserConfig(
     await deps.ai.updateUserTest(userId, result.ok, result.code, testedAt);
   }
   return { ...result, tested_at: testedAt };
+}
+
+/** 读取个人凭据下可用的模型列表（未填 Key 时复用已保存 Key）。 */
+export async function listUserModels(
+  deps: AiSettingsDeps,
+  userId: string,
+  input: AiModelListInput,
+): Promise<AiModelListView> {
+  const normalized = normalizeModelListInput(input);
+  const existing = await deps.ai.getUserConfig(userId);
+  const apiKey = resolveModelListKey(
+    normalized.apiKey,
+    existing?.api_key_ciphertext ?? null,
+    deps.secretKey,
+    `user_ai:${userId}`,
+  );
+  const models = await deps.provider.listModels({
+    protocol: normalized.protocol,
+    baseUrl: normalized.baseUrl,
+    apiKey,
+  });
+  return { models };
 }
 
 /* ── 平台全局配置 ───────────────────────────────────────── */
@@ -496,6 +552,27 @@ export async function testPlatformConfig(
     requestId: actor.requestId,
   });
   return { ...result, tested_at: testedAt };
+}
+
+/** 读取平台凭据下可用的模型列表（未填 Key 时复用已保存 Key）。 */
+export async function listPlatformModels(
+  deps: AiSettingsDeps,
+  input: AiModelListInput,
+): Promise<AiModelListView> {
+  const normalized = normalizeModelListInput(input);
+  const existing = await deps.ai.getPlatformConfig();
+  const apiKey = resolveModelListKey(
+    normalized.apiKey,
+    existing?.api_key_ciphertext ?? null,
+    deps.secretKey,
+    'platform_ai',
+  );
+  const models = await deps.provider.listModels({
+    protocol: normalized.protocol,
+    baseUrl: normalized.baseUrl,
+    apiKey,
+  });
+  return { models };
 }
 
 /* ── 运行时凭据解析（只在服务端内存使用） ─────────────── */

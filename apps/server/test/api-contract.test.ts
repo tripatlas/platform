@@ -45,8 +45,8 @@ describe('接口契约（服务端接口清单）', () => {
     await harness?.cleanup();
   });
 
-  describe('认证域 A01–A04', () => {
-    it('A01 注册 → 201 {token, user}，重复注册 → 409', async () => {
+  describe('认证域 ', () => {
+    it('注册 → 201 {token, user}，重复注册 → 409', async () => {
       const response = await harness
         .request()
         .post('/api/auth/register')
@@ -63,14 +63,14 @@ describe('接口契约（服务端接口清单）', () => {
       expect((again.body as { error: { code: string } }).error.code).toBe('CONFLICT');
     });
 
-    it('A01 注册缺字段 → 400 VALIDATION_FAILED（字段级）', async () => {
+    it('注册缺字段 → 400 VALIDATION_FAILED（字段级）', async () => {
       const response = await harness.request().post('/api/auth/register').send({ email: 'bad' });
       expect(response.status).toBe(400);
       expect((response.body as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
       expect((response.body as { error: { details: { fields: Record<string, string[]> } } }).error.details.fields).toBeTruthy();
     });
 
-    it('A02 登录 → 200 {token, user}；密码错误 → 401', async () => {
+    it('登录 → 200 {token, user}；密码错误 → 401', async () => {
       const ok = await harness
         .request()
         .post('/api/auth/login')
@@ -86,7 +86,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect((bad.body as { error: { code: string } }).error.code).toBe('UNAUTHORIZED');
     });
 
-    it('A03 登出 → 204，随后同 token 失效', async () => {
+    it('登出 → 204，随后同 token 失效', async () => {
       const login = await harness
         .request()
         .post('/api/auth/login')
@@ -100,7 +100,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(after.status).toBe(401);
     });
 
-    it('A04 GET /api/me → {user, memberships[]}；未登录 → 401', async () => {
+    it('GET /api/me → {user, memberships[]}；未登录 → 401', async () => {
       const response = await harness.request().get('/api/me').set('Authorization', `Bearer ${ownerToken}`);
       expect(response.status).toBe(200);
       expect(response.body['user']['id']).toBe(ownerUserId);
@@ -112,15 +112,15 @@ describe('接口契约（服务端接口清单）', () => {
     });
   });
 
-  describe('计划域 P01–P06 + M06', () => {
-    it('P01 GET /api/plans → 只返回我参与的计划', async () => {
+  describe('计划域 + ', () => {
+    it('GET /api/plans → 只返回我参与的计划', async () => {
       const response = await harness.request().get('/api/plans').set('Authorization', `Bearer ${ownerToken}`);
       expect(response.status).toBe(200);
       const ids = (response.body as { id: string }[]).map((plan) => plan.id);
       expect(ids).toContain(planId);
     });
 
-    it('P03 GET /api/plans/:planId → 200 Plan；非成员 → 403', async () => {
+    it('GET /api/plans/:planId → 200 Plan；非成员 → 403', async () => {
       const ok = await harness.request().get(`/api/plans/${planId}`).set('Authorization', `Bearer ${ownerToken}`);
       expect(ok.status).toBe(200);
       expect(ok.body['id']).toBe(planId);
@@ -134,7 +134,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect((forbidden.body as { error: { code: string } }).error.code).toBe('FORBIDDEN');
     });
 
-    it('P04 PATCH /api/plans/:planId → 200；revision 不匹配 → 409 CONFLICT', async () => {
+    it('PATCH /api/plans/:planId → 200；revision 不匹配 → 409 CONFLICT', async () => {
       const current = await harness.request().get(`/api/plans/${planId}`).set('Authorization', `Bearer ${ownerToken}`);
       const revision = Number(current.body['revision']);
 
@@ -154,7 +154,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect((stale.body as { error: { code: string } }).error.code).toBe('CONFLICT');
     });
 
-    it('P05/P06 删除与恢复计划（软删除 + 回收站）', async () => {
+    it('删除与恢复计划（软删除 + 回收站）', async () => {
       const created = await harness
         .request()
         .post('/api/plans')
@@ -173,7 +173,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(restored.body['deleted_at']).toBeNull();
     });
 
-    it('C14：participant 不能删除整个计划 → 403', async () => {
+    it('plan:delete：participant 不能删除整个计划 → 403', async () => {
       const response = await harness
         .request()
         .delete(`/api/plans/${planId}`)
@@ -182,7 +182,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect((response.body as { error: { details: { capability: string } } }).error.details.capability).toBe('plan:delete');
     });
 
-    it('M06 转移所有权：participant 被拒 → 403；owner 可转移', async () => {
+    it('转移所有权：participant 被拒 → 403；owner 可转移', async () => {
       const denied = await harness
         .request()
         .post(`/api/plans/${planId}/transfer-ownership`)
@@ -214,8 +214,8 @@ describe('接口契约（服务端接口清单）', () => {
     });
   });
 
-  describe('行程域 I01–I06', () => {
-    it('I03 创建版本（幂等键）→ 201；重复提交返回同一版本', async () => {
+  describe('行程域 ', () => {
+    it('创建版本（幂等键）→ 201；重复提交返回同一版本', async () => {
       const payload = {
         contract_version: '1.0',
         renderer_version: '1.0',
@@ -259,7 +259,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(second.body['id']).toBe(first.body['id']);
     });
 
-    it('I03 导入载荷里的记账域字段被剥离并记录 UNKNOWN_FIELD_IGNORED', async () => {
+    it('导入载荷里的记账域字段被剥离并记录 UNKNOWN_FIELD_IGNORED', async () => {
       const payload = {
         contract_version: '1.0',
         renderer_version: '1.0',
@@ -302,7 +302,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(ignored?.fields).toContain('payer_id');
     });
 
-    it('I03 未知非记账域字段 → 400', async () => {
+    it('未知非记账域字段 → 400', async () => {
       const response = await harness
         .request()
         .post(`/api/plans/${planId}/itinerary/versions`)
@@ -311,7 +311,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.status).toBe(400);
     });
 
-    it('I01/I02/I04/I05 行程读取、激活、删除', async () => {
+    it('行程读取、激活、删除', async () => {
       const created = await harness
         .request()
         .post(`/api/plans/${planId}/itinerary/versions`)
@@ -347,8 +347,8 @@ describe('接口契约（服务端接口清单）', () => {
         });
       const versionId = String(created.body['id']);
 
-      // 新版本即生效（R1：回退也产生新版本，因此「最新 = 生效」，
-      // 不再有「原地激活某个历史版本」的 I04 接口）。
+      // 新版本即生效（回退也产生新版本，因此「最新 = 生效」，
+      // 不再有「原地激活某个历史版本」的 接口）。
       expect(created.body['is_active']).toBe(true);
       expect(created.body['note']).toBeNull();
 
@@ -365,7 +365,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(removed.status).toBe(204);
     });
 
-    it('C03：participant 不能编辑行程 → 403', async () => {
+    it('itinerary:write：participant 不能编辑行程 → 403', async () => {
       const response = await harness
         .request()
         .post(`/api/plans/${planId}/itinerary/versions`)
@@ -375,8 +375,8 @@ describe('接口契约（服务端接口清单）', () => {
     });
   });
 
-  describe('记账域 E01–E08', () => {
-    it('E02 新增账单 → 201，份额总和 === 金额', async () => {
+  describe('记账域 ', () => {
+    it('新增账单 → 201，份额总和 === 金额', async () => {
       const response = await harness
         .request()
         .post(`/api/plans/${planId}/expenses`)
@@ -396,7 +396,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(Object.values(shares).reduce((a, b) => a + b, 0)).toBe(10000);
     });
 
-    it('E02 份额总额不符 → 400 SPLIT_SUM_MISMATCH；无参与者 → 400 SPLIT_NO_PARTICIPANTS', async () => {
+    it('份额总额不符 → 400 SPLIT_SUM_MISMATCH；无参与者 → 400 SPLIT_NO_PARTICIPANTS', async () => {
       const mismatch = await harness
         .request()
         .post(`/api/plans/${planId}/expenses`)
@@ -433,7 +433,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect((noParticipants.body as { error: { code: string } }).error.code).toBe('SPLIT_NO_PARTICIPANTS');
     });
 
-    it('E01/E06/E07/E08 列表、汇总、结算、我的账目', async () => {
+    it('列表、汇总、结算、我的账目', async () => {
       const list = await harness
         .request()
         .get(`/api/plans/${planId}/expenses`)
@@ -463,7 +463,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(mine.body['balances']).toBeDefined();
     });
 
-    it('E07 participant 响应里**不存在** team_total', async () => {
+    it('participant 响应里**不存在** team_total', async () => {
       const response = await harness
         .request()
         .get(`/api/plans/${planId}/settlement`)
@@ -472,7 +472,22 @@ describe('接口契约（服务端接口清单）', () => {
       expect(Object.keys(response.body as Record<string, unknown>)).not.toContain('team_total');
     });
 
-    it('E01 participant 只看到自己的账单（服务端裁剪）', async () => {
+    it('participant 仅可按天查看自己的汇总', async () => {
+      const byDay = await harness
+        .request()
+        .get(`/api/plans/${planId}/expenses/summary?group=day`)
+        .set('Authorization', `Bearer ${memberToken}`);
+      expect(byDay.status).toBe(200);
+      expect(Array.isArray(byDay.body['groups'])).toBe(true);
+
+      const byCategory = await harness
+        .request()
+        .get(`/api/plans/${planId}/expenses/summary?group=category`)
+        .set('Authorization', `Bearer ${memberToken}`);
+      expect(byCategory.status).toBe(403);
+    });
+
+    it('participant 只看到自己的账单（服务端裁剪）', async () => {
       const other = await harness
         .request()
         .post(`/api/plans/${planId}/expenses`)
@@ -499,7 +514,7 @@ describe('接口契约（服务端接口清单）', () => {
       }
     });
 
-    it('C06/C07：participant 不能改/删他人付款的账单 → 403', async () => {
+    it('expense:update/expense:delete：participant 不能改/删他人付款的账单 → 403', async () => {
       const created = await harness
         .request()
         .post(`/api/plans/${planId}/expenses`)
@@ -530,7 +545,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(deleted.status).toBe(403);
     });
 
-    it('E04/E05 删除与恢复账单（软删除）', async () => {
+    it('删除与恢复账单（软删除）', async () => {
       const created = await harness
         .request()
         .post(`/api/plans/${planId}/expenses`)
@@ -561,8 +576,8 @@ describe('接口契约（服务端接口清单）', () => {
     });
   });
 
-  describe('成员域 M01–M05', () => {
-    it('M01 成员列表；participant 看不到联系方式', async () => {
+  describe('成员域 ', () => {
+    it('成员列表；participant 看不到联系方式', async () => {
       const owner = await harness
         .request()
         .get(`/api/plans/${planId}/members`)
@@ -580,7 +595,7 @@ describe('接口契约（服务端接口清单）', () => {
       }
     });
 
-    it('M04 改角色：participant 被拒 → 403；owner 可改', async () => {
+    it('改角色：participant 被拒 → 403；owner 可改', async () => {
       const denied = await harness
         .request()
         .patch(`/api/plans/${planId}/members/${memberMemberId}`)
@@ -603,7 +618,7 @@ describe('接口契约（服务端接口清单）', () => {
         .send({ role: 'participant' });
     });
 
-    it('M04 owner 的角色不可被直接修改', async () => {
+    it('owner 的角色不可被直接修改', async () => {
       const response = await harness
         .request()
         .patch(`/api/plans/${planId}/members/${ownerMemberId}`)
@@ -612,7 +627,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.status).toBe(403);
     });
 
-    it('M05 移除成员 → 204；不可移除 owner', async () => {
+    it('移除成员 → 204；不可移除 owner', async () => {
       const denied = await harness
         .request()
         .delete(`/api/plans/${planId}/members/${ownerMemberId}`)
@@ -621,8 +636,8 @@ describe('接口契约（服务端接口清单）', () => {
     });
   });
 
-  describe('分享域 S01–S03 + S10', () => {
-    it('S01 创建分享链接 → 201，返回明文 token（仅此一次）', async () => {
+  describe('分享域 + ', () => {
+    it('创建分享链接 → 201，返回明文 token（仅此一次）', async () => {
       const response = await harness
         .request()
         .post(`/api/plans/${planId}/share-links`)
@@ -633,7 +648,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.body['url']).toContain('/s/');
     });
 
-    it('S01 密码必须是 4–6 位数字', async () => {
+    it('密码必须是 4–6 位数字', async () => {
       const response = await harness
         .request()
         .post(`/api/plans/${planId}/share-links`)
@@ -642,7 +657,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.status).toBe(400);
     });
 
-    it('S10 带密码的链接：缺密码 → 423；密码错误 → 423；正确 → 200', async () => {
+    it('带密码的链接：缺密码 → 423；密码错误 → 423；正确 → 200', async () => {
       const link = await harness
         .request()
         .post(`/api/plans/${planId}/share-links`)
@@ -661,15 +676,15 @@ describe('接口契约（服务端接口清单）', () => {
       expect(right.status).toBe(200);
     });
 
-    it('S10 未知 token → 404 LINK_NOT_FOUND', async () => {
+    it('未知 token → 404 LINK_NOT_FOUND', async () => {
       const response = await harness.request().get('/api/public/plans/not-a-real-token');
       expect(response.status).toBe(404);
       expect((response.body as { error: { code: string } }).error.code).toBe('LINK_NOT_FOUND');
     });
   });
 
-  describe('同步域 Y01–Y02', () => {
-    it('Y01 push → results[] + server_cursor；重复 push → already_applied', async () => {
+  describe('同步域 ', () => {
+    it('push → results[]；重复 push → already_applied', async () => {
       const mutation = {
         client_mutation_id: 'sync-idem-1',
         entity: 'expense',
@@ -694,7 +709,7 @@ describe('接口契约（服务端接口清单）', () => {
         .send({ mutations: [mutation] });
       expect(first.status).toBe(200);
       expect((first.body['results'] as { status: string }[])[0]?.status).toBe('applied');
-      expect(first.body['server_cursor']).toBeTruthy();
+      expect(first.body['server_cursor']).toBeUndefined();
 
       const second = await harness
         .request()
@@ -704,7 +719,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect((second.body['results'] as { status: string }[])[0]?.status).toBe('already_applied');
     });
 
-    it('Y01 幂等键被别人占用时回 failed（不得回 already_applied 让客户端删掉自己的账）', async () => {
+    it('幂等键被别人占用时回 failed（不得回 already_applied 让客户端删掉自己的账）', async () => {
       // owner 先用自己的键记一笔
       const ownerMutation = {
         client_mutation_id: 'shared-key-1',
@@ -741,7 +756,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(result?.message).toContain('幂等键');
     });
 
-    it('Y01 付款人不是本计划成员 → failed（不得出现幽灵付款人）', async () => {
+    it('付款人不是本计划成员 → failed（不得出现幽灵付款人）', async () => {
       const response = await harness
         .request()
         .post('/api/sync/push')
@@ -771,7 +786,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(result?.message).toContain('付款人');
     });
 
-    it('Y01 金额非安全整数 → failed（同步通道与 REST 路由同口径）', async () => {
+    it('金额非安全整数 → failed（同步通道与 REST 路由同口径）', async () => {
       const response = await harness
         .request()
         .post('/api/sync/push')
@@ -801,7 +816,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(result?.message).toContain('安全整数');
     });
 
-    it('Y02 pull 游标 = 本批最后一条变更的时间（不是「现在」，否则会永久漏拉）', async () => {
+    it('pull 游标编码本批最后一条变更的 (updated_at, id, entity)，续拉不重复', async () => {
       // 先造一条变更
       await harness
         .request()
@@ -830,20 +845,27 @@ describe('接口契约（服务端接口清单）', () => {
 
       const response = await harness
         .request()
-        .get('/api/sync/pull?since=1970-01-01T00:00:00.000Z')
+        .get('/api/sync/pull')
         .set('Authorization', `Bearer ${ownerToken}`);
 
       const changes = response.body['changes'] as { updated_at: string }[];
       expect(changes.length).toBeGreaterThan(0);
-      // 游标必须等于最后一条的 updated_at；若等于 nowIso，下次 `> cursor` 会跳过
-      // 查询之后、取时间之前提交的变更。
-      expect(response.body['server_cursor']).toBe(changes[changes.length - 1]?.updated_at);
+      const cursor = String(response.body['server_cursor']);
+      expect(cursor.startsWith('v2.')).toBe(true);
+
+      const next = await harness
+        .request()
+        .get(`/api/sync/pull?since=${encodeURIComponent(cursor)}`)
+        .set('Authorization', `Bearer ${ownerToken}`);
+      expect(next.status).toBe(200);
+      expect(next.body['changes']).toEqual([]);
+      expect(next.body['server_cursor']).toBe(cursor);
     });
 
-    it('Y02 pull → changes[] + server_cursor；只返回自己可见范围', async () => {
+    it('pull → changes[] + server_cursor；只返回自己可见范围', async () => {
       const response = await harness
         .request()
-        .get('/api/sync/pull?since=1970-01-01T00:00:00.000Z')
+        .get('/api/sync/pull?since=unsupported-old-cursor')
         .set('Authorization', `Bearer ${ownerToken}`);
       expect(response.status).toBe(200);
       expect(Array.isArray(response.body['changes'])).toBe(true);
@@ -851,7 +873,7 @@ describe('接口契约（服务端接口清单）', () => {
     });
   });
 
-  describe('平台治理 A10–A19', () => {
+  describe('平台治理 ', () => {
     let adminToken: string;
     let adminUserId: string;
 
@@ -862,7 +884,7 @@ describe('接口契约（服务端接口清单）', () => {
       adminUserId = admin.userId;
     });
 
-    it('A10/A11/A12 缺分页参数 → 400 PAGINATION_REQUIRED；pageSize>100 → 400 PAGE_SIZE_EXCEEDED', async () => {
+    it('缺分页参数 → 400 PAGINATION_REQUIRED；pageSize>100 → 400 PAGE_SIZE_EXCEEDED', async () => {
       for (const path of ['/api/admin/plans', '/api/admin/users', '/api/admin/audit-logs']) {
         const missing = await harness.request().get(path).set('Authorization', `Bearer ${adminToken}`);
         expect(missing.status, `${path} 缺分页`).toBe(400);
@@ -877,7 +899,7 @@ describe('接口契约（服务端接口清单）', () => {
       }
     });
 
-    it('A10 平台计划列表 → 摘要字段 + 分页信息', async () => {
+    it('平台计划列表 → 摘要字段 + 分页信息', async () => {
       const response = await harness
         .request()
         .get('/api/admin/plans?page=1&pageSize=10')
@@ -893,7 +915,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(serialized).not.toContain('password_hash');
     });
 
-    it('A11 平台用户列表 → 邮箱/手机号脱敏', async () => {
+    it('平台用户列表 → 邮箱/手机号脱敏', async () => {
       const response = await harness
         .request()
         .get('/api/admin/users?page=1&pageSize=10')
@@ -907,7 +929,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(JSON.stringify(response.body)).not.toContain('owner@example.com');
     });
 
-    it('A12 审计日志列表 → 只读', async () => {
+    it('审计日志列表 → 只读', async () => {
       const response = await harness
         .request()
         .get('/api/admin/audit-logs?page=1&pageSize=10')
@@ -924,7 +946,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.status).toBe(200);
     });
 
-    it('A13/A14 封禁与解封（不能禁自己）', async () => {
+    it('封禁与解封（不能禁自己）', async () => {
       const target = await registerUser(harness, 'to-ban@example.com', 'password-123', '待封禁用户');
       const selfBan = await harness
         .request()
@@ -949,7 +971,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(unban.body['status']).toBe('active');
     });
 
-    it('A13 缺 reason → 400', async () => {
+    it('缺 reason → 400', async () => {
       const target = await registerUser(harness, 'no-reason@example.com', 'password-123', '无理由');
       const response = await harness
         .request()
@@ -959,7 +981,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.status).toBe(400);
     });
 
-    it('A15 密码重置 → 审计不含口令信息', async () => {
+    it('密码重置 → 审计不含口令信息', async () => {
       const target = await registerUser(harness, 'reset@example.com', 'password-123', '重置目标');
       const response = await harness
         .request()
@@ -971,7 +993,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.body['expires_in']).toBe(1800);
     });
 
-    it('A16 授予超管（不能自助提权）', async () => {
+    it('授予超管（不能自助提权）', async () => {
       const target = await registerUser(harness, 'grant@example.com', 'password-123', '被授予者');
       const response = await harness
         .request()
@@ -982,7 +1004,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.body['platform_role']).toBe('super_admin');
     });
 
-    it('A19 新增治理标记 → 只新增标记，不改原数据', async () => {
+    it('新增治理标记 → 只新增标记，不改原数据', async () => {
       const response = await harness
         .request()
         .post(`/api/admin/plans/${planId}/flags`)
@@ -992,7 +1014,7 @@ describe('接口契约（服务端接口清单）', () => {
       expect(response.body['flag']).toBe('under_review');
     });
 
-    it('A18 平台计划详情 → 只读', async () => {
+    it('平台计划详情 → 只读', async () => {
       const response = await harness
         .request()
         .get(`/api/admin/plans/${planId}`)

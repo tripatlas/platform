@@ -1,10 +1,10 @@
 /**
- * R5 · 取材出口（`/plan/:planId/ai.txt`）与通道分级（`/api/plans/:id/ai-channels`）。
+ * 取材出口（`/plan/:planId/ai.txt`）与通道分级（`/api/plans/:id/ai-channels`）。
  * ---------------------------------------------------------------
  * 验收口径：
  * - `renderAiTxt` 是**纯函数**：标题 / 每天 / 餐食 / 交通 / 预算 / 提醒齐全；
  * - 输出是**纯文本**（无 HTML 壳）、**永不含账目与成员姓名**；
- * - 鉴权三条路径：登录 C01 直读、`?share=` 只读、无凭证 401；失效令牌 404；
+ * - 鉴权三条路径：登录 itinerary:read 直读、`?share=` 只读、无凭证 401；失效令牌 404；
  * - 通道分级：未配置 → 最低档不可用；临时配置后可用（测完还原）。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -74,7 +74,7 @@ function buildTrip(): Record<string, unknown> {
 /** 通道文案的界面红线（禁用词）。 */
 const FORBIDDEN_WORDS = ['MCP', '连接器', 'Action', 'L0', 'L1', 'L2', 'L3', 'P1', 'P2', 'P3', '契约包', '降级通道'];
 
-describe('R5 · 机器可读纯文本视图（纯函数）', () => {
+describe('机器可读纯文本视图（纯函数）', () => {
   it('三天 fixture → 标题 / 每天 / 餐食 / 交通 / 预算 / 提醒齐全', () => {
     const phases: Phase[] = [
       { id: 'ph1', name: '大理 2 晚', city: '大理', start_day_no: 1, end_day_no: 3, nights: 2, source: 'auto_derived' },
@@ -125,7 +125,7 @@ describe('R5 · 机器可读纯文本视图（纯函数）', () => {
   });
 });
 
-describe('R5 · GET /plan/:planId/ai.txt', () => {
+describe('GET /plan/:planId/ai.txt', () => {
   let harness: Harness;
   let ownerToken: string;
   let planId: string;
@@ -149,7 +149,7 @@ describe('R5 · GET /plan/:planId/ai.txt', () => {
     await harness?.cleanup();
   });
 
-  it('已登录且具备 C01 → 200 text/plain 纯文本', async () => {
+  it('已登录且具备 itinerary:read → 200 text/plain 纯文本', async () => {
     const response = await harness
       .request()
       .get(`/plan/${planId}/ai.txt`)
@@ -207,7 +207,7 @@ describe('R5 · GET /plan/:planId/ai.txt', () => {
   });
 });
 
-describe('R7 · GET /api/plans/:planId/ai-channels', () => {
+describe('GET /api/plans/:planId/ai-channels', () => {
   let harness: Harness;
   let ownerToken: string;
   let planId: string;

@@ -1,9 +1,9 @@
 /**
- * R3 · 草稿与提案。
+ * 草稿与提案。
  * ---------------------------------------------------------------
  * 验收口径：
  * - **草稿永不写真源**：创建 / 打回都不产生 `itinerary_versions` 行 → 不进版本列表、
- *   不出现在分享页、不影响任何现有读取路径；
+ * 不出现在分享页、不影响任何现有读取路径；
  * - 采纳 = 落一个**新版本**（`source = 'ai'`，`note` 记基准版本）；
  * - 基准版本落后 → 允许采纳但响应带 `conflict`；基准版本超前 → 409；
  * - 打回保留草稿（可再采纳）；过期草稿读取 200 + `expired: true`，写操作 410；
@@ -71,7 +71,7 @@ function dayOf(payload: Record<string, unknown>, dayNo: number): Record<string, 
   return day;
 }
 
-describe('R3 · 草稿与提案', () => {
+describe('草稿与提案', () => {
   let harness: Harness;
   let ownerToken: string;
   let participantToken: string;
@@ -130,7 +130,7 @@ function activeIdOf(view: Record<string, unknown>): unknown {
     return response.body as Record<string, unknown>;
   }
 
-  it('创建草稿不写版本列表（R3 核心不变量）', async () => {
+  it('创建草稿不写版本列表（核心不变量）', async () => {
     const { planId } = await planWithVersion();
     const before = await readItinerary(planId);
     expect(before['versions']).toHaveLength(1);
@@ -384,7 +384,7 @@ function activeIdOf(view: Record<string, unknown>): unknown {
     expect(impact['budget_changed']).toBe(false);
   });
 
-  it('participant 不能建草稿 / 不能采纳 → 403（C03）', async () => {
+  it('participant 不能建草稿 / 不能采纳 → 403（itinerary:write）', async () => {
     const { planId } = await planWithVersion();
     const invitation = await harness
       .request()
