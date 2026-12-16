@@ -10,7 +10,6 @@
  * 服务端**不重新实现**一套分摊算法。
  */
 import {
-  normalizeCostCategory,
   splitByAmount,
   splitByRatio,
   splitEqual,
@@ -219,7 +218,7 @@ export async function createExpense(
       occurredOn: input.occurred_on,
       phaseId: input.phase_id ?? null,
       phaseAuto: input.phase_auto ?? true,
-      category: normalizeCostCategory(input.category),
+      category: input.category,
       paymentMethod: input.payment_method,
       payerId: input.payer_id,
       amount: input.amount,
@@ -691,8 +690,7 @@ function sanitizeExpensePatch(patch: Record<string, unknown>): Record<string, un
     const value = patch[key];
     if (value !== undefined) {
       if (typeof value !== 'string' || value.length === 0) fail(key, '必须是字符串');
-      // 旧客户端的「交通」等历史类别归一为统一费用类别。
-      clean[key] = key === 'category' ? normalizeCostCategory(value) : value;
+      clean[key] = value;
     }
   }
   const splitMode = patch['split_mode'];

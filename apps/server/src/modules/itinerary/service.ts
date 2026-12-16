@@ -4,7 +4,7 @@
  * 【行程域 ≠ 记账域】导入只覆盖行程域；账单永不被导入影响（上传 HTML 与 App 数据的双向同步（谁是真源））。
  * 【幂等】 接受 `client_mutation_id`，重复提交返回首次结果。
  */
-import { CONTRACT_VERSION, RENDERER_VERSION, upgradeTripData } from '@tripatlas/shared';
+import { CONTRACT_VERSION, RENDERER_VERSION } from '@tripatlas/shared';
 import { normalizeTripCrs, type CrsPlaceLike } from '@tripatlas/shared/geo';
 import { derivePhasesForTrip } from '@tripatlas/shared/parser';
 import type { Phase, TripData } from '@tripatlas/shared';
@@ -131,9 +131,7 @@ export async function getItinerary(deps: ItineraryServiceDeps, planId: string): 
   return {
     versions,
     active: activeRow ? toVersionSummary(activeRow) : null,
-    data: activeRow
-      ? upgradeTripData(parseJson<Record<string, unknown>>(activeRow.data_json, {}))
-      : null,
+    data: activeRow ? parseJson<Record<string, unknown>>(activeRow.data_json, {}) : null,
     phases: activeRow ? parseJson<Phase[]>(activeRow.phases_json, []) : [],
   };
 }
@@ -154,7 +152,7 @@ export async function getVersion(
   if (!row) throw AppError.notFound('行程版本不存在');
   return {
     ...toVersionSummary(row),
-    data: upgradeTripData(parseJson<Record<string, unknown>>(row.data_json, {})),
+    data: parseJson<Record<string, unknown>>(row.data_json, {}),
     phases: parseJson<Phase[]>(row.phases_json, []),
     import_report: parseJson<unknown>(row.import_report_json, null),
   };
@@ -190,9 +188,8 @@ export async function createVersion(
     );
   }
 
-  // 入口一次 CRS 归一化：显式 WGS-84 的坐标转成 GCJ-02，其余原样（不按范围猜测）；
-  // 同步升级到当前数据契约（补预算项 id、对齐版本号）。
-  const payload = upgradeTripData(normalizeTripPayloadCrs(sanitized));
+  // 入口一次 CRS 归一化：显式 WGS-84 的坐标转成 GCJ-02，其余原样（不按范围猜测）。
+  const payload = normalizeTripPayloadCrs(sanitized);
   const data = payload as unknown as TripData;
   const phases = safeDerivePhases(data);
   const fingerprint = `sha256:${sha256(canonicalJson(payload))}`;

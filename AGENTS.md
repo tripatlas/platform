@@ -86,8 +86,8 @@ npm run dev && npm test && npm run build
   默认带出节点分类与绑定预算项、切换分类同步预算项；当天视角默认不自动关联预算项；账单 / 节点归集按
   `live.resolveExpenseAttribution()` 有效归属，节点小计只收有效类别匹配节点默认类别的账单；
   面板内可改分类 / 删除已记账单；按钮与小计绝对定位在固定槽位，不挤压卡片正文，
-  本地 UI 态键 `tripatlas.live.<planId>`）。「编辑行程」入口挂在行程面板顶部独立一行 `#trip-actions`
-  宿主槽位（随行程面板隐藏，不占 Tab 行与日期筛选行；`TripSurface` 重建 innerHTML 时保留并回插槽位节点，
+  本地 UI 态键 `tripatlas.live.<planId>`）。「编辑行程」入口挂在吸顶头部日期筛选下方 `#trip-actions`
+  宿主槽位（随行程子 Tab 显示/隐藏，滚到晚上节点时就地编辑仍够得着；`TripSurface` 重建 innerHTML 时保留并回插槽位节点，
   完成编辑一次点击生效），「和 AI 改」入口在 `PlanDetailPage` 页头「导入」旁。
   逐笔账单由 `src/lib/expenseActuals.ts` 在宿主侧准备成 `CostActuals`（整数分）后经
   `TripSurface.actuals` 注入渲染器，内嵌进预算明细行（未关联的进「当天其他记账」，日期外的进
