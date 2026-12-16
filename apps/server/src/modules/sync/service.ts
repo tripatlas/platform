@@ -251,6 +251,12 @@ async function applyOne(
         ...(typeof p['related_expense_id'] === 'string' || p['related_expense_id'] === null
           ? { related_expense_id: p['related_expense_id'] as string | null }
           : {}),
+        ...(typeof p['budget_item_id'] === 'string' || p['budget_item_id'] === null
+          ? { budget_item_id: p['budget_item_id'] as string | null }
+          : {}),
+        ...(typeof p['node_key'] === 'string' || p['node_key'] === null
+          ? { node_key: p['node_key'] as string | null }
+          : {}),
       });
       return { client_mutation_id: mutation.client_mutation_id, status: 'applied', rev: created.revision };
     }

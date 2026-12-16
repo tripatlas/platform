@@ -49,11 +49,13 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     expect(runtime).toContain('function renderCostSummary');
     expect(runtime).toContain('function renderCostDetail');
     expect(runtime).toContain('function renderCostTypeSummary');
-    // 时段投影 / 费用筛选推导 / 实际列机制必须整条链内联，否则导出页 ReferenceError。
+    expect(runtime).toContain('function renderCostActualSection');
+    // 时段投影 / 费用筛选推导 / 实际记账区块必须整条链内联，否则导出页 ReferenceError。
     expect(runtime).toContain('function planDayNodes');
     expect(runtime).toContain('function costFilterDays');
-    expect(runtime).toContain('function actualOfCategoryInDays');
-    expect(runtime).toContain('function actualTotalText');
+    expect(runtime).toContain('function costFilteredBudget');
+    expect(runtime).toContain('function costFilteredActualEntries');
+    expect(runtime).toContain('function actualSumForItem');
     expect(runtime).toContain('function formatCents');
     expect(exported).not.toContain('实际记账');
     expect(exported).not.toContain('已记账单金额');
@@ -68,7 +70,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     const runtime = extractInlineScript(exported, 'trip-renderer');
 
     const dom = createMiniDom(
-      ['trip-data', 'trip-map-data', 'app', 'daylist', 'costsum', 'costoverviewmeta', 'costdetail', 'costtypesum'],
+      ['trip-data', 'trip-map-data', 'app', 'daylist', 'costsum', 'costoverviewmeta', 'costdetail', 'costtypesum', 'costactual'],
       { 'trip-data': dataJson, 'trip-map-data': mapJson },
     );
 
@@ -80,6 +82,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     const costoverviewmeta = dom.elements.get('costoverviewmeta');
     const costdetail = dom.elements.get('costdetail');
     const costtypesum = dom.elements.get('costtypesum');
+    const costactual = dom.elements.get('costactual');
 
     // 行程 Tab：由数据区 JSON 渲染出来
     expect(daylist?.innerHTML).toContain('5/1 · 青川 → 云岭');
@@ -89,10 +92,10 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     expect(costsum?.innerHTML).toContain('¥24,520');
     expect(costsum?.innerHTML).toContain('¥19,350');
     expect(costsum?.innerHTML).toContain('¥6,450');
-    expect(costoverviewmeta?.innerHTML).toContain('当前筛选 <b>38</b> 项');
-    expect(costdetail?.innerHTML).toContain('机票 · D1');
-    expect(costdetail?.innerHTML).not.toContain('class="sum"');
-    expect(costtypesum?.innerHTML).not.toContain('class="sum"');
+    expect(costoverviewmeta?.innerHTML).toContain('预算项 <b>38</b> 项');
+    expect(costdetail?.innerHTML).toContain('costday');
+    expect(costdetail?.innerHTML).toContain('预算均价');
+    expect(costactual?.innerHTML ?? '').toBe('');
     // 地图数据以事件方式交给前端 MapView（不含 SDK 逻辑）
     expect(dom.window.__TRIP_MAP_DATA__).toBeDefined();
   });
@@ -104,7 +107,7 @@ describe('G2 · 导出 HTML 自包含（不依赖任何外部 JS）', () => {
     payload.trip.title = 'AI 改过的标题';
 
     const dom = createMiniDom(
-      ['trip-data', 'trip-map-data', 'app', 'daylist', 'costsum', 'costdetail', 'costtypesum'],
+      ['trip-data', 'trip-map-data', 'app', 'daylist', 'costsum', 'costdetail', 'costtypesum', 'costactual'],
       { 'trip-data': JSON.stringify(payload), 'trip-map-data': extractScriptContent(exported, 'trip-map-data') },
     );
     runScript(runtime, dom);

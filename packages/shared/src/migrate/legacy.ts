@@ -431,6 +431,7 @@ export function migrateLegacyToTripData(
     }
     const category: BudgetCategory = raw.t;
     const item: BudgetItem = {
+      id: `b${budgetItems.length + 1}`,
       day_no: raw.d,
       category,
       item: raw.item ?? '',

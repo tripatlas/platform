@@ -249,10 +249,6 @@ export function TripSurface({
     const nextSide = host.querySelector<HTMLElement>('#side');
     if (nextSide && sideScrollRef.current > 0) nextSide.scrollTop = sideScrollRef.current;
 
-    // 2.5) 挂载后给 DOM 打稳定锚点（data-eid），并在渲染器重渲染后自动重打。
-    // 就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上，本组件只负责"锚点可靠"。
-    const detachAnchors = annotateEditableAnchors(host, data);
-
     // 3) 折叠态镜像：渲染器把状态写在 `document.body.collapsed` 上。
     const cleanupMirror = mirrorBodyClass(host);
 
@@ -262,6 +258,11 @@ export function TripSurface({
       actuals,
     });
     actualsKeyRef.current = JSON.stringify(actuals ?? null);
+
+    // 4.5) 运行时首次 paint 之后再给 DOM 打稳定锚点（data-eid），并在后续重渲染后自动重打。
+    // 就地编辑交互由页面（`ItineraryTab`）挂到这些锚点上，本组件只负责"锚点可靠"；
+    // 顺序不能反：boot 会重画 #daylist，先打标会被这次重画清掉。
+    const detachAnchors = annotateEditableAnchors(host, data);
 
     // 5) 取出地图数据并清空地图占位（地图由 MapView 接管）。
     const mapScript = host.querySelector('#trip-map-data');
@@ -303,6 +304,10 @@ export function TripSurface({
     const key = JSON.stringify(actuals ?? null);
     if (actualsKeyRef.current === key) return;
     actualsKeyRef.current = key;
+    // 运行时脚本若尚未安装（异步执行 / 自动启动路径），把最新数据同步到启动参数里，
+    // 让 auto-boot 拿到的是最新值而不是挂载瞬间的旧值。
+    const boot = (host as TripHostWithBoot).__tripBoot;
+    if (boot) boot.actuals = actuals ?? null;
     setTripRuntimeActuals(host, actuals ?? null);
   }, [actuals, targetRef, artifacts.fragment]);
 

@@ -30,6 +30,8 @@ export interface ExpenseRow extends Row {
   note: string | null;
   receipts_json: string | null;
   related_expense_id: string | null;
+  budget_item_id: string | null;
+  node_key: string | null;
   revision: number;
   field_versions_json: string;
   deleted_at: string | null;
@@ -165,14 +167,17 @@ export class ExpenseRepository {
     note: string | null;
     receipts: string[];
     relatedExpenseId: string | null;
+    budgetItemId: string | null;
+    nodeKey: string | null;
     createdAt: string;
   }): Promise<void> {
     await this.db.exec(
       `INSERT INTO expenses (id, plan_id, occurred_on, phase_id, phase_auto, category, payment_method,
                             payer_id, amount, amount_cny, currency, fx_rate, unit_basis, unit_price,
                             quantity, split_mode, participants_json, shares_json, note, receipts_json,
-                            related_expense_id, revision, field_versions_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
+                            related_expense_id, budget_item_id, node_key, revision, field_versions_json,
+                            created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
       [
         input.id,
         input.planId,
@@ -195,6 +200,8 @@ export class ExpenseRepository {
         input.note,
         JSON.stringify(input.receipts),
         input.relatedExpenseId,
+        input.budgetItemId,
+        input.nodeKey,
         input.createdAt,
         input.createdAt,
       ],
@@ -228,6 +235,8 @@ export class ExpenseRepository {
       split_mode: 'split_mode',
       note: 'note',
       related_expense_id: 'related_expense_id',
+      budget_item_id: 'budget_item_id',
+      node_key: 'node_key',
     };
 
     for (const [key, column] of Object.entries(mapping)) {

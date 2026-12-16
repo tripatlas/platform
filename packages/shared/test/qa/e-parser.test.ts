@@ -242,8 +242,8 @@ describe('QA-E · L2：孤儿口碑 → 预检面板（两条必须写死的差�
 describe('QA-E · L3：拒绝导入 + 3 条下一步（AI 产出质量不可控时的容错与校验策略 L3 行）', () => {
   it('数据区 JSON 语法错误 → L3', () => {
     const broken = exportContractPackage(referenceTrip()).replace(
-      /"contract_version": "1.0"/,
-      '"contract_version": "1.0",,',
+      /"contract_version":\s*"[^"]+"/,
+      '"contract_version": "2.0",,',
     );
     const result = parseImport(broken);
     expect(result.level).toBe('L3');

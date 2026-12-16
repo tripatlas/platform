@@ -75,7 +75,9 @@ describe('编辑权限（itinerary:write）', () => {
     fireEvent.click(textHostOfEid(container, 'day:1:slot:morning'));
     expect(screen.queryByTestId(TEXT_INPUT_TESTID)).toBeNull();
     expect(screen.queryAllByTestId(ADD_PLACE_TESTID)).toHaveLength(0);
-    expect(screen.getByTestId('itinerary-readonly-hint')).toBeTruthy();
+    expect(screen.queryByTestId('itinerary-readonly-hint')).toBeNull();
+    // 编辑入口挂在行程子 Tab 吸顶头部的宿主槽位里（不再有独立提示条）。
+    expect(container.querySelector('#trip-actions [data-testid="itinerary-edit-toggle"]')).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('itinerary-edit-toggle'));
     fireEvent.click(textHostOfEid(container, 'day:1:slot:morning'));

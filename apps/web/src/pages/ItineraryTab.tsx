@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import Button from '@mui/material/Button';
 import {
@@ -36,7 +37,6 @@ import {
 import { TripSurface, type TripNodeDetail } from '../components/TripSurface';
 import { RecordOverlay } from '../components/RecordOverlay';
 import { PlaceDetailPanel } from '../components/PlaceDetailPanel';
-import { AiDrawer } from '../components/AiDrawer';
 import { PendingDrafts } from '../components/PendingDrafts';
 import { Icon } from '../components/Icon';
 import { useTripShell, type TripShell } from '../hooks/useTripShell';
@@ -129,25 +129,28 @@ export function ItineraryTab({
     canRecord,
     ...(permissions.myMemberId ? { myMemberId: permissions.myMemberId } : {}),
   });
-  /** 「实际记账」列的数据（宿主注入；导出 / 分享不传 → 产物里连列名都不出现）。 */
+  /** 「实际记账」区块的数据（宿主注入；导出 / 分享不传 → 产物里连区块都不出现）。 */
   const actuals = useMemo(
-    () => buildCostActualsForTrip(tripData, live.expenses),
-    [tripData, live.expenses],
+    () => buildCostActualsForTrip(tripData, live.expenses, live.members),
+    [tripData, live.expenses, live.members],
   );
 
-  /** 「和 AI 改」抽屉开合（取材需 itinerary:read，不跳页）。 */
-  const [aiOpen, setAiOpen] = useState(false);
-
   /**
-   * 「记一笔」叠加层的挂载点（= `TripSurface` 的宿主元素）。
+   * 宿主挂载点（每次渲染后重新解析）：
+   * - `tripHost`：「记一笔」叠加层的宿主元素（= `TripSurface` 的宿主）；
+   * - `actionSlot`：渲染器行程子 Tab 吸顶头部的编辑入口槽位 `#trip-actions`。
    *
-   * 【为什么用 state 存 ref 的值】宿主元素在首帧渲染后才由 `TripSurface` 挂上，
-   * ref 变化不触发重渲染，叠加层就永远拿不到它。这里每次渲染后同步一次
-   * （值相同则 React 自动 bail out，不会循环）。
+   * 【为什么用 state 存 ref 的值】宿主 DOM 在首帧渲染后才由 `TripSurface` 挂上，
+   * 且编辑时数据一变 `host.innerHTML` 会整体替换、槽位元素随之重建；
+   * ref 变化不触发重渲染，所以每次渲染后同步一次（值相同则 React 自动 bail out）。
    */
   const [tripHost, setTripHost] = useState<HTMLElement | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    setTripHost(shell.hostRef.current ?? null);
+    const host = shell.hostRef.current ?? null;
+    setTripHost(host);
+    const slot = host?.querySelector<HTMLElement>('#trip-actions') ?? null;
+    setActionSlot((prev) => (prev === slot ? prev : slot));
   });
 
   /** 点中某个行程节点：把定位挪过去（界面由叠加层自己画）。 */
@@ -303,120 +306,80 @@ export function ItineraryTab({
   };
 
   /**
-   * 「和 AI 改」入口按钮（取材需 itinerary:read，编辑需 itinerary:write）。
-   *
-   * 同一个按钮只渲染一处：有 itinerary:write 时放进编辑工具条；只有 itinerary:read 时
-   * 单独给一条轻量工具条 —— 这样所有成员都能取材，且不会出现两个同 testid 的按钮。
+   * 行程子 Tab 内的编辑入口（挂在渲染器吸顶头部的 `#trip-actions` 槽位）：
+   * 只在「行程」子 Tab 可见，切到「费用 / 总览与提醒」自动隐藏；
+   * 导出 / 分享没有该槽位内容，不出现任何编辑字样。
    */
-  const canMakeMaterial = permissions.can('itinerary:read');
-  const aiButton = canMakeMaterial ? (
-    <Button
-      size="small"
-      variant="outlined"
-      data-testid="ai-drawer-open"
-      onClick={() => setAiOpen(true)}
-    >
-      和 AI 改
-    </Button>
-  ) : null;
+  const editControls =
+    canWrite && actionSlot
+      ? createPortal(
+          <span className="ta-editbar" data-testid="itinerary-edit-bar">
+            <Button
+              size="small"
+              variant={editMode ? 'contained' : 'outlined'}
+              startIcon={<Icon name={editMode ? 'check' : 'pencil'} size={15} />}
+              data-testid="itinerary-edit-toggle"
+              aria-pressed={editMode}
+              onClick={handleToggleEdit}
+              disabled={editing.saving}
+              sx={{ minHeight: 27, py: 0.125, px: 1, fontSize: 12 }}
+            >
+              {editMode ? '完成编辑' : '编辑行程'}
+            </Button>
+            {editing.dirty ? (
+              <span className="ta-editbar__status" data-testid="itinerary-edit-dirty">
+                未保存的改动 · 30 秒后合并为一个版本
+              </span>
+            ) : null}
+            {editing.error !== '' ? (
+              <span className="ta-editbar__status ta-editbar__status--error">
+                <span data-testid="itinerary-edit-error">{editing.error}</span>
+                {editing.canRetry ? (
+                  <Button
+                    size="small"
+                    variant="text"
+                    data-testid="itinerary-edit-retry"
+                    onClick={() => {
+                      void editingRef.current.retry();
+                    }}
+                    sx={{ minHeight: 24, py: 0, px: 0.5, fontSize: 12 }}
+                  >
+                    重试
+                  </Button>
+                ) : null}
+              </span>
+            ) : null}
+            {!editing.dirty && editing.error === '' && savedNo !== undefined ? (
+              <span className="ta-editbar__status" data-testid="itinerary-edit-saved">
+                已保存 v{savedNo}
+              </span>
+            ) : null}
+            {!editing.dirty && editing.canUndo ? (
+              <Button
+                size="small"
+                variant="text"
+                data-testid="itinerary-edit-undo"
+                onClick={() => {
+                  void editingRef.current.undo();
+                }}
+                sx={{ minHeight: 24, py: 0, px: 0.5, fontSize: 12 }}
+              >
+                撤销
+              </Button>
+            ) : null}
+            {editing.saving ? (
+              <span className="ta-editbar__status" data-testid="itinerary-edit-saving">
+                正在保存…
+              </span>
+            ) : null}
+          </span>,
+          actionSlot,
+        )
+      : null;
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {canWrite ? (
-        <div
-          data-testid="itinerary-edit-bar"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            padding: '6px 10px',
-            fontSize: 12,
-            borderBottom: '1px solid rgba(0,0,0,0.08)',
-          }}
-        >
-          <Button
-            size="small"
-            variant={editMode ? 'contained' : 'outlined'}
-            startIcon={<Icon name={editMode ? 'check' : 'pencil'} size={15} />}
-            data-testid="itinerary-edit-toggle"
-            aria-pressed={editMode}
-            onClick={handleToggleEdit}
-            disabled={editing.saving}
-            sx={{ minHeight: 30, py: 0.25, px: 1.25, fontSize: 12 }}
-          >
-            {editMode ? '完成编辑' : '编辑行程'}
-          </Button>
-          {!editMode ? (
-            <span className="ta-muted" data-testid="itinerary-readonly-hint">
-              只读查看 · 点击「编辑行程」后可修改
-            </span>
-          ) : null}
-          {editing.dirty ? (
-            <span data-testid="itinerary-edit-dirty" style={{ opacity: 0.75 }}>
-              未保存的改动 · 30 秒后合并为一个版本
-            </span>
-          ) : null}
-          {editing.error !== '' ? (
-            <>
-              <span data-testid="itinerary-edit-error" style={{ color: '#c62828' }}>
-                {editing.error}
-              </span>
-              {editing.canRetry ? (
-                <Button
-                  size="small"
-                  variant="text"
-                  data-testid="itinerary-edit-retry"
-                  onClick={() => {
-                    void editingRef.current.retry();
-                  }}
-                >
-                  重试
-                </Button>
-              ) : null}
-            </>
-          ) : null}
-          {!editing.dirty && editing.error === '' && savedNo !== undefined ? (
-            <span data-testid="itinerary-edit-saved" style={{ opacity: 0.75 }}>
-              已保存 v{savedNo}
-            </span>
-          ) : null}
-          {!editing.dirty && editing.canUndo ? (
-            <Button
-              size="small"
-              variant="text"
-              data-testid="itinerary-edit-undo"
-              onClick={() => {
-                void editingRef.current.undo();
-              }}
-            >
-              撤销
-            </Button>
-          ) : null}
-          {editing.saving ? (
-            <span data-testid="itinerary-edit-saving" style={{ opacity: 0.6 }}>
-              正在保存…
-            </span>
-          ) : null}
-          {aiButton ? <span style={{ marginLeft: 'auto' }}>{aiButton}</span> : null}
-        </div>
-      ) : null}
-
-      {/* 只读成员（无 itinerary:write）仍需要单独一条工具条，保证取材入口可见。 */}
-      {!canWrite && aiButton ? (
-        <div
-          data-testid="itinerary-ai-bar"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            padding: '6px 10px',
-            borderBottom: '1px solid rgba(0,0,0,0.08)',
-          }}
-        >
-          {aiButton}
-        </div>
-      ) : null}
+      {editControls}
 
       <PendingDrafts planId={planId} refreshKey={version?.id ?? ''} />
 
@@ -463,17 +426,6 @@ export function ItineraryTab({
           onAttrsChange={handleAttrsChange}
           onRatingChange={handleRatingChange}
           onRemoveFromDay={handleRemoveFromDay}
-        />
-      ) : null}
-
-      {canMakeMaterial ? (
-        <AiDrawer
-          open={aiOpen}
-          onClose={() => setAiOpen(false)}
-          trip={editing.data ?? version.data}
-          planId={planId}
-          baseVersionNo={version.version_no}
-          permissions={permissions}
         />
       ) : null}
     </div>

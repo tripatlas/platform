@@ -14,6 +14,7 @@ import { TripSurface } from '../src/components/TripSurface';
 import { RecordOverlay } from '../src/components/RecordOverlay';
 import { useLiveRecord } from '../src/hooks/useLiveRecord';
 import { buildReferenceTrip } from '../src/data/referenceTrip';
+import { buildCostActualsForTrip } from '../src/lib/expenseActuals';
 
 const store = vi.hoisted(() => ({
   expenses: [] as Expense[],
@@ -105,7 +106,12 @@ function Harness({
   });
   return (
     <div>
-      <TripSurface data={trip} hostRef={hostRef} enableMap={false} />
+      <TripSurface
+        data={trip}
+        hostRef={hostRef}
+        enableMap={false}
+        actuals={buildCostActualsForTrip(trip, live.expenses, live.members)}
+      />
       <RecordOverlay
         host={host}
         trip={trip}
@@ -245,7 +251,7 @@ describe('记一笔 · 三级小计与旧本地键兼容', () => {
 });
 
 describe('记一笔 · 真实点击记账', () => {
-  it('打开面板输入 50 元并提交 → 写入带 [nodeKey] 前缀的 Expense，三级小计同步 +50', async () => {
+  it('打开面板输入 50 元并提交 → 写入带 node_key 的 Expense（备注不再塞前缀），三级小计同步 +50', async () => {
     const repo = await import('../src/data/repository');
     const { container } = render(<Harness trip={trip} />);
 
@@ -272,7 +278,8 @@ describe('记一笔 · 真实点击记账', () => {
     });
     const created = store.expenses[0]!;
     expect(created.amount).toBe(5000);
-    expect(created.note?.startsWith(`[${morningKey}]`)).toBe(true);
+    expect(created.node_key).toBe(morningKey);
+    expect(created.note?.startsWith('[')).toBe(false);
     expect(created.occurred_on).toBe(trip.days[0]!.date);
     expect(created.category).toBe('其他');
 
@@ -283,6 +290,48 @@ describe('记一笔 · 真实点击记账', () => {
       '[data-d="1"] .livegrp[data-live-group="morning"] [data-live-group-sum]',
     );
     expect(groupSum?.textContent).toContain('¥50');
+  });
+
+  it('景点记一笔：默认分类门票、自动推荐同日同类别预算项；保存后在费用面板可见并关联', async () => {
+    const item = trip.budget_items.find(
+      (budget) => budget.day_no === spotNode.day_no && budget.category === '门票',
+    );
+    expect(item?.id).toBeTruthy();
+    const { container } = render(<Harness trip={trip} />);
+
+    const button = await waitFor(() => {
+      const hit = container.querySelector<HTMLButtonElement>(
+        `[data-live-node="${spotNode.key}"] [data-testid="record-button"]`,
+      );
+      expect(hit).not.toBeNull();
+      return hit!;
+    });
+    fireEvent.click(button);
+
+    const select = await waitFor(() => {
+      const hit = container.querySelector<HTMLSelectElement>('[data-testid="record-budget-item"]');
+      expect(hit).not.toBeNull();
+      return hit!;
+    });
+    expect(select.value).toBe(item!.id);
+
+    const amount = container.querySelector<HTMLInputElement>('[data-testid="record-amount"]')!;
+    fireEvent.change(amount, { target: { value: '30' } });
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-testid="record-submit"]')!);
+
+    await waitFor(() => expect(store.expenses.length).toBe(1));
+    expect(store.expenses[0]).toMatchObject({
+      category: '门票',
+      budget_item_id: item!.id,
+      node_key: spotNode.key,
+      amount: 3000,
+    });
+
+    await waitFor(() => {
+      expect(container.querySelector('#costactual')?.textContent).toContain('¥30');
+    });
+    expect(container.querySelector('#costdetail')?.textContent).toContain('已记 ¥30');
+    expect(container.querySelector('#costactual')?.textContent).toContain('关联预算：门票');
   });
 
   it('当天视角的手写账单不带节点前缀，只进当天合计', async () => {

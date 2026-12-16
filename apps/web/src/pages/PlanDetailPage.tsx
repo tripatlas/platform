@@ -35,6 +35,7 @@ import {
 import { copyText } from '../lib/clipboard';
 import { isMapConfigured } from '../lib/mapAdapter';
 import { Icon } from '../components/Icon';
+import { AiDrawer } from '../components/AiDrawer';
 import { VersionSwitcher } from '../components/VersionSwitcher';
 import { ItineraryTab } from './ItineraryTab';
 import { ExpenseTab } from './ExpenseTab';
@@ -54,6 +55,8 @@ export function PlanDetailPage(): JSX.Element {
   const [shareMenuAnchor, setShareMenuAnchor] = useState<HTMLElement | null>(null);
   /** 复制结果的即时回显（成功 / 失败原因）。 */
   const [shareNotice, setShareNotice] = useState('');
+  /** 「和 AI 改」抽屉开合（入口在页头「导入」旁；只读成员也能取材）。 */
+  const [aiOpen, setAiOpen] = useState(false);
 
   const { data: plan, loading, error: planError, reload: reloadPlan } = useAsyncData<Plan | undefined>(
     () => (planId ? getPlan(planId) : Promise.resolve(undefined)),
@@ -202,6 +205,16 @@ export function PlanDetailPage(): JSX.Element {
               导入
             </Button>
           ) : null}
+          {tab === 'itinerary' && version && permissions.can('itinerary:read') ? (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => setAiOpen(true)}
+              data-testid="ai-drawer-open"
+            >
+              和 AI 改
+            </Button>
+          ) : null}
           {/*
             「分享」菜单里**只有**「复制分享链接」一项。
             按钮对所有可导出成员可见；创建与撤销分享链接由 share:manage 能力决定，
@@ -324,6 +337,17 @@ export function PlanDetailPage(): JSX.Element {
         ) : null}
         {tab === 'team' ? <TeamTab planId={planId} permissions={permissions} /> : null}
       </div>
+
+      {tab === 'itinerary' && version && permissions.can('itinerary:read') ? (
+        <AiDrawer
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          trip={version.data}
+          planId={planId}
+          baseVersionNo={version.version_no}
+          permissions={permissions}
+        />
+      ) : null}
     </div>
   );
 }

@@ -56,8 +56,8 @@ export function referenceTripWithoutOrphanRatings(): TripData {
  */
 export function minimalTrip(): TripData {
   return {
-    contract_version: '1.0',
-    renderer_version: '1.0',
+    contract_version: '2.0',
+    renderer_version: '1.3',
     title: '最小可用行程',
     subtitle: '测试出发地 · 1 天 0 晚',
     meta: {
@@ -110,7 +110,7 @@ export function minimalTrip(): TripData {
       '1|p1>p1': { ref: '1|p1>p1', line: '步行', first_last: '全天', ticket_channel: '无需购票' },
     },
     budget_items: [
-      { day_no: 1, category: '门票', item: '测试门票', low: 100, high: 101, count_basis: 'per_person' },
+      { id: 'b1', day_no: 1, category: '门票', item: '测试门票', low: 100, high: 101, count_basis: 'per_person' },
     ],
   };
 }

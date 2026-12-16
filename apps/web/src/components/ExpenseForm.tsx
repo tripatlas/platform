@@ -21,6 +21,7 @@ import {
   SPLIT_MODE_LABELS,
 } from '@tripatlas/shared/constants';
 import type {
+  BudgetItem,
   Expense,
   ExpenseCategory,
   Member,
@@ -42,6 +43,8 @@ export interface ExpenseFormProps {
   initial?: Expense | null;
   /** 默认付款人。 */
   defaultPayerId?: string;
+  /** 当前行程版本的预算项（用于可选关联；缺省时不显示关联选择）。 */
+  budgetItems?: readonly BudgetItem[];
   /** 提交回调。 */
   onSubmit: (expense: Expense) => void | Promise<void>;
   /** 取消回调。 */
@@ -58,7 +61,7 @@ function basisHint(category: ExpenseCategory, basis: UnitBasis): string {
   if (basis === 'per_item') {
     return '按件计价：总额 = 单价 × 件数。';
   }
-  if (category === '交通' || category === '门票') {
+  if (category === '机票' || category === '当地交通' || category === '门票') {
     return '按人计价：总额 = 单价 × 人数（与整组录入 ¥3600 完全等价）。';
   }
   return '按人计价：总额 = 单价 × 人数。';
@@ -69,6 +72,7 @@ export function ExpenseForm({
   members,
   initial = null,
   defaultPayerId,
+  budgetItems = [],
   onSubmit,
   onCancel,
   busy = false,
@@ -94,6 +98,7 @@ export function ExpenseForm({
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [ratios, setRatios] = useState<Record<string, string>>({});
   const [note, setNote] = useState(initial?.note ?? '');
+  const [budgetItemId, setBudgetItemId] = useState<string>(initial?.budget_item_id ?? '');
 
   const activeMembers = useMemo(
     () => members.filter((member) => member.status === 'active'),
@@ -189,6 +194,8 @@ export function ExpenseForm({
       shares,
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(initial?.phase_id ? { phase_id: initial.phase_id } : {}),
+      budget_item_id: budgetItemId === '' ? null : budgetItemId,
+      ...(initial?.node_key ? { node_key: initial.node_key } : {}),
     } as Expense;
     void onSubmit(expense);
   };
@@ -280,6 +287,22 @@ export function ExpenseForm({
             </MenuItem>
           ))}
         </TextField>
+        {budgetItems.length > 0 ? (
+          <TextField
+            label="关联预算项（可选）"
+            select
+            value={budgetItemId}
+            onChange={(event) => setBudgetItemId(event.target.value)}
+            SelectProps={{ inputProps: { 'data-testid': 'expense-budget-item' } }}
+          >
+            <MenuItem value="">不关联</MenuItem>
+            {budgetItems.map((item, index) => (
+              <MenuItem key={item.id ?? `item-${index}`} value={item.id ?? ''} disabled={!item.id}>
+                D{item.day_no} · {item.category} · {item.item}
+              </MenuItem>
+            ))}
+          </TextField>
+        ) : null}
       </div>
 
       <div className="ta-notice ta-notice--info" style={{ marginTop: 12 }} data-testid="expense-basis-hint">

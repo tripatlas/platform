@@ -44,8 +44,8 @@ apps/web/
 │   │   ├── LoginPage.tsx           登录
 │   │   ├── PlanListPage.tsx        计划列表
 │   │   ├── PlanFormPage.tsx        计划创建向导（3 步）
-│   │   ├── PlanDetailPage.tsx      计划详情外壳（页级 Tab：行程 / 记账 / 团队 + 版本切换 + 导出）
-│   │   ├── ItineraryTab.tsx        行程 Tab（同源渲染 + 节点「记一笔」叠加层 + 实际记账列）
+│   │   ├── PlanDetailPage.tsx      计划详情外壳（页级 Tab：行程 / 记账 / 团队 + 版本切换 + 导出 + 「和 AI 改」）
+│   │   ├── ItineraryTab.tsx        行程 Tab（同源渲染 + 节点「记一笔」叠加层 + 行程子 Tab 内联编辑入口）
 │   │   ├── ExpenseTab.tsx          记账 Tab
 │   │   ├── TeamTab.tsx             团队 Tab（成员 + 分享链接）
 │   │   ├── TemplatePage.tsx        生成行程（默认平台内 AI 生成 + 外部模板三件套页签）
@@ -57,7 +57,7 @@ apps/web/
 │   ├── components/         组件
 │   │   ├── AppShell.tsx            顶栏 + 内容区
 │   │   ├── TripSurface.tsx         同源渲染宿主（行程内容的唯一挂载点；宿主级运行时 + 筛选态回放）
-│   │   ├── RecordOverlay.tsx       「记一笔」DOM 叠加层 + Portal 面板（节点 / 时段 / 当天三级小计）
+│   │   ├── RecordOverlay.tsx       「记一笔」DOM 叠加层 + Portal 面板（节点 / 当天展开，自动推荐关联预算项）
 │   │   ├── MapView.tsx             地图视图（在线地图 / 强制降级为自带示意图，用户文案只有地图 / 示意图）
 │   │   ├── Timeline.tsx            时间轴（按天 / 按阶段）
 │   │   ├── ExpenseForm.tsx         记一笔（口径提示 + 分摊预览）
@@ -105,7 +105,7 @@ apps/web/
 │       ├── cssScope.ts             渲染器 CSS 的作用域隔离
 │       ├── capabilities.ts         能力矩阵（纯函数）
 │       ├── mapAdapter.ts           地图适配器注册表（mapBackendLabel 只返回「示意图 / 地图」）
-│       ├── expenseActuals.ts       账单（分）→ 宿主注入的「实际记账」列描述符（按行程日对齐）
+│       ├── expenseActuals.ts       账单（分）→ 宿主注入的「实际记账」逐笔描述符（按行程日对齐）
 │       ├── promptTemplate.ts       AI 提示词模板（含每日三段正文写全交通/景点与三餐要求）
 │       ├── emptyTrip.ts            空行程骨架
 │       ├── clipboard.ts / date.ts / format.ts
@@ -242,10 +242,12 @@ npx vitest run test/app-e2e.test.tsx test/server-unreachable.test.tsx
 宿主只镜像筛选态并在 `innerHTML` 重建后回放（`TripSurface` 的 `stateRef`），不另存第二份筛选。
 
 「记一笔」叠加层（`useLiveRecord` + `RecordOverlay`）不重画行程内容，只在渲染器产出的
-`[data-live-node]` 上注入按钮与小计，写的是与「记账」Tab 同一份 `Expense`（备注前缀
-`[nodeKey]`），本地 UI 态兼容旧键 `tripatlas.live.<planId>`。「实际记账」列的数据由
-`lib/expenseActuals.ts` 在宿主侧准备（整数分），经 `TripSurface.actuals` 注入渲染器；
-导出 / 分享不注入 → 连列名都不会出现在产物里。
+`[data-live-node]` 上注入按钮与小计，写的是与「记账」Tab 同一份 `Expense`（`node_key` 关联节点、
+`budget_item_id` 关联预算项，旧账单仍按备注前缀 `[nodeKey]` 解析），本地 UI 态兼容旧键
+`tripatlas.live.<planId>`。实际记账区块的数据由 `lib/expenseActuals.ts` 在宿主侧准备（逐笔、整数分），
+经 `TripSurface.actuals` 注入渲染器；导出 / 分享不注入 → 产物里不出现该区块与说明。
+「编辑行程」入口通过 Portal 挂到渲染器行程子 Tab 吸顶头部的 `#trip-actions` 槽位（切到费用 / 总览自动隐藏），
+「和 AI 改」在 `PlanDetailPage` 页头「导入」旁。
 
 响应式约定：全站只用 `900px` / `420px` 两档断点；页面栅格走 `.ta-grid2` / `.ta-pair` /
 `.ta-grid-auto`（不写内联固定 `gridTemplateColumns`），表格统一包 `.ta-tablewrap`；

@@ -160,6 +160,7 @@ const DYNAMIC_CONTAINER_IDS: readonly string[] = [
   'costsum',
   'costdetail',
   'costtypesum',
+  'costactual',
   'costdaybar',
   'costtypebar',
   // 总览 Tab

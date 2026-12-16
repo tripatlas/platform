@@ -99,7 +99,7 @@ describe('平台内 AI 提示词与输出校验', () => {
         expect(result.payload.meta.travelers).toBe(2);
         expect(result.payload.meta.origin).toBe('杭州');
         expect(result.payload.meta.days).toBe(2);
-        expect(result.payload.contract_version).toBe('1.0');
+        expect(result.payload.contract_version).toBe('2.0');
       }
     }
   });

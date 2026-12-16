@@ -8,6 +8,7 @@
 
 import type {
   BudgetCategory,
+  CostCategory,
   DaySlotKey,
   MealSlot,
   PlaceType,
@@ -16,6 +17,7 @@ import type {
 } from '../types/index.js';
 import {
   BUDGET_CATEGORIES,
+  COST_CATEGORIES,
   DAY_SLOT_KEYS,
   DAY_SLOT_LABELS,
   MEAL_SLOTS,
@@ -53,6 +55,8 @@ export interface RenderContext {
   verdictOrder: readonly Verdict[];
   /** 预算类别顺序。 */
   budgetCategories: readonly BudgetCategory[];
+  /** 费用类别顺序（预算 + 实际共用；类型筛选 chip 用）。 */
+  costCategories: readonly CostCategory[];
   /** 三个 Tab 的标题。 */
   tabLabels: { trip: string; cost: string; stay: string };
 }
@@ -74,6 +78,7 @@ export function buildRenderContext(): RenderContext {
     daySlotToMealSlot: { morning: 'breakfast', afternoon: 'lunch', evening: 'dinner' },
     verdictOrder: [...VERDICTS],
     budgetCategories: [...BUDGET_CATEGORIES],
+    costCategories: [...COST_CATEGORIES],
     tabLabels: { trip: '行程', cost: '费用', stay: '总览与提醒' },
   };
 }

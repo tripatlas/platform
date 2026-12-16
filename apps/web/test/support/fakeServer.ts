@@ -101,6 +101,8 @@ export interface FakeExpense {
  note?: string;
  receipts: string[];
  related_expense_id?: string;
+ budget_item_id?: string | null;
+ node_key?: string | null;
  revision: number;
  deleted_at?: string;
  created_at: string;
@@ -1293,7 +1295,7 @@ function pickExpenseWrite(body: Record<string, unknown>): Partial<FakeExpense> {
  const keys: Array<keyof FakeExpense> = [
  'occurred_on', 'phase_id', 'phase_auto', 'category', 'payment_method', 'payer_id',
  'amount', 'currency', 'fx_rate', 'unit_basis', 'unit_price', 'quantity', 'split_mode',
- 'participants', 'shares', 'note', 'related_expense_id',
+ 'participants', 'shares', 'note', 'related_expense_id', 'budget_item_id', 'node_key',
  ];
  for (const key of keys) {
  if (body[key] !== undefined) {
@@ -1329,6 +1331,8 @@ function createExpense(planId: string, body: Record<string, unknown>): Response 
  ...(typeof write.note === 'string' ? { note: write.note } : {}),
  receipts: [],
  ...(typeof write.related_expense_id === 'string' ? { related_expense_id: write.related_expense_id } : {}),
+  ...(write.budget_item_id !== undefined ? { budget_item_id: write.budget_item_id as string | null } : {}),
+  ...(write.node_key !== undefined ? { node_key: write.node_key as string | null } : {}),
  revision: 1,
  created_at: now(),
  updated_at: now(),

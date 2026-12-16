@@ -147,6 +147,8 @@ CREATE TABLE IF NOT EXISTS expenses (
   note                 TEXT,
   receipts_json        TEXT,
   related_expense_id   TEXT,
+  budget_item_id       TEXT, -- 关联行程预算项（BudgetItem.id）
+  node_key             TEXT, -- 关联行程节点 key
   revision             INTEGER NOT NULL DEFAULT 0,
   field_versions_json  TEXT NOT NULL DEFAULT '{}',
   deleted_at           TEXT,

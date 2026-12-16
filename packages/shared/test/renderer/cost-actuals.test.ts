@@ -1,17 +1,16 @@
 /**
- * 费用明细「实际记账」列：渲染器只做机制（列名 / 口径说明由宿主注入）。
- * 覆盖：金额按分展示、同名类别匹配、同日同类别防重复、合计口径、
- * 空交集 0 + 空态、分类汇总按筛选日期范围求和、无 actuals 时不渲染该列。
+ * 费用面板 · 实际记账区块（渲染器机制）。
+ * 覆盖：预算概览与实际并列、按天明细的关联账单差额、分类汇总同类别实际、
+ * 逐笔实际记账（含手动 / 未关联 / 行程外）、筛选交集为空、无 actuals 时导出不出现实际内容。
  */
 import { describe, expect, it } from 'vitest';
 
 import {
   buildRenderContext,
-  renderCostColgroup,
+  renderCostActualSection,
   renderCostDetail,
-  renderCostHead,
   renderCostOverviewMeta,
-  renderCostTypeHead,
+  renderCostSummary,
   renderCostTypeSummary,
   renderTripHtml,
   type CostActuals,
@@ -22,109 +21,143 @@ const ctx = buildRenderContext();
 const baseTrip = loadMigratedTrip();
 const day1 = baseTrip.days[0]!;
 const day2 = baseTrip.days[1]!;
+const day1Food = baseTrip.budget_items.find(
+  (item) => item.day_no === day1.day_no && item.category === '餐饮',
+)!;
 
 function makeActuals(overrides: Partial<CostActuals> = {}): CostActuals {
   return {
     header: '实际记账',
-    note: '实际记账 = 已记账单金额（元），与上方预算估算并列展示、不可相加。',
-    categories: ['住宿', '餐饮'],
-    by_day: { [String(day1.day_no)]: 12345, [String(day2.day_no)]: 5000 },
-    by_day_category: {
-      [`${day1.day_no}|餐饮`]: 12345,
-      [`${day2.day_no}|住宿`]: 5000,
-    },
+    note: '实际记账 = 已记账单金额，与预算估算分开统计、不相加。',
+    entries: [
+      {
+        day_no: day1.day_no,
+        date: day1.date,
+        category: '餐饮',
+        amount: 12345,
+        note: '午饭',
+        paid_by: '张三',
+        budget_item_id: day1Food.id,
+      },
+      {
+        day_no: day2.day_no,
+        date: day2.date,
+        category: '住宿',
+        amount: 5000,
+        note: '第一晚住宿',
+      },
+    ],
     ...overrides,
   };
 }
 
-/** 从 tbody HTML 中拆出每条 `<tr>`。 */
-function rowsOf(html: string): string[] {
-  return html.match(/<tr[\s\S]*?<\/tr>/g) ?? [];
-}
+describe('费用面板 · 实际记账区块', () => {
+  it('概览：预算均价为主、区间与人均为次；有实际数据时并列实际已记，没有时不出现', () => {
+    const without = renderCostSummary(ctx, baseTrip);
+    expect(without).toContain('¥19,350');
+    expect(without).toContain('¥14,180');
+    expect(without).toContain('¥24,520');
+    expect(without).toContain('¥6,450');
+    expect(without).not.toContain('实际记账');
 
-describe('费用明细 · 实际记账列（渲染器机制）', () => {
-  it('表头 / 列组：有 actuals 时追加宿主给的列名，没有时不出现', () => {
-    const withActuals = renderCostHead(makeActuals());
-    expect(withActuals).toContain('<th>实际记账</th>');
-    expect(withActuals.indexOf('实际记账')).toBeGreaterThan(withActuals.indexOf('均价'));
-    expect(withActuals.indexOf('实际记账')).toBeLessThan(withActuals.indexOf('情况说明'));
-    expect(renderCostColgroup(makeActuals()).match(/<col /g)?.length).toBe(8);
-    expect(renderCostColgroup().match(/<col /g)?.length).toBe(7);
-    expect(renderCostHead()).not.toContain('实际记账');
-    expect(renderCostTypeHead(makeActuals())).toContain('<th>实际记账</th>');
-    expect(renderCostTypeHead()).not.toContain('实际记账');
+    const withActuals = renderCostSummary(ctx, baseTrip, undefined, makeActuals());
+    expect(withActuals).toContain('实际记账');
+    expect(withActuals).toContain('¥173.45');
+    expect(withActuals).toContain('2 笔');
   });
 
-  it('日分组行 = 当天合计（分 → 元精确展示）；明细行同名类别显示实际金额', () => {
+  it('按天明细：天头给预算均价与当天实际；关联预算项显示已记与差额', () => {
     const html = renderCostDetail(ctx, baseTrip, { day_no: day1.day_no }, makeActuals());
-    const rows = rowsOf(html);
-    const dayGrp = rows.find((row) => row.includes('class="daygrp"'))!;
-    expect(dayGrp).toContain('当天实际 ¥123.45');
-    expect(dayGrp).toContain('colspan="8"');
-    const foodRow = rows.find(
-      (row) => !row.includes('class="daygrp"') && !row.includes('class="sum"') && row.includes('餐饮'),
-    )!;
-    expect(foodRow).toContain('<td class="act">¥123.45</td>');
+    expect(html).toContain('D1');
+    expect(html).toContain('实际 ¥123.45');
+    expect(html).toContain(`data-budget-id="${day1Food.id}"`);
+    expect(html).toContain('已记 ¥123.45');
+    // 没有关联账单的预算项不出现「已记」。
+    expect((html.match(/已记 /g) ?? []).length).toBe(1);
   });
 
-  it('同日同类别多条预算行：实际金额只在第一行显示，其余「—」，概览合计不翻倍', () => {
-    const trip = structuredClone(baseTrip);
-    const food = trip.budget_items.find(
-      (item) => item.day_no === day1.day_no && item.category === '餐饮',
-    )!;
-    trip.budget_items.push({ ...food, item: `${food.item}（第二项）` });
-    const filter = { day_no: day1.day_no, category: '餐饮' };
-    const actuals = makeActuals({ by_day: { [String(day1.day_no)]: 12345 } });
-    const html = renderCostDetail(ctx, trip, filter, actuals);
-    const rows = rowsOf(html);
-    const dataRows = rows.filter((row) => !row.includes('class="daygrp"'));
-    expect(dataRows.length).toBe(2);
-    expect(dataRows[0]).toContain('<td class="act">¥123.45</td>');
-    expect(dataRows[1]).toContain('<td class="act">—</td>');
-    expect(html).not.toContain('class="sum"');
-    const meta = renderCostOverviewMeta(ctx, trip, filter, actuals);
-    expect(meta).toContain('当前筛选 <b>2</b> 项');
-    expect(meta).toContain('实际记账合计 <b>¥123.45</b>');
+  it('关联账单超过预算均价时标出超支，低于时标出结余', () => {
+    const over = renderCostDetail(ctx, baseTrip, undefined, {
+      ...makeActuals(),
+      entries: [
+        {
+          day_no: day1.day_no,
+          date: day1.date,
+          category: day1Food.category,
+          amount: day1Food.high * 100 + 5000,
+          note: '超支午饭',
+          budget_item_id: day1Food.id,
+        },
+      ],
+    });
+    expect(over).toContain('超 ');
+    const ok = renderCostDetail(ctx, baseTrip, undefined, makeActuals());
+    expect(ok).toContain('余 ');
   });
 
-  it('无同名账单类别（机票 / 当地交通）：明细显示「—」，概览合计显示「—（无对应账单类别）」', () => {
-    const filter = { day_no: day1.day_no, category: '机票' };
-    const actuals = makeActuals();
-    const html = renderCostDetail(ctx, baseTrip, filter, actuals);
-    expect(html).not.toContain('¥0');
-    const rows = rowsOf(html);
-    const dataRow = rows.find((row) => !row.includes('class="daygrp"'))!;
-    expect(dataRow).toContain('<td class="act">—</td>');
-    const meta = renderCostOverviewMeta(ctx, baseTrip, filter, actuals);
-    expect(meta).not.toContain('¥0');
-    expect(meta).toContain('—（无对应账单类别）');
+  it('实际记账区块逐笔列出全部账单：手动记账 / 购物 / 行程外都可见', () => {
+    const actuals = makeActuals({
+      entries: [
+        ...makeActuals().entries,
+        { day_no: day1.day_no, date: day1.date, category: '购物', amount: 8800, note: '买特产' },
+        { date: '2030-01-09', category: '娱乐', amount: 2600, note: '行程外看演出' },
+      ],
+    });
+    const html = renderCostActualSection(ctx, baseTrip, undefined, actuals);
+    expect(html).toContain('data-testid="cost-actuals"');
+    expect(html).toContain('4 笔 · ¥287.45');
+    expect(html).toContain('买特产');
+    expect(html).toContain('行程外');
+    expect(html).toContain('2030-01-09');
+    expect(html).toContain('行程外看演出');
+    expect(html).toContain('关联预算：餐饮');
+    expect(html).toContain('未关联');
+    expect(html).toContain('张三');
   });
 
-  it('筛选交集为空：明细输出空态行，概览给出 0 项与 ¥0 合计', () => {
+  it('原预算项已不存在时按未关联提示，不报错', () => {
+    const html = renderCostActualSection(ctx, baseTrip, undefined, {
+      ...makeActuals(),
+      entries: [
+        {
+          day_no: day1.day_no,
+          date: day1.date,
+          category: '餐饮',
+          amount: 1000,
+          note: '旧链接',
+          budget_item_id: 'b-missing',
+        },
+      ],
+    });
+    expect(html).toContain('原预算项已变更');
+    expect(html).toContain('¥10');
+  });
+
+  it('筛选交集为空：明细与实际区块都输出空态，概览计数归零', () => {
     const filter = { day_no: 99 };
-    const html = renderCostDetail(ctx, baseTrip, filter, makeActuals());
-    expect(html).toContain('当前筛选下没有费用条目');
-    expect(html).not.toContain('<td class="act">');
-    expect(html).not.toContain('¥123.45');
+    const detail = renderCostDetail(ctx, baseTrip, filter, makeActuals());
+    expect(detail).toContain('当前筛选下没有预算条目');
+    expect(detail).not.toContain('已记 ');
+    const actual = renderCostActualSection(ctx, baseTrip, filter, makeActuals());
+    expect(actual).toContain('当前筛选下还没有记账');
     const meta = renderCostOverviewMeta(ctx, baseTrip, filter, makeActuals());
-    expect(meta).toContain('当前筛选 <b>0</b> 项');
-    expect(meta).toContain('实际记账合计 <b>¥0</b>');
+    expect(meta).toContain('预算项 <b>0</b> 项');
+    expect(meta).toContain('账单 <b>0</b> 笔');
   });
 
-  it('分类汇总：实际金额只在筛选日期范围内求和，不再重复合计行', () => {
+  it('分类汇总：同类别实际在筛选日期范围内求和（含未关联账单）', () => {
     const html = renderCostTypeSummary(ctx, baseTrip, { day_no: day1.day_no }, makeActuals());
-    const rows = rowsOf(html);
-    const food = rows.find((row) => row.includes('<td>餐饮</td>'))!;
-    const hotel = rows.find((row) => row.includes('<td>住宿</td>'))!;
-    expect(food).toContain('<td class="act">¥123.45</td>');
-    expect(hotel).toContain('<td class="act">—</td>');
-    expect(html).not.toContain('class="sum"');
+    const rows = html.match(/<div class="costcatrow">[\s\S]*?<\/div>/g) ?? [];
+    const food = rows.find((row) => row.includes('>餐饮<'))!;
+    const hotel = rows.find((row) => row.includes('>住宿<'))!;
+    expect(food).toContain('实 ¥123.45');
+    expect(hotel).toContain('—');
   });
 
-  it('不注入 actuals 时（导出 / 分享）产物不出现列名与口径说明', () => {
+  it('不注入 actuals 时（导出 / 分享）可见内容不出现实际记账区块', () => {
     const exported = renderTripHtml(baseTrip);
-    expect(exported).not.toContain('实际记账');
+    expect(exported.replace(/<script[\s\S]*?<\/script>/g, '')).not.toContain('实际记账');
     expect(exported).not.toContain('已记账单金额');
-    expect(exported).not.toContain('当天实际');
+    expect(exported).toContain('<div id="costactual" class="costactual-slot"></div>');
   });
 });

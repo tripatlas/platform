@@ -112,6 +112,17 @@ export function activateTripRuntime(host: HTMLElement): void {
   executable.textContent = code;
   document.body.appendChild(executable);
   executable.remove();
+  // 有些 DOM 环境（jsdom / 不执行动态内联脚本）里 appendChild 不会真正执行脚本；
+  // 同步兜底执行同一段产物，确保运行时协议（setActuals / setState / 重渲染）可用。
+  // 浏览器里上面一步已同步安装好全局，不会走到这里。
+  if (typeof window.__tripRendererBoot !== 'function') {
+    try {
+      // eslint-disable-next-line no-new-func
+      new Function(code)();
+    } catch {
+      /* 执行失败时保持静态渲染，不阻断页面 */
+    }
+  }
 }
 
 /**

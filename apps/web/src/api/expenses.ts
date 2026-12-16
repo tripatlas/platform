@@ -13,6 +13,7 @@
 
 import { downloadBlob, request, uploadMultipart } from './client';
 import type { Expense } from '../data/types';
+import { normalizeCostCategory } from '@tripatlas/shared/constants';
 import type {
   ExpenseCategory,
   PaymentMethod,
@@ -100,6 +101,8 @@ interface ExpenseView {
   note: string | null;
   receipts: string[];
   related_expense_id: string | null;
+  budget_item_id?: string | null;
+  node_key?: string | null;
   revision: number;
   deleted_at: string | null;
   created_at: string;
@@ -107,9 +110,6 @@ interface ExpenseView {
 }
 
 /* ── 枚举收窄（不使用 `as` 硬转） ───────────────────────────────── */
-
-/** 费用类别白名单。 */
-const CATEGORIES: ReadonlySet<string> = new Set(['住宿', '交通', '门票', '餐饮', '购物', '娱乐', '其他']);
 
 /** 支付方式白名单。 */
 const PAYMENT_METHODS: ReadonlySet<string> = new Set([
@@ -128,9 +128,9 @@ const SPLIT_MODES: ReadonlySet<string> = new Set(['equal', 'by_amount', 'by_rati
 /** 口径标记白名单。 */
 const UNIT_BASES: ReadonlySet<string> = new Set(['per_person', 'per_group', 'per_item']);
 
-/** 收窄费用类别（未知值退化为「其他」）。 */
+/** 收窄费用类别（旧值「交通」归一为「当地交通」，未知值退化为「其他」）。 */
 function toCategory(value: unknown): ExpenseCategory {
-  return typeof value === 'string' && CATEGORIES.has(value) ? (value as ExpenseCategory) : '其他';
+  return normalizeCostCategory(value);
 }
 
 /** 收窄支付方式（未知值退化为「未指定」）。 */
@@ -178,6 +178,8 @@ export function fromExpenseWire(view: ExpenseView): Expense {
   if (typeof view.note === 'string') expense.note = view.note;
   if (Array.isArray(view.receipts)) expense.receipts = view.receipts;
   if (typeof view.related_expense_id === 'string') expense.related_expense_id = view.related_expense_id;
+  if (typeof view.budget_item_id === 'string') expense.budget_item_id = view.budget_item_id;
+  if (typeof view.node_key === 'string') expense.node_key = view.node_key;
   return expense;
 }
 
@@ -215,6 +217,8 @@ export function toCreateExpenseBody(
   if (expense.quantity !== undefined) body['quantity'] = expense.quantity;
   if (expense.note !== undefined) body['note'] = expense.note;
   if (expense.related_expense_id !== undefined) body['related_expense_id'] = expense.related_expense_id;
+  if (expense.budget_item_id !== undefined) body['budget_item_id'] = expense.budget_item_id;
+  if (expense.node_key !== undefined) body['node_key'] = expense.node_key;
   return body;
 }
 
@@ -242,6 +246,8 @@ export function toUpdateExpenseBody(patch: Partial<Expense>): Record<string, unk
   if (patch.shares !== undefined) body['shares'] = patch.shares;
   if (patch.note !== undefined) body['note'] = patch.note;
   if (patch.related_expense_id !== undefined) body['related_expense_id'] = patch.related_expense_id;
+  if (patch.budget_item_id !== undefined) body['budget_item_id'] = patch.budget_item_id;
+  if (patch.node_key !== undefined) body['node_key'] = patch.node_key;
   return body;
 }
 

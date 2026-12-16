@@ -92,7 +92,17 @@ const EMPTY_FORM: LiveRecordInput = {
   qty: '1',
   unitPrice: '',
   note: '',
+  budgetItemId: '',
 };
+
+/** 按「当天 + 默认类别」推荐预算项；没有同日同类别预算项时不关联。 */
+function suggestBudgetItemId(trip: TripData, dayNo: number, category: string | undefined): string {
+  if (!category || !Number.isInteger(dayNo)) return '';
+  const hit = (trip.budget_items ?? []).find(
+    (item) => item.day_no === dayNo && item.category === category && typeof item.id === 'string' && item.id !== '',
+  );
+  return hit?.id ?? '';
+}
 
 /**
  * 「记一笔」叠加层。
@@ -157,11 +167,19 @@ export function RecordOverlay({
     skipped,
   };
 
-  // 切换节点（或重新打开）时清空表单并预填分类。
+  // 切换节点（或重新打开）时清空表单，预填分类并按「当天 + 分类」推荐预算项。
   const openNode = openKey === '' || openKey.startsWith('day:') ? null : nodes.find((node) => node.key === openKey) ?? null;
   useEffect(() => {
-    setForm({ ...EMPTY_FORM, category: openNode?.category ?? '其他' });
+    const category = openNode?.category ?? '其他';
+    const dayNo = openNode ? openNode.day_no : dayOpen ?? 0;
+    setForm({
+      ...EMPTY_FORM,
+      category,
+      budgetItemId: suggestBudgetItemId(trip, dayNo, category),
+    });
     setMessage(null);
+    // 只在切换节点 / 打开时重置；trip 数据局部更新不应覆盖用户正在填的表单。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey, openNode?.category]);
 
   /** 装饰一次 DOM（幂等，只写变化的文本与属性，避免观察器自触发）。 */
@@ -369,7 +387,14 @@ export function RecordOverlay({
     try {
       const result = await onRecord(node, form);
       setMessage({ ok: result.ok, text: result.message });
-      if (result.ok) setForm({ ...EMPTY_FORM, category: node.category ?? '其他' });
+      if (result.ok) {
+        const category = node.category ?? '其他';
+        setForm({
+          ...EMPTY_FORM,
+          category,
+          budgetItemId: suggestBudgetItemId(trip, node.day_no, category),
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -383,7 +408,9 @@ export function RecordOverlay({
     try {
       const result = await onRecordDay(dayNo, form);
       setMessage({ ok: result.ok, text: result.message });
-      if (result.ok) setForm({ ...EMPTY_FORM });
+      if (result.ok) {
+        setForm({ ...EMPTY_FORM, budgetItemId: suggestBudgetItemId(trip, dayNo, EMPTY_FORM.category) });
+      }
     } finally {
       setBusy(false);
     }
@@ -393,6 +420,9 @@ export function RecordOverlay({
   const panelBody = (node: LiveNode | null, dayNo: number): JSX.Element => {
     const selectedMode = node ? modes[node.key] : undefined;
     const isSkipped = node ? skipped[node.key] === true : false;
+    const dayBudgetItems = (trip.budget_items ?? []).filter(
+      (item) => item.day_no === dayNo && typeof item.id === 'string' && item.id !== '',
+    );
     return (
       <div className="ta-rec__form">
         <div className="ta-rec__head">
@@ -453,9 +483,14 @@ export function RecordOverlay({
               className="ta-rec__input"
               data-testid="record-category"
               value={form.category}
-              onChange={(event) =>
-                setForm((prev) => ({ ...prev, category: event.target.value as ExpenseCategory }))
-              }
+              onChange={(event) => {
+                const next = event.target.value as ExpenseCategory;
+                setForm((prev) => ({
+                  ...prev,
+                  category: next,
+                  budgetItemId: suggestBudgetItemId(trip, dayNo, next),
+                }));
+              }}
             >
               {EXPENSE_CATEGORIES.map((item) => (
                 <option key={item} value={item}>
@@ -476,6 +511,26 @@ export function RecordOverlay({
             />
           </label>
         </div>
+        {dayBudgetItems.length > 0 ? (
+          <label className="ta-rec__field">
+            <span className="ta-rec__label">关联预算项</span>
+            <select
+              className="ta-rec__input"
+              data-testid="record-budget-item"
+              value={form.budgetItemId ?? ''}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, budgetItemId: event.target.value }))
+              }
+            >
+              <option value="">不关联</option>
+              {dayBudgetItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.category} · {item.item}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <div className="ta-rec__extra">
           <input
             className="ta-rec__input"
@@ -533,6 +588,14 @@ export function RecordOverlay({
   };
 
   /* 当天视角的面板（挂在当天小计下方） */
+  // 桌面端面板在节点 / 当天卡片下方原地展开：打开时滚到可见位置，避免被视口截断。
+  useEffect(() => {
+    panelHost?.scrollIntoView?.({ block: 'nearest' });
+  }, [panelHost]);
+  useEffect(() => {
+    dayPanelHost?.scrollIntoView?.({ block: 'nearest' });
+  }, [dayPanelHost]);
+
   useEffect(() => {
     if (!host) return;
     for (const old of host.querySelectorAll<HTMLElement>('[data-testid="record-day-panel"]')) old.remove();
@@ -541,17 +604,17 @@ export function RecordOverlay({
       return;
     }
     const card = host.querySelector<HTMLElement>(`article.daycard[data-d="${dayOpen}"]`);
-    const foot = card?.querySelector<HTMLElement>('.dayfoot') ?? card;
-    if (!foot) {
+    if (!card) {
       setDayPanelHost(null);
       return;
     }
+    // 挂在整天卡片末尾（不是 `.dayfoot` 这个 flex 行内部），桌面端才能在当天小计下方原地展开。
     const el = document.createElement('div');
     el.className = 'ta-rec__panel';
     el.setAttribute('data-testid', 'record-day-panel');
     el.setAttribute('data-ta-overlay', 'panel');
     el.setAttribute(INJECTED_ATTRIBUTE, 'rec');
-    foot.appendChild(el);
+    card.appendChild(el);
     setDayPanelHost(el);
   }, [host, dayOpen, openKey]);
 

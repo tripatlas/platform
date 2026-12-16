@@ -514,6 +514,38 @@ describe('接口契约（服务端接口清单）', () => {
       }
     });
 
+    it('账单关联字段：budget_item_id / node_key 可写入并回读，旧类别「交通」归一为「当地交通」', async () => {
+      const created = await harness
+        .request()
+        .post(`/api/plans/${planId}/expenses`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          occurred_on: '2027-02-02',
+          category: '交通',
+          payment_method: '现金',
+          payer_id: ownerMemberId,
+          amount: 3200,
+          unit_basis: 'per_group',
+          split_mode: 'equal',
+          participants: [ownerMemberId],
+          budget_item_id: 'b2',
+          node_key: 'd1-seg-s1',
+        });
+      expect(created.status).toBe(201);
+      expect(created.body.category).toBe('当地交通');
+      expect(created.body.budget_item_id).toBe('b2');
+      expect(created.body.node_key).toBe('d1-seg-s1');
+
+      const updated = await harness
+        .request()
+        .patch(`/api/plans/${planId}/expenses/${created.body.id}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ budget_item_id: null, node_key: 'd1-spot-p1' });
+      expect(updated.status).toBe(200);
+      expect(updated.body.budget_item_id).toBeNull();
+      expect(updated.body.node_key).toBe('d1-spot-p1');
+    });
+
     it('expense:update/expense:delete：participant 不能改/删他人付款的账单 → 403', async () => {
       const created = await harness
         .request()

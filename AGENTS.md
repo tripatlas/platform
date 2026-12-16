@@ -82,9 +82,11 @@ npm run dev && npm test && npm run build
 - 计划详情一级 Tab 为 **行程 / 记账 / 团队**；`/plans/:planId` 与 `/plans/:planId/live`
   都落到 `/itinerary`。
 - 行程子 Tab 的节点级「记一笔」由 `src/hooks/useLiveRecord.ts` + `src/components/RecordOverlay.tsx`
-  叠加在渲染器 DOM 上（写的是与记账 Tab 同一份 `Expense`，本地 UI 态键 `tripatlas.live.<planId>`）；
-  「实际记账」列由 `src/lib/expenseActuals.ts` 在宿主侧准备成 `CostActuals`（整数分）后经
-  `TripSurface.actuals` 注入渲染器；导出 / 分享不注入，产物里不出现列名与说明。
+  叠加在渲染器 DOM 上（写的是与记账 Tab 同一份 `Expense`，用 `node_key` / `budget_item_id` 关联行程与预算项，
+  本地 UI 态键 `tripatlas.live.<planId>`）；「编辑行程」入口挂在渲染器行程子 Tab 吸顶头部的
+  `#trip-actions` 宿主槽位，「和 AI 改」入口在 `PlanDetailPage` 页头「导入」旁。
+  实际记账区块由 `src/lib/expenseActuals.ts` 在宿主侧准备成逐笔 `CostActuals`（整数分）后经
+  `TripSurface.actuals` 注入渲染器；导出 / 分享不注入，产物里不出现该区块与说明。
 - 数据访问统一经 `src/data/repository.ts` 一个门面（服务端数据库直读，经 `src/api/*`
   做 wire ↔ DTO 映射）：页面不得绕开仓储直接调 `api/*`，也不得在组件里另写业务算法；
   读走 REST、写 `await` 且失败冒泡，**没有本地库、没有离线队列、没有本地模式**。

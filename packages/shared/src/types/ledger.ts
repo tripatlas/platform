@@ -17,8 +17,10 @@ export type MemberContact = 'phone' | 'email' | 'none';
 /** 成员状态（成员 Member）。 */
 export type MemberStatus = 'active' | 'exited';
 
-/** 费用类别（账单 Expense）。 */
-export type ExpenseCategory = '住宿' | '交通' | '门票' | '餐饮' | '购物' | '娱乐' | '其他';
+import type { CostCategory } from './trip.js';
+
+/** 费用类别（账单 Expense，与预算共用 `CostCategory` 口径）。 */
+export type ExpenseCategory = CostCategory;
 
 /** 支付方式（账单 Expense）。 */
 /**
@@ -117,6 +119,10 @@ export interface Expense {
   receipts?: string[];
   /** 关联退款单的原账单 id。 */
   related_expense_id?: string;
+  /** 关联的预算项 id（`BudgetItem.id`，行程当前版本内解析；找不到时按未关联处理；null = 明确不关联）。 */
+  budget_item_id?: string | null;
+  /** 关联的行程节点 key（节点级「记一笔」写入，取代在备注里塞 `[nodeKey]` 前缀）。 */
+  node_key?: string | null;
 }
 
 /** 分享链接（ShareLink）。 */

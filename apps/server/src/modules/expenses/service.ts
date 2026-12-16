@@ -10,6 +10,7 @@
  * 服务端**不重新实现**一套分摊算法。
  */
 import {
+  normalizeCostCategory,
   splitByAmount,
   splitByRatio,
   splitEqual,
@@ -63,6 +64,8 @@ export interface ExpenseView {
   note: string | null;
   receipts: string[];
   related_expense_id: string | null;
+  budget_item_id: string | null;
+  node_key: string | null;
   revision: number;
   deleted_at: string | null;
   created_at: string;
@@ -116,6 +119,8 @@ export function toExpenseView(row: ExpenseRow): ExpenseView {
     note: row.note,
     receipts: safeParseArray<string>(row.receipts_json).filter((item) => typeof item === 'string'),
     related_expense_id: row.related_expense_id,
+    budget_item_id: row.budget_item_id ?? null,
+    node_key: row.node_key ?? null,
     revision: row.revision,
     deleted_at: row.deleted_at,
     created_at: row.created_at,
@@ -167,6 +172,8 @@ export interface CreateExpenseInput {
   ratios?: Record<string, number>;
   note?: string | null;
   related_expense_id?: string | null;
+  budget_item_id?: string | null;
+  node_key?: string | null;
   client_mutation_id?: string;
 }
 
@@ -212,7 +219,7 @@ export async function createExpense(
       occurredOn: input.occurred_on,
       phaseId: input.phase_id ?? null,
       phaseAuto: input.phase_auto ?? true,
-      category: input.category,
+      category: normalizeCostCategory(input.category),
       paymentMethod: input.payment_method,
       payerId: input.payer_id,
       amount: input.amount,
@@ -228,6 +235,8 @@ export async function createExpense(
       note: input.note ?? null,
       receipts: [],
       relatedExpenseId: input.related_expense_id ?? null,
+      budgetItemId: input.budget_item_id ?? null,
+      nodeKey: input.node_key ?? null,
       createdAt,
     });
     if (input.client_mutation_id) {
@@ -682,7 +691,8 @@ function sanitizeExpensePatch(patch: Record<string, unknown>): Record<string, un
     const value = patch[key];
     if (value !== undefined) {
       if (typeof value !== 'string' || value.length === 0) fail(key, '必须是字符串');
-      clean[key] = value;
+      // 旧客户端的「交通」等历史类别归一为统一费用类别。
+      clean[key] = key === 'category' ? normalizeCostCategory(value) : value;
     }
   }
   const splitMode = patch['split_mode'];
@@ -727,10 +737,17 @@ function sanitizeExpensePatch(patch: Record<string, unknown>): Record<string, un
     if (typeof patch['phase_auto'] !== 'boolean') fail('phase_auto', '必须是布尔值');
     clean['phase_auto'] = patch['phase_auto'];
   }
-  for (const key of ['phase_id', 'note', 'related_expense_id'] as const) {
+  for (const key of [
+    'phase_id',
+    'note',
+    'related_expense_id',
+    'budget_item_id',
+    'node_key',
+  ] as const) {
     const value = patch[key];
     if (value !== undefined) {
       if (value !== null && typeof value !== 'string') fail(key, '必须是字符串或 null');
+      if (typeof value === 'string' && value.length > 200) fail(key, '内容过长');
       clean[key] = value;
     }
   }

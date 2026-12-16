@@ -21,10 +21,9 @@ const html = renderTripHtml(trip);
 
 describe('D · 版本双轨（contract_version / renderer_version 独立演进）', () => {
   it('两者取值独立且都是字符串', () => {
-    expect(CONTRACT_VERSION).toBe('1.0');
-    // 1.0 → 1.1：骨架改版（双布局 + 排版重排）；1.1 → 1.2：日卡片改成
-    // 「时段分组 → 节点」结构、筛选栏去掉方式与图例（骨架 CSS/结构变了）。
-    expect(RENDERER_VERSION).toBe('1.2');
+    expect(CONTRACT_VERSION).toBe('2.0');
+    // 骨架版本随结构 / 样式约定演进（当前为时间轴节点行 + 费用列表面板）。
+    expect(RENDERER_VERSION).toBe('1.3');
     expect(CONTRACT_VERSION).not.toBe(RENDERER_VERSION + '_x');
   });
 

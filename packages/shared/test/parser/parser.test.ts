@@ -128,8 +128,8 @@ describe('E · 四级判定', () => {
 
   it('L3：数据区 JSON 语法错误 → 拒绝 + 3 条下一步', () => {
     const broken = exportContractPackage(loadMigratedTrip()).replace(
-      /"contract_version": "1.0"/,
-      '"contract_version": "1.0",,',
+      /"contract_version":\s*"[^"]+"/,
+      '"contract_version": "2.0",,',
     );
     const result = parseImport(broken);
 

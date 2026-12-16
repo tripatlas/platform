@@ -385,17 +385,14 @@ describe('QA · 同源渲染 —— DOM 结构等价', () => {
     // 9 张日程卡、38 条交通段、38 条预算明细、5 类分类汇总、9 条住宿概览
     expect(count(mountedSide, '.daycard')).toBe(9);
     expect(count(mountedSide, '.mini')).toBe(38);
-    // 费用明细表 = 38 条预算行 + 9 条按天分组行 = 47（合计移到上方费用概览）
-    expect(count(mountedSide, '#costdetail tr')).toBe(47);
-    expect(count(mountedSide, '#costdetail tr.daygrp')).toBe(9);
-    expect(count(mountedSide, '#costdetail tr.sum')).toBe(0);
-    expect(count(mountedSide, '#costdetail tr:not(.daygrp)')).toBe(38);
-    expect(count(mountedSide, '#costtypesum tr')).toBe(5); // 5 个类别，不再重复合计行
-    expect(count(mountedSide, '#costtypesum tr.sum')).toBe(0);
+    // 费用明细 = 38 条预算项 + 9 个按天分组；分类汇总 5 行
+    expect(count(mountedSide, '#costdetail .costitem')).toBe(38);
+    expect(count(mountedSide, '#costdetail .costday')).toBe(9);
+    expect(count(mountedSide, '#costtypesum .costcatrow')).toBe(5);
     expect(count(mountedSide, '#daybar button')).toBe(10); // 全部日期 + D1..D9
     expect(count(mountedSide, '#costdaybar button')).toBe(10);
 
-    for (const selector of ['.daycard', '.mini', '#costdetail tr', '#costtypesum tr']) {
+    for (const selector of ['.daycard', '.mini', '#costdetail .costitem', '#costtypesum .costcatrow']) {
       expect(count(mountedSide, selector), `${selector} 数量必须与共享包一致`).toBe(
         count(referenceSide, selector),
       );
@@ -608,9 +605,9 @@ describe('QA · 渲染器 CSS 作用域隔离', () => {
     expect(scopedCss).toMatch(/\.trip-render-host\s*,\s*\.trip-render-host\s*\{/);
     // `body.collapsed` → `.trip-render-host.collapsed`
     expect(scopedCss).toMatch(/\.trip-render-host\.collapsed\s+#side/);
-    // 通用表格选择器也被加上作用域
-    expect(scopedCss).toMatch(/\.trip-render-host table\s*\{/);
-    expect(scopedCss).toMatch(/\.trip-render-host th\s*,\s*\.trip-render-host td\s*\{/);
+    // 通用标签选择器也被加上作用域
+    expect(scopedCss).toMatch(/\.trip-render-host h1\s*\{/);
+    expect(scopedCss).toMatch(/\.trip-render-host details\.more2\s*>\s*summary\s*\{/);
   });
 });
 

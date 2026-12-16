@@ -47,7 +47,7 @@ describe('导出 HTML 的筛选联动', () => {
     mountExportedHtml();
     const trip = buildReferenceTrip();
     const rowCount = (): number =>
-      document.querySelectorAll('#costdetail tr:not(.daygrp):not(.sum)').length;
+      document.querySelectorAll('#costdetail .costitem').length;
     const before = rowCount();
     expect(before).toBe(trip.budget_items.length);
 

@@ -12,7 +12,7 @@
  * - 单位：元（预算估算项 BudgetItem）
  */
 
-import type { BudgetCategory, BudgetItem } from '../types/index.js';
+import type { BudgetCategory, BudgetItem, CostCategory } from '../types/index.js';
 import { BUDGET_CATEGORIES } from '../constants/enums.js';
 import { avgOf, perPerson } from '../money/index.js';
 
@@ -118,8 +118,8 @@ export function summarizeBudget(
 export interface BudgetFilter {
   /** 只看某一天。 */
   day_no?: number;
-  /** 只看某一类别。 */
-  category?: BudgetCategory;
+  /** 只看某一类别（非预算类别如「购物」时预算项为空）。 */
+  category?: CostCategory;
 }
 
 /**

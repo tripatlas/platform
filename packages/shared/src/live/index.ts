@@ -27,7 +27,14 @@
  * 两字通用词不参与匹配。
  */
 
-import type { ItineraryDay, PlaceRating, SegmentMode, TripData } from '../types/index.js';
+import type {
+  CostCategory,
+  ItineraryDay,
+  PlaceRating,
+  SegmentMode,
+  TripData,
+  Verdict,
+} from '../types/index.js';
 
 /** 节点类型。 */
 export type LiveNodeKind = 'meal' | 'slot' | 'segment' | 'spot';
@@ -122,8 +129,8 @@ export interface LiveNode {
   position: LiveNodePosition;
   /** 正文里的显式时刻（`HH:MM`，无则 undefined）——同段内按它排序。 */
   at?: string;
-  /** 快捷记账的默认分类（不记账的节点为 undefined）。 */
-  category?: '餐饮' | '交通' | '门票' | '住宿' | '其他';
+  /** 快捷记账的默认分类（与预算/账单共用 `CostCategory`；不记账的节点为 undefined）。 */
+  category?: CostCategory;
   /** 明细行（交通：怎么坐 / 耗时 / 费用 / 提醒；景点：评分 / 取舍 / 门票）。 */
   detail?: string[];
   /** 交通节点的候选出行方式（非交通节点为 undefined）。 */
@@ -384,28 +391,86 @@ export function timeOfText(text: string): string | undefined {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
+/** 景点摘要要点（渲染器直接展示在景点标题行，避免与展开详情重复）。 */
+export interface PlaceHighlights {
+  score?: string;
+  verdict?: Verdict;
+  duration?: string;
+  ticket?: string;
+}
+
 /**
- * 景点的明细行（评分 / 取舍 / 建议时长 / 门票 / 开放与着装提示）。
+ * 取景点的摘要要点（评分 / 取舍 / 建议时长 / 门票）。
  *
  * @param trip 行程数据
  * @param placeKey 地点 key
- * @returns 明细行（没有可展示内容时返回空数组）
  */
-export function detailOfPlace(trip: TripData, placeKey: string): string[] {
+export function placeHighlights(trip: TripData, placeKey: string): PlaceHighlights {
+  const rating: PlaceRating | undefined = trip.ratings[placeKey];
+  if (!rating) return {};
+  const out: PlaceHighlights = {};
+  if (rating.score) out.score = rating.score;
+  if (rating.verdict) out.verdict = rating.verdict;
+  if (rating.duration) out.duration = rating.duration;
+  if (rating.ticket) out.ticket = rating.ticket;
+  return out;
+}
+
+/**
+ * 取景点的展开说明（口碑依据 / 注意 / 开放 / 票务 / 着装提示）。
+ *
+ * @param trip 行程数据
+ * @param placeKey 地点 key
+ */
+export function placeNotes(trip: TripData, placeKey: string): string[] {
   const place = trip.places.find((item) => item.key === placeKey);
   const rating: PlaceRating | undefined = trip.ratings[placeKey];
   const info = trip.place_infos[placeKey];
   const lines: string[] = [];
-  if (rating?.score) lines.push(`评分 ${rating.score}`);
-  if (rating?.verdict) lines.push(rating.verdict);
-  if (rating?.duration) lines.push(`建议 ${rating.duration}`);
-  if (rating?.ticket) lines.push(`门票 ${rating.ticket}`);
   if (rating?.evidence) lines.push(rating.evidence);
   if (rating?.risk_flag) lines.push(`注意 ${rating.risk_flag}`);
   if (place?.open_note) lines.push(`开放 ${place.open_note}`);
   if (info?.ticket_note) lines.push(`票务 ${info.ticket_note}`);
   if (info?.dress_note) lines.push(`着装 ${info.dress_note}`);
   return lines;
+}
+
+/**
+ * 景点的完整明细行（摘要要点 + 展开说明，供只消费 `LiveNode.detail` 的宿主使用）。
+ *
+ * @param trip 行程数据
+ * @param placeKey 地点 key
+ * @returns 明细行（没有可展示内容时返回空数组）
+ */
+export function detailOfPlace(trip: TripData, placeKey: string): string[] {
+  const highlights = placeHighlights(trip, placeKey);
+  const lines: string[] = [];
+  if (highlights.score) lines.push(`评分 ${highlights.score}`);
+  if (highlights.verdict) lines.push(highlights.verdict);
+  if (highlights.duration) lines.push(`建议 ${highlights.duration}`);
+  if (highlights.ticket) lines.push(`门票 ${highlights.ticket}`);
+  lines.push(...placeNotes(trip, placeKey));
+  return lines;
+}
+
+/**
+ * 拆分账单备注里的旧节点前缀（`[d2-meal-lunch] …`）。
+ *
+ * 新账单把节点关联写在 `Expense.node_key`；旧账单仍按前缀解析回节点 key。
+ *
+ * @param note 备注原文
+ * @returns 节点 key（没有前缀时缺省）与去掉前缀后的备注文本
+ */
+export function splitExpenseNote(note: string | null | undefined): {
+  nodeKey?: string;
+  text: string;
+} {
+  const raw = note ?? '';
+  const match = /^\[([^\]]+)\]\s*/.exec(raw);
+  if (!match) return { text: raw.trim() };
+  const nodeKey = match[1] ?? '';
+  const text = raw.slice(match[0].length).trim();
+  return nodeKey === '' ? { text } : { nodeKey, text };
 }
 
 /**
@@ -552,7 +617,7 @@ export function planDayNodes(trip: TripData, day: ItineraryDay): LiveNode[] {
       label: MODE_LABELS[segment.mode] ?? segment.mode,
       text: `${from.name} → ${to.name}${segment.how ? ` · ${segment.how}` : ''}`,
       position: 'sub',
-      category: '交通',
+      category: segment.mode === 'air' ? '机票' : '当地交通',
       modes: [...(MODE_OPTIONS[segment.mode] ?? MODE_OPTIONS.within)],
       ref: `segment:${segment.id}`,
       ...(detail.length > 0 ? { detail } : {}),

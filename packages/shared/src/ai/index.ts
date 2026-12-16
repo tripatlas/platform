@@ -154,7 +154,7 @@ export function buildTripDataGuide(): string {
   lines.push('- meals{}：以唯一 id 为键，值含 id / day_no / slot（breakfast|lunch|dinner）/ text；每天尽量三餐齐全。');
   lines.push('- segments[]：id、day_no、mode（air|road|city|walk|within）、from_key、to_key、name、how、duration、cost_text、alert；地点 key 必须存在。');
   lines.push('- transit_details{}：ref 形如 `{day_no}|{from_key}>{to_key}`，值含 line / first_last / ticket_channel。');
-  lines.push('- budget_items[]：day_no、category（机票|住宿|当地交通|门票|餐饮）、item、low、high（单位元，非负整数且 low <= high）、note、count_basis（per_person|per_group|per_item）；住宿按 per_group，其余通常按 per_person。');
+  lines.push('- budget_items[]：id（行程内唯一，如 b1、b2）、day_no、category（机票|住宿|当地交通|门票|餐饮）、item、low、high（单位元，非负整数且 low <= high）、note、count_basis（per_person|per_group|per_item）；住宿按 per_group，其余通常按 per_person。');
   lines.push('- 班次、票价、开放时间等不确定信息写入 note 或 alert 标注「需现场确认」，不要编造精确到分的价格。');
   return lines.join('\n');
 }
@@ -196,7 +196,7 @@ export function buildPlatformEditPrompt(input: PlatformEditPromptInput): string 
   lines.push('');
   lines.push('【改写约束】');
   lines.push(`- 必须以基准版本为基础整份返回完整 TripData，包含全部 ${plan.days} 个行程日（day_no 1 到 ${plan.days}），不得只返回改动部分。`);
-  lines.push('- 未在修改要求中提及的行程日、地点、交通、餐食、住宿、预算与提醒尽量保留原内容与 key。');
+  lines.push('- 未在修改要求中提及的行程日、地点、交通、餐食、住宿、预算与提醒尽量保留原内容与 key；已有预算项保留原 id，新增预算项分配未占用的新 id。');
   lines.push('- 如果修改导致地点或交通引用变化，必须同步维护 days / places / segments / meals / ratings / transit_details 的引用完整性。');
   lines.push('- 不要包含任何账单、费用流水、结算、成员名单或账目字段。');
   lines.push('');

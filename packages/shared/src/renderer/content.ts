@@ -22,10 +22,10 @@
  * 判不出时段的落到「当天其他」。空时段不渲染。
  */
 
-import type { BudgetCategory, Place, Segment, SegmentMode, TripData } from '../types/index.js';
+import type { CostCategory, Place, Segment, SegmentMode, TripData } from '../types/index.js';
 import { escapeHtml, formatYuan } from './format.js';
 // 金额展示口径只有 money 一份实现（`¥1,234` / `¥1,234.50`）。
-import { formatCents } from '../money/index.js';
+import { avgOf, formatCents } from '../money/index.js';
 // 这三个函数在渲染器运行时脚本里以"自由变量"形式被内联（同一份实现），此处显式导入。
 import { budgetItemAvg, filterBudgetItems, summarizeBudget } from '../budget/index.js';
 // 节点投影与时段字典：导出 HTML 的运行时也会内联它们（见 runtimeProgram.ts）。
@@ -33,6 +33,8 @@ import {
   LIVE_OTHER_LABEL,
   LIVE_SLOT_LABELS,
   LIVE_SLOT_ORDER,
+  placeHighlights,
+  placeNotes,
   planDayNodes,
   type LiveNode,
 } from '../live/index.js';
@@ -53,33 +55,49 @@ export interface DayFilter {
 export interface CostFilter {
   /** 只看某一天。 */
   day_no?: number;
-  /** 只看某个类别。 */
-  category?: BudgetCategory;
+  /** 只看某个类别（与预算 / 账单共用的费用类别）。 */
+  category?: CostCategory;
 }
 
 /**
- * 费用明细「实际记账」列的数据（**宿主注入**）。
+ * 费用面板实际记账区块的逐笔数据（**宿主注入**）。
  *
  * 【为什么由宿主给，而不是渲染器自己取】
  * 实际支出是账单域（`Expense`，分），**不进 `TripData`**、不进分享 DTO。
- * 渲染器只能消费 `TripData`，因此这一列的数据走「宿主注入描述符 + 渲染器
- * 统一渲染机制」：列名与口径说明也由宿主提供 —— 导出 HTML / 分享页的宿主
+ * 渲染器只能消费 `TripData`，因此这一块的数据走「宿主注入逐笔描述符 + 渲染器
+ * 统一渲染机制」：区块标题与口径说明也由宿主提供 —— 导出 HTML / 分享页的宿主
  * 拿不到账单，自然连这些字样都不会出现在产物里。
  *
  * 【金额单位】全部是**分**（账单域单位）；渲染时经 `formatCents` 先换算再格式化，
  * 不做任何浮点中间运算。
  */
-export interface CostActuals {
-  /** 列名（宿主提供，例如「实际记账」）。 */
-  header: string;
-  /** 表下的口径说明（宿主提供；空串则不渲染）。 */
+export interface CostActualEntry {
+  /** 归属行程日（日期命中行程日时）；行程外 / 无日期缺省。 */
+  day_no?: number;
+  /** 原始发生日期（YYYY-MM-DD，可缺省）。 */
+  date?: string;
+  /** 账单类别（与预算共用 `CostCategory` 口径；旧值已归一）。 */
+  category: string;
+  /** 金额（整数分）。 */
+  amount: number;
+  /** 展示用备注（已去掉旧节点前缀）。 */
   note: string;
-  /** 账单里实际出现过的类别（同名精确匹配用；空数组 = 一条账单都没有）。 */
-  categories: string[];
-  /** 日（第几天）→ 当天全部账单合计（分，不按类别过滤）。 */
-  by_day: Record<string, number>;
-  /** `日|类别` → 该（日, 类别）的实际金额（分）。键形如 `"3|餐饮"`。 */
-  by_day_category: Record<string, number>;
+  /** 付款人显示名（可缺省）。 */
+  paid_by?: string;
+  /** 关联的预算项 id（找不到对应项时按未关联展示）。 */
+  budget_item_id?: string;
+  /** 关联的行程节点 key。 */
+  node_key?: string;
+}
+
+/** 费用面板「实际记账」区块的数据（宿主注入；导出 / 分享不注入）。 */
+export interface CostActuals {
+  /** 区块标题（宿主提供，例如「实际记账」）。 */
+  header: string;
+  /** 区块口径说明（宿主提供；空串则不渲染）。 */
+  note: string;
+  /** 逐笔实际账单（宿主已按角色裁剪）。 */
+  entries: CostActualEntry[];
 }
 
 /**
@@ -206,7 +224,11 @@ export function spotHtml(data: TripData, key: string): string {
   }
   const skipClass = rating.verdict === '可跳过' ? ' skip' : '';
   const score = rating.score ? `<i class="st">★${escapeHtml(rating.score)}</i>` : '';
-  const verdict = rating.verdict ? `<i class="vd">${escapeHtml(rating.verdict)}</i>` : '';
+  const verdictClass =
+    rating.verdict === '必去' ? ' vd-must' : rating.verdict === '可跳过' ? ' vd-skip' : ' vd-good';
+  const verdict = rating.verdict
+    ? `<i class="vd${verdictClass}">${escapeHtml(rating.verdict)}</i>`
+    : '';
   const title = [
     rating.score ? `口碑 ★${rating.score}` : '',
     rating.platform ?? '',
@@ -242,11 +264,16 @@ export function segmentHtml(ctx: RenderContext, data: TripData, segment: Segment
   const fromName = from ? from.name : segment.from_key;
   const toName = to ? to.name : segment.to_key;
   const metaParts: string[] = [];
-  if (segment.duration) metaParts.push(`耗时：${escapeHtml(segment.duration)}`);
-  if (segment.cost_text) metaParts.push(`费用：${escapeHtml(segment.cost_text)}`);
-  const how = segment.how ? `<div class="how2"><b>怎么坐</b>：${escapeHtml(segment.how)}</div>` : '';
+  if (segment.duration) {
+    metaParts.push(`<span class="mchip"><b>耗时</b>${escapeHtml(segment.duration)}</span>`);
+  }
+  if (segment.cost_text) {
+    metaParts.push(`<span class="mchip"><b>费用</b>${escapeHtml(segment.cost_text)}</span>`);
+  }
+  const meta = metaParts.length > 0 ? `<div class="meta2">${metaParts.join('')}</div>` : '';
+  const how = segment.how ? `<div class="how2"><b>怎么坐</b>${escapeHtml(segment.how)}</div>` : '';
   const alert = segment.alert
-    ? `<div class="cny2"><b>特别提醒</b>：${escapeHtml(segment.alert)}</div>`
+    ? `<div class="cny2"><b>特别提醒</b>${escapeHtml(segment.alert)}</div>`
     : '';
   const more = how + transitOf(data, segment) + alert;
   return (
@@ -255,9 +282,11 @@ export function segmentHtml(ctx: RenderContext, data: TripData, segment: Segment
     ` data-from="${escapeHtml(segment.from_key)}" data-to="${escapeHtml(segment.to_key)}">` +
     `<div class="top"><span class="mini-mode">${escapeHtml(
       ctx.segmentModeLabels[segment.mode] ?? segment.mode,
-    )}</span><span>${escapeHtml(fromName)} → ${escapeHtml(toName)}</span></div>` +
-    `<div class="meta2">${metaParts.join(' ｜ ')}</div>` +
-    (more === '' ? '' : `<details class="more2"><summary>怎么坐 / 提醒</summary>${more}</details>`) +
+    )}</span><span class="mini-route">${escapeHtml(fromName)}<i class="arr" aria-hidden="true">→</i>${escapeHtml(toName)}</span></div>` +
+    meta +
+    (more === ''
+      ? ''
+      : `<details class="more2"><summary>怎么坐 / 提醒</summary><div class="more-body">${more}</div></details>`) +
     `</div>`
   );
 }
@@ -285,15 +314,26 @@ export function renderLiveNode(
   if (node.kind === 'spot') {
     const ref = node.ref ?? '';
     const placeKey = ref.indexOf('place:') === 0 ? ref.slice('place:'.length) : node.text;
+    const highlights = placeHighlights(data, placeKey);
+    const metaParts: string[] = [];
+    if (highlights.duration) {
+      metaParts.push(`<span class="mchip"><b>建议</b>${escapeHtml(highlights.duration)}</span>`);
+    }
+    if (highlights.ticket) {
+      metaParts.push(`<span class="mchip"><b>门票</b>${escapeHtml(highlights.ticket)}</span>`);
+    }
+    const meta = metaParts.length > 0 ? `<div class="meta2">${metaParts.join('')}</div>` : '';
+    const notes = placeNotes(data, placeKey);
+    // 景点标题行已展示评分 / 取舍 / 建议时长 / 门票，展开区只放不重复的长文本说明。
     const more =
-      detail.length === 0
+      notes.length === 0
         ? ''
-        : `<details class="more2"><summary>详情</summary><ul class="livedetail">${detail
+        : `<details class="more2"><summary>看点与贴士</summary><ul class="livedetail">${notes
             .map((line) => `<li>${escapeHtml(line)}</li>`)
             .join('')}</ul></details>`;
     return (
       `<li class="livenode sub" data-live-node="${escapeHtml(node.key)}" data-kind="spot">` +
-      `<div class="noderow"><div class="nodebody">${spotHtml(data, placeKey)}${more}</div></div>` +
+      `<div class="noderow"><div class="nodebody">${spotHtml(data, placeKey)}${meta}${more}</div></div>` +
       `</li>`
     );
   }
@@ -432,23 +472,110 @@ export function buildPlaceCard(data: TripData, key: string): PlaceCard {
 }
 
 /**
- * 渲染费用汇总（4 个格子：节俭合计 / 舒适合计 / 预计均价 / 人均）。
+ * 费用汇总里的预算筛选。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
+ *
+ * @param data 行程数据
+ * @param filter 日期 / 类别筛选
  */
-export function renderCostSummary(ctx: RenderContext, data: TripData, filter?: CostFilter): string {
-  const rows = filterBudgetItems(data.budget_items, {
+export function costFilteredBudget(
+  data: TripData,
+  filter?: CostFilter,
+): ReturnType<typeof filterBudgetItems> {
+  return filterBudgetItems(data.budget_items, {
     ...(filter?.day_no !== undefined ? { day_no: filter.day_no } : {}),
     ...(filter?.category !== undefined ? { category: filter.category } : {}),
   });
+}
+
+/**
+ * 当前筛选下的实际账单（日期与类别对预算、实际两块同时生效）。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
+ *
+ * @param actuals 宿主注入的实际数据
+ * @param filter 日期 / 类别筛选
+ */
+export function costFilteredActualEntries(
+  actuals: CostActuals,
+  filter?: CostFilter,
+): CostActualEntry[] {
+  return actuals.entries.filter((entry) => {
+    if (filter?.day_no !== undefined && entry.day_no !== filter.day_no) return false;
+    if (filter?.category !== undefined && entry.category !== filter.category) return false;
+    return true;
+  });
+}
+
+/**
+ * 某个预算项已关联的实际金额（分）；没有关联账单时返回 `undefined`。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
+ */
+export function actualSumForItem(entries: readonly CostActualEntry[], itemId: string | undefined): number | undefined {
+  if (!itemId) return undefined;
+  let sum = 0;
+  let hit = false;
+  for (const entry of entries) {
+    if (entry.budget_item_id === itemId) {
+      sum += entry.amount;
+      hit = true;
+    }
+  }
+  return hit ? sum : undefined;
+}
+
+/**
+ * 某个类别在当前筛选下的实际金额（分，含未关联账单）；没有账单时返回 `undefined`。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
+ */
+export function actualSumForCategory(entries: readonly CostActualEntry[], category: string): number | undefined {
+  let sum = 0;
+  let hit = false;
+  for (const entry of entries) {
+    if (entry.category === category) {
+      sum += entry.amount;
+      hit = true;
+    }
+  }
+  return hit ? sum : undefined;
+}
+
+/**
+ * 渲染费用概览：预算估算（均价为主 + 区间 + 人均）；有实际数据时并列实际已记。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
+ */
+export function renderCostSummary(
+  ctx: RenderContext,
+  data: TripData,
+  filter?: CostFilter,
+  actuals?: CostActuals,
+): string {
+  const rows = costFilteredBudget(data, filter);
   const summary = summarizeBudget(rows, data.meta.travelers);
-  const cells: Array<[string, string]> = [
-    [formatYuan(summary.low), '节俭合计'],
-    [formatYuan(summary.high), '舒适合计'],
-    [formatYuan(summary.avg), '预计均价'],
-    [formatYuan(summary.per_person), `人均（÷${summary.travelers}）`],
-  ];
-  return cells
-    .map(([value, label]) => `<div><b>${escapeHtml(value)}</b><span>${escapeHtml(label)}</span></div>`)
-    .join('');
+  const budget =
+    `<div class="costkpi costkpi--budget">` +
+    `<span class="costkpi-label">预计花费（均价）</span>` +
+    `<b class="costkpi-main">${escapeHtml(formatYuan(summary.avg))}</b>` +
+    `<span class="costkpi-sub">节俭 ${escapeHtml(formatYuan(summary.low))} — 舒适 ${escapeHtml(formatYuan(summary.high))}</span>` +
+    `<span class="costkpi-sub">人均 ${escapeHtml(formatYuan(summary.per_person))}（${summary.travelers} 人）</span>` +
+    `</div>`;
+  if (!actuals) return budget;
+  const entries = costFilteredActualEntries(actuals, filter);
+  let total = 0;
+  for (const entry of entries) total += entry.amount;
+  const ratio =
+    summary.avg > 0 ? Math.round((total / (summary.avg * 100)) * 1000) / 10 : null;
+  const actual =
+    `<div class="costkpi costkpi--actual">` +
+    `<span class="costkpi-label">${escapeHtml(actuals.header)}</span>` +
+    `<b class="costkpi-main">${escapeHtml(formatCents(total))}</b>` +
+    `<span class="costkpi-sub">${entries.length} 笔${ratio === null ? '' : ` · 约为预算均价的 ${ratio}%`}</span>` +
+    `</div>`;
+  return budget + actual;
 }
 
 /**
@@ -477,112 +604,17 @@ export function costFilterDays(data: TripData, filter?: CostFilter): number[] {
 }
 
 /**
- * 预算累计行的当前筛选实际金额（分）；无同名类别时返回 `undefined`。
+ * 渲染费用明细（预算）：按天分组的列表。
+ *
+ * 天头给出天数 / 日期与当天均价（有实际数据时附当天实际合计），
+ * 每项只显示项目名 + 类别 + 均价；仅当节俭价 ≠ 舒适价时补充区间小字。
  *
  * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
- *
- * @param actuals 宿主注入的实际数据
- * @param dayNo 行程日
- * @param category 预算类别
- */
-export function actualOfUnit(actuals: CostActuals, dayNo: number, category: string): number | undefined {
-  if (actuals.categories.indexOf(category) < 0) return undefined;
-  const value = actuals.by_day_category[`${dayNo}|${category}`];
-  return value === undefined ? undefined : value;
-}
-
-/**
- * 某类别在给定日期范围内的实际金额（分）；没有同名类别或范围内没有账单 → `undefined`。
- *
- * @param actuals 宿主注入的实际数据
- * @param days 日期范围（第几天）
- * @param category 预算类别
- */
-export function actualOfCategoryInDays(
-  actuals: CostActuals,
-  days: readonly number[],
-  category: string,
-): number | undefined {
-  if (actuals.categories.indexOf(category) < 0) return undefined;
-  let sum = 0;
-  let hit = false;
-  for (const dayNo of days) {
-    const value = actuals.by_day_category[`${dayNo}|${category}`];
-    if (value === undefined) continue;
-    hit = true;
-    sum += value;
-  }
-  return hit ? sum : undefined;
-}
-
-/**
- * 合计行「实际记账」单元格的文案（明细 / 分类汇总共用同一套口径）。
- *
- * @param actuals 实际数据
- * @param rowCount 当前筛选下可见预算行数（0 = 空交集）
- * @param matched 是否有同名类别命中
- * @param sum 已累计的实际金额（分）
- * @param filterCategory 当前选中的费用类型（空串/undefined = 全部）
- */
-export function actualTotalText(
-  actuals: CostActuals,
-  rowCount: number,
-  matched: boolean,
-  sum: number,
-  filterCategory?: string,
-): string {
-  if (rowCount === 0) return formatCents(0);
-  if (filterCategory && actuals.categories.indexOf(filterCategory) < 0) {
-    // 一条账单都没有时按「无实际数据」显示「—」；有账单但类别对不上
-    // （机票 / 当地交通）明确写出原因，避免 ¥0 被误读成「没花钱」。
-    return actuals.categories.length === 0 ? '—' : '—（无对应账单类别）';
-  }
-  return matched ? formatCents(sum) : '—';
-}
-
-/**
- * 表头行（列数随是否有实际数据变化）。
- *
- * @param actuals 实际数据（缺省 → 不渲染该列）
- */
-export function renderCostHead(actuals?: CostActuals): string {
-  const head = actuals ? `<th>${escapeHtml(actuals.header)}</th>` : '';
-  return (
-    `<tr><th>日期</th><th>类型</th><th>费用项目</th><th>节俭</th><th>舒适</th><th>均价</th>` +
-    `${head}<th>情况说明</th></tr>`
-  );
-}
-
-/**
- * `colgroup`（列宽百分比；有实际列时把「情况说明」让出一份）。
- *
- * @param actuals 实际数据（缺省 → 6 列）
- */
-export function renderCostColgroup(actuals?: CostActuals): string {
-  // 只产出 `<col>`：外层 `<colgroup id="costcols">` 属于骨架；
-  // 运行时替换的是 `#costcols` 的 innerHTML，再包一层 `<colgroup>` 会被浏览器丢掉。
-  return actuals
-    ? `<col style="width:8%"><col style="width:11%"><col style="width:20%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:28%">`
-    : `<col style="width:9%"><col style="width:12%"><col style="width:21%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:31%">`;
-}
-
-/**
- * 表下口径说明（**文案由宿主提供**）。
- *
- * @param actuals 实际数据（缺省 → 空串）
- */
-export function renderCostActualNote(actuals?: CostActuals): string {
-  if (!actuals || actuals.note === '') return '';
-  return `<p class="tiny" data-testid="cost-actual-note">${escapeHtml(actuals.note)}</p>`;
-}
-
-/**
- * 渲染费用明细表体（按天分组）。
  *
  * @param ctx 渲染上下文
  * @param data 行程数据
  * @param filter 日期 / 类型筛选（取交集）
- * @param actuals 宿主注入的实际记账数据（缺省 → 不渲染该列，导出/分享走这条路）
+ * @param actuals 宿主注入的实际数据（缺省 → 不渲染实际关联与当天实际）
  */
 export function renderCostDetail(
   ctx: RenderContext,
@@ -590,70 +622,94 @@ export function renderCostDetail(
   filter?: CostFilter,
   actuals?: CostActuals,
 ): string {
-  const rows = filterBudgetItems(data.budget_items, {
-    ...(filter?.day_no !== undefined ? { day_no: filter.day_no } : {}),
-    ...(filter?.category !== undefined ? { category: filter.category } : {}),
-  });
+  const rows = costFilteredBudget(data, filter);
   const dayTitle: Record<number, string> = {};
+  const dayActual: Record<string, number> = {};
   for (const day of data.days) dayTitle[day.day_no] = day.title;
+  const entries = actuals ? costFilteredActualEntries(actuals, filter) : [];
+  for (const entry of entries) {
+    if (typeof entry.day_no === 'number') {
+      const key = String(entry.day_no);
+      dayActual[key] = (dayActual[key] ?? 0) + entry.amount;
+    }
+  }
 
-  const cols = actuals ? 8 : 7;
   const html: string[] = [];
   let lastDay = -1;
-  /** 已经出现过实际金额的（日, 类别）—— 同一组只有第一行显示，避免重复计入。 */
-  const shownUnit: Record<string, boolean> = {};
+  let open = false;
   for (const row of rows) {
     if (row.day_no !== lastDay) {
+      if (open) html.push('</ul></section>');
       lastDay = row.day_no;
+      open = true;
       const title = dayTitle[row.day_no] ?? '';
       const shortTitle = title.split(' · ')[0] ?? title;
-      let dayCell = '';
+      let dayLow = 0;
+      let dayHigh = 0;
+      for (const item of rows) {
+        if (item.day_no === row.day_no) {
+          dayLow += item.low;
+          dayHigh += item.high;
+        }
+      }
+      let sumText = `预算均价 ${escapeHtml(formatYuan(avgOf(dayLow, dayHigh)))}`;
       if (actuals) {
-        const dayTotal = actuals.by_day[String(row.day_no)];
-        dayCell = ` · 当天实际 ${dayTotal === undefined ? '—' : formatCents(dayTotal)}`;
+        const spentToday = dayActual[String(row.day_no)];
+        sumText += ` · 实际 ${spentToday === undefined ? '—' : escapeHtml(formatCents(spentToday))}`;
       }
       html.push(
-        `<tr class="daygrp"><td colspan="${cols}">D${row.day_no}${
-          shortTitle ? ` · ${escapeHtml(shortTitle)}` : ''
-        }${dayCell}</td></tr>`,
+        `<section class="costday" data-day="${row.day_no}">` +
+          `<header class="costdayhd"><span class="costday-title">D${row.day_no}${
+            shortTitle ? ` · ${escapeHtml(shortTitle)}` : ''
+          }</span><span class="costday-sum">${sumText}</span></header>` +
+          `<ul class="costlist">`,
       );
     }
-    let actualCell = '';
+    const itemAvg = budgetItemAvg(row);
+    const subs: string[] = [];
+    if (row.low !== row.high) {
+      subs.push(
+        `<span class="costitem-range">区间 ${escapeHtml(formatYuan(row.low))} – ${escapeHtml(
+          formatYuan(row.high),
+        )}</span>`,
+      );
+    }
     if (actuals) {
-      const unitKey = `${row.day_no}|${row.category}`;
-      const value = actualOfUnit(actuals, row.day_no, row.category);
-      if (shownUnit[unitKey] === true || value === undefined) {
-        actualCell = `<td class="act">—</td>`;
-      } else {
-        shownUnit[unitKey] = true;
-        actualCell = `<td class="act">${formatCents(value)}</td>`;
+      const spent = actualSumForItem(entries, row.id);
+      if (spent !== undefined) {
+        const diff = spent - itemAvg * 100;
+        const diffText =
+          diff > 0
+            ? `超 ${formatCents(diff)}`
+            : diff < 0
+              ? `余 ${formatCents(-diff)}`
+              : '持平';
+        subs.push(
+          `<span class="costitem-actual">已记 ${escapeHtml(formatCents(spent))}</span>` +
+            `<span class="costitem-diff${diff > 0 ? ' is-over' : ''}">${escapeHtml(diffText)}</span>`,
+        );
       }
     }
+    const idAttr = row.id ? ` data-budget-id="${escapeHtml(row.id)}"` : '';
     html.push(
-      `<tr><td>D${row.day_no}</td><td>${escapeHtml(row.category)}</td>` +
-        `<td class="item">${escapeHtml(row.item)}</td>` +
-        `<td>${formatYuan(row.low)}</td><td>${formatYuan(row.high)}</td>` +
-        `<td>${formatYuan(budgetItemAvg(row))}</td>` +
-        actualCell +
-        `<td class="note">${escapeHtml(row.note ?? '')}</td></tr>`,
+      `<li class="costitem"${idAttr}>` +
+        `<div class="costitem-main"><span class="costcat">${escapeHtml(row.category)}</span>` +
+        `<span class="costitem-name">${escapeHtml(row.item)}</span>` +
+        `<span class="costitem-amt">${escapeHtml(formatYuan(itemAvg))}</span></div>` +
+        (subs.length > 0 ? `<div class="costitem-sub">${subs.join('')}</div>` : '') +
+        (row.note ? `<p class="costitem-note">${escapeHtml(row.note)}</p>` : '') +
+        `</li>`,
     );
   }
-
-  if (rows.length === 0) {
-    html.push(
-      `<tr class="empty"><td colspan="${cols}">当前筛选下没有费用条目</td></tr>`,
-    );
-  }
+  if (open) html.push('</ul></section>');
+  if (rows.length === 0) html.push(`<p class="cost-empty">当前筛选下没有预算条目</p>`);
   return html.join('');
 }
 
 /**
- * 渲染分类汇总表体。
+ * 渲染分类汇总（预算均价 / 区间 + 同类别实际合计）。
  *
- * @param ctx 渲染上下文
- * @param data 行程数据
- * @param filter 日期 / 类型筛选
- * @param actuals 宿主注入的实际记账数据（缺省 → 不渲染该列）
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
  */
 export function renderCostTypeSummary(
   ctx: RenderContext,
@@ -661,30 +717,38 @@ export function renderCostTypeSummary(
   filter?: CostFilter,
   actuals?: CostActuals,
 ): string {
-  const rows = filterBudgetItems(data.budget_items, {
-    ...(filter?.day_no !== undefined ? { day_no: filter.day_no } : {}),
-    ...(filter?.category !== undefined ? { category: filter.category } : {}),
-  });
+  const rows = costFilteredBudget(data, filter);
   const summary = summarizeBudget(rows, data.meta.travelers);
-  const scopeDays = costFilterDays(data, filter);
-  return summary.by_category
+  const entries = actuals ? costFilteredActualEntries(actuals, filter) : [];
+  const totalAvg = summary.avg;
+  const html = summary.by_category
     .map((row) => {
-      let actualCell = '';
-      if (actuals) {
-        const value = actualOfCategoryInDays(actuals, scopeDays, row.category);
-        actualCell = `<td class="act">${value === undefined ? '—' : formatCents(value)}</td>`;
-      }
+      const pct = totalAvg > 0 ? Math.max(4, Math.round((row.avg / totalAvg) * 100)) : 0;
+      const spent = actuals ? actualSumForCategory(entries, row.category) : undefined;
+      const act = actuals
+        ? `<span class="costcat-act">${spent === undefined ? '—' : `实 ${escapeHtml(formatCents(spent))}`}</span>`
+        : '';
+      const range =
+        row.low !== row.high
+          ? `<small>${escapeHtml(formatYuan(row.low))} – ${escapeHtml(formatYuan(row.high))}</small>`
+          : '';
       return (
-        `<tr><td>${escapeHtml(row.category)}</td><td>${formatYuan(row.low)}</td>` +
-        `<td>${formatYuan(row.high)}</td><td>${formatYuan(row.avg)}</td>${actualCell}</tr>`
+        `<div class="costcatrow">` +
+        `<span class="costcatname">${escapeHtml(row.category)}</span>` +
+        `<span class="costcatbar"><i style="width:${pct}%"></i></span>` +
+        `<span class="costcatval"><b>${escapeHtml(formatYuan(row.avg))}</b>${range}</span>` +
+        act +
+        `</div>`
       );
     })
     .join('');
+  return html === '' ? `<p class="cost-empty">当前筛选下没有预算类别</p>` : html;
 }
 
 /**
- * 费用概览里的筛选口径说明：当前命中条数与实际记账合计。
- * 合计只在这里展示，明细表与分类汇总不再重复合计行。
+ * 费用概览里的筛选口径说明：当前筛选命中预算项数与账单笔数。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
  */
 export function renderCostOverviewMeta(
   ctx: RenderContext,
@@ -692,45 +756,126 @@ export function renderCostOverviewMeta(
   filter?: CostFilter,
   actuals?: CostActuals,
 ): string {
-  const rows = filterBudgetItems(data.budget_items, {
-    ...(filter?.day_no !== undefined ? { day_no: filter.day_no } : {}),
-    ...(filter?.category !== undefined ? { category: filter.category } : {}),
-  });
-  const count = `<span>当前筛选 <b>${rows.length}</b> 项</span>`;
+  const rows = costFilteredBudget(data, filter);
+  const count = `<span>预算项 <b>${rows.length}</b> 项</span>`;
   if (!actuals) return count;
-  const shownUnit: Record<string, boolean> = {};
-  let actualSum = 0;
-  let actualMatched = false;
-  for (const row of rows) {
-    const unitKey = `${row.day_no}|${row.category}`;
-    const value = actualOfUnit(actuals, row.day_no, row.category);
-    if (shownUnit[unitKey] === true || value === undefined) continue;
-    shownUnit[unitKey] = true;
-    actualMatched = true;
-    actualSum += value;
-  }
-  const total = actualTotalText(actuals, rows.length, actualMatched, actualSum, filter?.category);
-  return `${count}<span>实际记账合计 <b>${escapeHtml(total)}</b></span>`;
+  const entries = costFilteredActualEntries(actuals, filter);
+  return `${count}<span>账单 <b>${entries.length}</b> 笔</span>`;
 }
 
 /**
- * 分类汇总表的表头行。
+ * 渲染「实际记账」区块（仅宿主注入实际数据时产出；导出 / 分享为空串）。
  *
- * @param actuals 实际数据（缺省 → 不渲染该列）
+ * 逐笔列出全部账单（含手动记账、购物 / 娱乐 / 其他），按行程日分组；
+ * 日期不在行程区间内的归入「行程外」并显示原日期。
+ *
+ * ⚠️ 本函数会被**内联**进导出 HTML 的运行时脚本，因此必须导出。
  */
-export function renderCostTypeHead(actuals?: CostActuals): string {
-  const head = actuals ? `<th>${escapeHtml(actuals.header)}</th>` : '';
-  return `<tr><th>类型</th><th>节俭合计</th><th>舒适合计</th><th>预计均价</th>${head}</tr>`;
+export function renderCostActualSection(
+  ctx: RenderContext,
+  data: TripData,
+  filter?: CostFilter,
+  actuals?: CostActuals,
+): string {
+  if (!actuals) return '';
+  const entries = costFilteredActualEntries(actuals, filter);
+  const budgetById: Record<string, { category: string; item: string }> = {};
+  for (const item of data.budget_items) {
+    if (typeof item.id === 'string' && item.id !== '') {
+      budgetById[item.id] = { category: item.category, item: item.item };
+    }
+  }
+  let total = 0;
+  for (const entry of entries) total += entry.amount;
+  const head =
+    `<div class="costactual-hd"><span class="secttl">${escapeHtml(actuals.header)}</span>` +
+    `<span class="costactual-sum">${entries.length} 笔 · ${escapeHtml(formatCents(total))}</span></div>` +
+    (actuals.note !== '' ? `<p class="tiny costactual-note">${escapeHtml(actuals.note)}</p>` : '');
+  if (entries.length === 0) {
+    return `<section class="costactual" data-testid="cost-actuals">${head}<p class="cost-empty">当前筛选下还没有记账</p></section>`;
+  }
+
+  const knownDays: number[] = [];
+  for (const day of data.days) knownDays.push(day.day_no);
+  const byDay: Record<string, CostActualEntry[]> = {};
+  const outside: CostActualEntry[] = [];
+  for (const entry of entries) {
+    if (typeof entry.day_no === 'number' && knownDays.indexOf(entry.day_no) >= 0) {
+      const key = String(entry.day_no);
+      if (!byDay[key]) byDay[key] = [];
+      byDay[key]?.push(entry);
+    } else {
+      outside.push(entry);
+    }
+  }
+
+  const renderItems = (list: CostActualEntry[], showDate: boolean): string =>
+    list
+      .map((entry) => {
+        const parts: string[] = [];
+        if (showDate && entry.date) parts.push(escapeHtml(entry.date));
+        if (entry.paid_by) parts.push(escapeHtml(entry.paid_by));
+        let link = '未关联';
+        if (entry.budget_item_id) {
+          const item = budgetById[entry.budget_item_id];
+          link = item
+            ? `关联预算：${escapeHtml(item.category)} · ${escapeHtml(item.item)}`
+            : '原预算项已变更';
+        } else if (entry.node_key) {
+          link = '关联行程节点';
+        }
+        parts.push(link);
+        const idAttr = entry.budget_item_id
+          ? ` data-budget-id="${escapeHtml(entry.budget_item_id)}"`
+          : '';
+        return (
+          `<li class="actitem"${idAttr}>` +
+          `<span class="costcat">${escapeHtml(entry.category)}</span>` +
+          `<span class="actitem-body"><span class="actitem-note">${escapeHtml(
+            entry.note || entry.category,
+          )}</span><span class="actitem-meta">${parts.join(' · ')}</span></span>` +
+          `<span class="actitem-amt">${escapeHtml(formatCents(entry.amount))}</span></li>`
+        );
+      })
+      .join('');
+
+  const groups: string[] = [];
+  for (const day of data.days) {
+    const list = byDay[String(day.day_no)];
+    if (!list || list.length === 0) continue;
+    let sum = 0;
+    for (const entry of list) sum += entry.amount;
+    const shortTitle = (day.title || '').split(' · ')[0] || '';
+    groups.push(
+      `<section class="costday" data-day="${day.day_no}">` +
+        `<header class="costdayhd"><span class="costday-title">D${day.day_no}${
+          shortTitle ? ` · ${escapeHtml(shortTitle)}` : ''
+        }</span><span class="costday-sum">${escapeHtml(formatCents(sum))}</span></header>` +
+        `<ul class="actlist">${renderItems(list, false)}</ul></section>`,
+    );
+  }
+  if (outside.length > 0) {
+    let sum = 0;
+    for (const entry of outside) sum += entry.amount;
+    groups.push(
+      `<section class="costday" data-day="outside">` +
+        `<header class="costdayhd"><span class="costday-title">行程外</span><span class="costday-sum">${escapeHtml(
+          formatCents(sum),
+        )}</span></header>` +
+        `<ul class="actlist">${renderItems(outside, true)}</ul></section>`,
+    );
+  }
+  return `<section class="costactual" data-testid="cost-actuals">${head}${groups.join('')}</section>`;
 }
 
 /**
- * 渲染"计费口径"说明条（费用 Tab 顶部）。
+ * 渲染"计费口径"说明条（收在费用概览卡的可展开区里）。
  */
 export function renderCostScope(ctx: RenderContext, data: TripData): string {
   const travelers = data.meta.travelers;
   return (
     `计费口径：共 <b>${travelers} 人</b>；机票 / 门票 / 餐饮 / 当地交通按 ${travelers} 人计；` +
-    `住宿按整间计价（<b>不随人数翻倍</b>）。此处为<b>预算估算</b>，非实际支出。`
+    `住宿按整间计价（<b>不随人数翻倍</b>）。此处为<b>预算估算</b>，与实际支出分开统计、不相加。`
   );
 }
 

@@ -99,10 +99,10 @@ describe('分享页同源联动', () => {
     const category = host.querySelector<HTMLButtonElement>(
       '#costtypebar button[data-ctype]:not([data-ctype=""])',
     )!;
-    const beforeRows = host.querySelectorAll('#costdetail tr:not(.daygrp):not(.sum)').length;
+    const beforeRows = host.querySelectorAll('#costdetail .costitem').length;
     fireEvent.click(category);
     await waitFor(() => {
-      expect(host.querySelectorAll('#costdetail tr:not(.daygrp):not(.sum)').length).toBeLessThan(
+      expect(host.querySelectorAll('#costdetail .costitem').length).toBeLessThan(
         beforeRows,
       );
       expect(lineCount()).toBeLessThan(allLines);

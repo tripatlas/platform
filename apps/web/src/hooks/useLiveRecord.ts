@@ -24,16 +24,18 @@ import {
 } from '../data/repository';
 import { newId } from '../lib/format';
 import { parseYuanToCents, todayIso } from '@tripatlas/shared/format';
+import { EXPENSE_CATEGORIES as COST_EXPENSE_CATEGORIES } from '@tripatlas/shared/constants';
 import {
   buildLiveNodes,
   defaultLiveLocation,
   pickCurrentNodeKey,
+  splitExpenseNote,
   type LiveLocation,
   type LiveNode,
   type LiveSlot,
 } from '@tripatlas/shared/live';
 import { useAsyncData } from './useAsyncData';
-import type { Expense, ExpenseCategory, TripData } from '@tripatlas/shared/types';
+import type { Expense, ExpenseCategory, Member, TripData } from '@tripatlas/shared/types';
 
 /** 一笔（或一组）账单的小计（分）。 */
 export interface Spend {
@@ -46,17 +48,8 @@ export interface Spend {
 /** 零小计。 */
 export const ZERO_SPEND: Spend = { count: 0, cents: 0 };
 
-/** 记账分类（值类型直接复用共享包的 `ExpenseCategory`，避免另写一套枚举）。 */
-export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
-  '餐饮',
-  '交通',
-  '门票',
-  '住宿',
-  '其他',
-];
-
-/** 账单备注里的节点前缀（`[d2-meal-lunch] …`）。 */
-const NODE_PREFIX = /^\[([^\]]+)\]/;
+/** 记账分类（与预算共用共享包的 `CostCategory` 口径，不另写一套枚举）。 */
+export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = COST_EXPENSE_CATEGORIES;
 
 /** 本地 UI 态。 */
 export interface LiveBoardState {
@@ -137,8 +130,11 @@ export function buildSpendIndex(
     const dayKey = String(dayNo);
     const daySpend = byDay[dayKey] ?? ZERO_SPEND;
     byDay[dayKey] = { count: daySpend.count + 1, cents: daySpend.cents + cents };
-    const hit = NODE_PREFIX.exec(expense.note ?? '');
-    const nodeKey = hit?.[1];
+    // 新账单把节点关联写在 node_key；旧账单仍从 `[nodeKey]` 备注前缀解析。
+    const nodeKey =
+      typeof expense.node_key === 'string' && expense.node_key !== ''
+        ? expense.node_key
+        : splitExpenseNote(expense.note).nodeKey;
     if (nodeKey) {
       const nodeSpend = byNode[nodeKey] ?? ZERO_SPEND;
       byNode[nodeKey] = { count: nodeSpend.count + 1, cents: nodeSpend.cents + cents };
@@ -159,6 +155,8 @@ export interface LiveRecordInput {
   unitPrice: string;
   /** 备注。 */
   note: string;
+  /** 关联的预算项 id（空串 = 不关联）。 */
+  budgetItemId?: string;
   /** 发生日期（缺省 = 当天；只有筛选到别的日子时才传）。 */
   date?: string;
 }
@@ -213,6 +211,8 @@ export interface LiveRecord {
   recordDay: (dayNo: number, input: LiveRecordInput) => Promise<LiveRecordResult>;
   /** 成员数量（默认全体均分）。 */
   memberCount: number;
+  /** 成员列表（宿主把付款人 id 解析为显示名用）。 */
+  members: Member[];
   /** 权限 / 成员还在加载。 */
   loading: boolean;
   /** 本地 UI 态：出行方式 / 跳过 / 其他说明。 */
@@ -392,7 +392,7 @@ export function useLiveRecord({
       const day = trip.days.find((item) => item.day_no === dayNo);
       const parts: string[] = [];
       if (node) {
-        parts.push(`[${node.key}]`, `D${node.day_no} ${node.label}`, node.text);
+        parts.push(`D${node.day_no} ${node.label}`, node.text);
         const mode = board.modes[node.key];
         const other = board.others[node.key] ?? '';
         const way = mode === '其他' ? other.trim() || '其他' : mode;
@@ -402,6 +402,7 @@ export function useLiveRecord({
       }
       if (priceCents) parts.push(`· 单价 ¥${(priceCents / 100).toFixed(2)} × ${count}`);
       if (input.note.trim()) parts.push(`· 备注：${input.note.trim()}`);
+      const budgetItemId = (input.budgetItemId ?? '').trim();
       try {
         const shares = sharesToRecord(computeShares(cents, 'equal', participants));
         const expense: Expense = {
@@ -419,6 +420,8 @@ export function useLiveRecord({
           participants,
           shares,
           note: parts.join(' ').slice(0, 200),
+          budget_item_id: budgetItemId === '' ? null : budgetItemId,
+          node_key: node ? node.key : null,
         };
         await createExpense(planId, expense);
         reload();
@@ -456,6 +459,7 @@ export function useLiveRecord({
     record,
     recordDay,
     memberCount: teamMembers.length,
+    members: teamMembers,
     loading: canRecord && members === undefined,
     modes: board.modes,
     skipped: board.skipped,

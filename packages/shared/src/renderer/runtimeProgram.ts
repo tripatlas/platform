@@ -62,6 +62,8 @@ import {
   mentionScore,
   nameFragments,
   orderInSlot,
+  placeHighlights,
+  placeNotes,
   planDayNodes,
   stripBracket,
   timeOfText,
@@ -70,20 +72,18 @@ import {
 import { escapeHtml, formatYuan } from './format.js';
 import { RUNTIME_CTX_PLACEHOLDER } from './runtimeCtx.js';
 import {
-  actualOfCategoryInDays,
-  actualOfUnit,
-  actualTotalText,
+  actualSumForCategory,
+  actualSumForItem,
   buildPlaceCard,
   costFilterDays,
+  costFilteredBudget,
+  costFilteredActualEntries,
   groupDayNodes,
   indexPlaces,
-  renderCostActualNote,
-  renderCostColgroup,
+  renderCostActualSection,
   renderCostDetail,
-  renderCostHead,
   renderCostOverviewMeta,
   renderCostSummary,
-  renderCostTypeHead,
   renderCostTypeSummary,
   renderDayCards,
   renderLiveNode,
@@ -124,6 +124,8 @@ const INLINE_RENDERERS = [
   transitRef,
   bestSlot,
   timeOfText,
+  placeHighlights,
+  placeNotes,
   detailOfPlace,
   orderInSlot,
   planDayNodes,
@@ -133,19 +135,17 @@ const INLINE_RENDERERS = [
   renderLiveNode,
   groupDayNodes,
   renderDayCards,
-  // 费用（含「实际记账」列的统一渲染机制）
-  actualOfUnit,
-  actualOfCategoryInDays,
-  actualTotalText,
+  // 费用（预算明细 / 分类汇总 / 实际记账区块）
+  costFilteredBudget,
+  costFilteredActualEntries,
+  actualSumForItem,
+  actualSumForCategory,
   costFilterDays,
-  renderCostHead,
-  renderCostColgroup,
-  renderCostActualNote,
-  renderCostTypeHead,
   renderCostSummary,
   renderCostOverviewMeta,
   renderCostDetail,
   renderCostTypeSummary,
+  renderCostActualSection,
 ] as const;
 
 /** 需要内联的引擎函数（来自 money / budget —— 口径只有这一份实现）。 */
@@ -346,14 +346,11 @@ function startInstance(root, options) {
     setHtml(root, 'daylist', renderDayCards(CTX, data, { day_no: state.day || undefined }));
     markSpot(state.spot);
     var cf = costFilter();
-    setHtml(root, 'costsum', renderCostSummary(CTX, data, cf));
+    setHtml(root, 'costsum', renderCostSummary(CTX, data, cf, actuals || undefined));
     setHtml(root, 'costoverviewmeta', renderCostOverviewMeta(CTX, data, cf, actuals || undefined));
-    setHtml(root, 'costcols', renderCostColgroup(actuals || undefined));
-    setHtml(root, 'costhead', renderCostHead(actuals || undefined));
     setHtml(root, 'costdetail', renderCostDetail(CTX, data, cf, actuals || undefined));
-    setHtml(root, 'costtypehead', renderCostTypeHead(actuals || undefined));
     setHtml(root, 'costtypesum', renderCostTypeSummary(CTX, data, cf, actuals || undefined));
-    setHtml(root, 'costactualnote', renderCostActualNote(actuals || undefined));
+    setHtml(root, 'costactual', renderCostActualSection(CTX, data, cf, actuals || undefined));
     paintChips();
   }
 

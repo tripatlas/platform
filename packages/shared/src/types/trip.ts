@@ -21,7 +21,23 @@ export type MealSlot = 'breakfast' | 'lunch' | 'dinner';
 /** 行程日的三段安排（行程日 ItineraryDay）。 */
 export type DaySlotKey = 'morning' | 'afternoon' | 'evening';
 
-/** 预算估算类别（预算估算项 BudgetItem）。 */
+/**
+ * 费用类别（行程预算与记账账单共用的唯一口径）。
+ *
+ * 前 5 项是预算估算会用到的类别（`BudgetCategory`），后 3 项只在账单里出现。
+ * 预算与实际按同类别直接对比，不靠别名映射。
+ */
+export type CostCategory =
+  | '机票'
+  | '住宿'
+  | '当地交通'
+  | '门票'
+  | '餐饮'
+  | '购物'
+  | '娱乐'
+  | '其他';
+
+/** 预算估算类别（预算估算项 BudgetItem，`CostCategory` 的子集）。 */
 export type BudgetCategory = '机票' | '住宿' | '当地交通' | '门票' | '餐饮';
 
 /**
@@ -176,6 +192,11 @@ export interface TransitDetail {
  * - 汇总阶段**绝不**再乘一次人数；「×人数」只在录入时发生一次（见 `@tripatlas/shared/money`）。
  */
 export interface BudgetItem {
+  /**
+   * 行程内唯一标识（如 `b1`），账单 `budget_item_id` 按它关联。
+   * 新契约要求必填；旧数据由 `upgradeTripData` 按顺序补齐。
+   */
+  id?: string;
   /** 归属日（1 起）。 */
   day_no: number;
   /** 类别。 */

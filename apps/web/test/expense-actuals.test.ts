@@ -1,18 +1,19 @@
 /**
- * 「实际记账」列数据通路（宿主侧）：分 → 渲染器 → 精确展示（无浮点中间值）。
+ * 「实际记账」区块数据通路（宿主侧）：分 → 渲染器 → 精确展示（无浮点中间值）。
  */
 import { describe, expect, it } from 'vitest';
 import {
   buildRenderContext,
+  renderCostActualSection,
   renderCostDetail,
-  renderCostOverviewMeta,
+  renderCostSummary,
   renderCostTypeSummary,
 } from '@tripatlas/shared/renderer';
 import type { Expense } from '@tripatlas/shared/types';
 
 import {
-  ACTUAL_COLUMN_HEADER,
-  ACTUAL_COLUMN_NOTE,
+  ACTUAL_SECTION_HEADER,
+  ACTUAL_SECTION_NOTE,
   buildCostActuals,
   buildCostActualsForTrip,
 } from '../src/lib/expenseActuals';
@@ -23,6 +24,7 @@ function expense(
   amount: number,
   occurredOn: string,
   category: Expense['category'],
+  extra: Partial<Expense> = {},
 ): Expense {
   return {
     id,
@@ -37,25 +39,24 @@ function expense(
     split_mode: 'equal',
     participants: ['m1'],
     shares: { m1: amount },
+    ...extra,
   } as Expense;
 }
 
 describe('buildCostActuals / buildCostActualsForTrip', () => {
-  it('null / undefined（未加载成功 / 无读取能力）→ 不提供列；空数组 → 列照常渲染但全「—」', () => {
+  it('null / undefined（未加载成功 / 无读取能力）→ 不提供区块；空数组 → 区块照常渲染空态', () => {
     expect(buildCostActuals(null)).toBeNull();
     expect(buildCostActuals(undefined)).toBeNull();
     expect(buildCostActualsForTrip(buildReferenceTrip(), null)).toBeNull();
 
     const empty = buildCostActuals([])!;
     expect(empty).not.toBeNull();
-    expect(empty.header).toBe(ACTUAL_COLUMN_HEADER);
-    expect(empty.note).toBe(ACTUAL_COLUMN_NOTE);
-    expect(empty.categories).toEqual([]);
-    expect(empty.by_day).toEqual({});
-    expect(empty.by_day_category).toEqual({});
+    expect(empty.header).toBe(ACTUAL_SECTION_HEADER);
+    expect(empty.note).toBe(ACTUAL_SECTION_NOTE);
+    expect(empty.entries).toEqual([]);
   });
 
-  it('账单按日期对齐到第几天，金额全程保持整数分（不做 ÷100 浮点）', () => {
+  it('账单按日期对齐到第几天，金额全程保持整数分；行程外账单不强行归日但保留日期', () => {
     const days = [
       { day_no: 1, date: '2031-05-01' },
       { day_no: 2, date: '2031-05-02' },
@@ -64,44 +65,71 @@ describe('buildCostActuals / buildCostActualsForTrip', () => {
       expense('e1', 5000, '2031-05-01', '餐饮'),
       expense('e2', 1250, '2031-05-01', '餐饮'),
       expense('e3', 8000, '2031-05-02', '住宿'),
-      expense('e4', 999, '2031-06-01', '餐饮'), // 不在行程日期内 → 不归日
+      expense('e4', 999, '2031-06-01', '餐饮'),
     ])!;
 
-    expect(actuals.categories).toEqual(['住宿', '餐饮']);
-    expect(actuals.by_day).toEqual({ '1': 6250, '2': 8000 });
-    expect(actuals.by_day_category).toEqual({
-      '1|餐饮': 6250,
-      '2|住宿': 8000,
-    });
-    // 整数分：12345 就是 12345，不能变成 123
-    expect(buildCostActuals([expense('e5', 12345, '2031-05-01', '餐饮')])!.by_day).toEqual({
-      '2031-05-01': 12345,
-    });
+    expect(actuals.entries.map((entry) => entry.day_no)).toEqual([1, 1, 2, undefined]);
+    expect(actuals.entries[2]?.amount).toBe(8000);
+    expect(actuals.entries[3]?.date).toBe('2031-06-01');
   });
 
-  it('传给渲染器：分 → 元精确格式（¥123.45），同名类别才显示，合计与分类汇总同步', () => {
+  it('结构化关联：node_key / budget_item_id 直接带出；旧备注前缀解析回 node_key 并从备注剥掉', () => {
+    const actuals = buildCostActuals(
+      [
+        expense('e1', 1000, '2031-05-01', '当地交通', {
+          budget_item_id: 'b2',
+          node_key: 'd1-seg-s1',
+          note: '打车',
+        }),
+        expense('e2', 2000, '2031-05-01', '餐饮', {
+          note: '[d1-meal-lunch] 午饭',
+        }),
+        expense('e3', 300, '2031-05-01', '交通' as unknown as Expense['category']), // 旧类别「交通」归一为「当地交通」
+      ],
+      [{ id: 'm1', display_name: '张三' }],
+    )!;
+    expect(actuals.entries[0]).toMatchObject({
+      budget_item_id: 'b2',
+      node_key: 'd1-seg-s1',
+      note: '打车',
+      paid_by: '张三',
+    });
+    expect(actuals.entries[1]).toMatchObject({ node_key: 'd1-meal-lunch', note: '午饭' });
+    expect(actuals.entries[1]?.budget_item_id).toBeUndefined();
+    expect(actuals.entries[2]?.category).toBe('当地交通');
+  });
+
+  it('传给渲染器：分 → 元精确格式（¥123.45），概览 / 明细 / 分类汇总 / 实际区块同步', () => {
     const trip = buildReferenceTrip();
     const day1 = trip.days[0]!;
     const day2 = trip.days[1]!;
+    const food = trip.budget_items.find(
+      (item) => item.day_no === day1.day_no && item.category === '餐饮',
+    )!;
     const actuals = buildCostActualsForTrip(trip, [
-      expense('e1', 12345, day1.date!, '餐饮'),
+      expense('e1', 12345, day1.date!, '餐饮', {
+        budget_item_id: food.id ?? null,
+        note: '午饭',
+      }),
       expense('e2', 5000, day2.date!, '住宿'),
     ])!;
     const ctx = buildRenderContext();
 
-    const detail = renderCostDetail(ctx, trip, { day_no: day1.day_no, category: '餐饮' }, actuals);
-    expect(detail).toContain('<td class="act">¥123.45</td>');
-    expect(detail).toContain('当天实际 ¥123.45');
-    // 机票没有同名账单类别 → 概览合计不显示 ¥0，而是明确提示无对应类别
-    const airMeta = renderCostOverviewMeta(ctx, trip, { day_no: day1.day_no, category: '机票' }, actuals);
-    expect(airMeta).toContain('—（无对应账单类别）');
-    const overview = renderCostOverviewMeta(ctx, trip, { day_no: day1.day_no }, actuals);
-    expect(overview).toContain('¥123.45');
+    const summary = renderCostSummary(ctx, trip, undefined, actuals);
+    expect(summary).toContain('实际记账');
+    expect(summary).toContain('¥173.45');
 
-    const summary = renderCostTypeSummary(ctx, trip, { day_no: day1.day_no }, actuals);
-    const foodRow = summary.match(/<tr><td>餐饮<\/td>[\s\S]*?<\/tr>/)?.[0] ?? '';
-    expect(foodRow).toContain('¥123.45');
-    const hotelRow = summary.match(/<tr><td>住宿<\/td>[\s\S]*?<\/tr>/)?.[0] ?? '';
-    expect(hotelRow).toContain('<td class="act">—</td>');
+    const detail = renderCostDetail(ctx, trip, { day_no: day1.day_no }, actuals);
+    expect(detail).toContain('实际 ¥123.45');
+    expect(detail).toContain('已记 ¥123.45');
+
+    const typeSummary = renderCostTypeSummary(ctx, trip, { day_no: day1.day_no }, actuals);
+    const foodRow = typeSummary.match(/<div class="costcatrow">(?:(?!<\/div>)[\s\S])*?<\/div>/g) ?? [];
+    expect(foodRow.some((row) => row.includes('实 ¥123.45'))).toBe(true);
+
+    const section = renderCostActualSection(ctx, trip, undefined, actuals);
+    expect(section).toContain('午饭');
+    expect(section).toContain('关联预算：餐饮');
+    expect(section).toContain('未关联');
   });
 });

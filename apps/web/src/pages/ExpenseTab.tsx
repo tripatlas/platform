@@ -577,6 +577,7 @@ export function ExpenseTab({ planId, plan, permissions }: ExpenseTabProps): JSX.
             members={teamMembers}
             initial={editing}
             defaultPayerId={permissions.myMemberId}
+            budgetItems={version?.data.budget_items ?? []}
             onSubmit={(expense) => void handleCreate(expense)}
             onCancel={() => {
               setEditing(null);

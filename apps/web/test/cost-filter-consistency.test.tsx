@@ -13,18 +13,14 @@ import type { TripFilterDetail } from '../src/components/TripSurface';
 
 const trip = buildReferenceTrip();
 
-/** 当前费用明细里的数据行（排除日分组行与合计行）。 */
+/** 当前费用明细里的预算项行。 */
 function dataRows(host: HTMLElement): HTMLElement[] {
-  return [...host.querySelectorAll<HTMLElement>('#costdetail tr')].filter(
-    (row) => !row.classList.contains('daygrp') && !row.classList.contains('sum') && !row.classList.contains('empty'),
-  );
+  return [...host.querySelectorAll<HTMLElement>('#costdetail .costitem')];
 }
 
-/** 当前分类汇总行（排除合计行）。 */
+/** 当前分类汇总行。 */
 function typeRows(host: HTMLElement): HTMLElement[] {
-  return [...host.querySelectorAll<HTMLElement>('#costtypesum tr')].filter(
-    (row) => !row.classList.contains('sum'),
-  );
+  return [...host.querySelectorAll<HTMLElement>('#costtypesum .costcatrow')];
 }
 
 /** 按筛选从原始预算行算出 4 格汇总应该显示的值（独立断言口径）。 */
@@ -36,8 +32,14 @@ function expectedSummary(dayNo: number, category: string): string[] {
   return [formatYuan(summary.low), formatYuan(summary.high), formatYuan(summary.avg), formatYuan(summary.per_person)];
 }
 
-function summaryCells(host: HTMLElement): string[] {
-  return [...host.querySelectorAll('#costsum > div > b')].map((el) => el.textContent ?? '');
+function summaryText(host: HTMLElement): string {
+  return host.querySelector('#costsum')?.textContent ?? '';
+}
+
+/** 汇总卡必须同时展示均价、节俭、舒适、人均四个数字。 */
+function expectSummary(host: HTMLElement, values: string[]): void {
+  const text = summaryText(host);
+  for (const value of values) expect(text).toContain(value);
 }
 
 describe('费用筛选联动（日期 / 类型）', () => {
@@ -54,9 +56,9 @@ describe('费用筛选联动（日期 / 类型）', () => {
 
     const expectedRows = trip.budget_items.filter((item) => item.day_no === day2);
     expect(dataRows(host).length).toBe(expectedRows.length);
-    expect(summaryCells(host)).toEqual(expectedSummary(day2, ''));
+    expectSummary(host, expectedSummary(day2, ''));
     const expectedCats = new Set(expectedRows.map((item) => item.category));
-    expect(new Set(typeRows(host).map((row) => row.querySelector('td')?.textContent))).toEqual(
+    expect(new Set(typeRows(host).map((row) => row.querySelector('.costcatname')?.textContent))).toEqual(
       expectedCats,
     );
     const last = events.at(-1)!;
@@ -64,10 +66,8 @@ describe('费用筛选联动（日期 / 类型）', () => {
     expect(last.days).toEqual([day2]);
     // 费用概览标注与可见行数一致，明细表不再重复合计行
     expect(host.querySelector('#costoverviewmeta')?.textContent).toContain(
-      `当前筛选 ${expectedRows.length} 项`,
+      `预算项 ${expectedRows.length} 项`,
     );
-    expect(host.querySelector('#costdetail tr.sum')).toBeNull();
-    expect(host.querySelector('#costtypesum tr.sum')).toBeNull();
   });
 
   it('类型筛选与日期取交集；切换日期不覆盖已选类型', async () => {
@@ -82,15 +82,15 @@ describe('费用筛选联动（日期 / 类型）', () => {
     fireEvent.click(host.querySelector<HTMLButtonElement>(`#costtypebar button[data-ctype="${category}"]`)!);
     const categoryOnly = trip.budget_items.filter((item) => item.category === category);
     expect(dataRows(host).length).toBe(categoryOnly.length);
-    expect(summaryCells(host)).toEqual(expectedSummary(0, category));
+    expectSummary(host, expectedSummary(0, category));
     expect(typeRows(host).length).toBe(1);
-    expect(host.querySelector('#costtypesum tr td')?.textContent).toBe(category);
+    expect(host.querySelector('#costtypesum .costcatname')?.textContent).toBe(category);
 
     // 加日期 → 交集
     fireEvent.click(host.querySelector<HTMLButtonElement>(`#costdaybar button[data-cday="${day1}"]`)!);
     const intersection = categoryOnly.filter((item) => item.day_no === day1);
     expect(dataRows(host).length).toBe(intersection.length);
-    expect(summaryCells(host)).toEqual(expectedSummary(day1, category));
+    expectSummary(host, expectedSummary(day1, category));
     // 类型 chip 仍高亮、未被日期点击覆盖
     expect(
       host.querySelector(`#costtypebar button[data-ctype="${category}"]`)?.classList.contains('on'),
@@ -144,13 +144,11 @@ describe('费用筛选联动（日期 / 类型）', () => {
       )!,
     );
     await waitFor(() => {
-      expect(host.querySelector('#costdetail tr.empty')?.textContent).toContain('当前筛选下没有费用条目');
+      expect(host.querySelector('#costdetail .cost-empty')?.textContent).toContain('当前筛选下没有预算条目');
     });
     expect(dataRows(host).length).toBe(0);
-    expect(host.querySelector('#costoverviewmeta')?.textContent).toContain('当前筛选 0 项');
-    expect(summaryCells(host)).toEqual(['¥0', '¥0', '¥0', '¥0']);
-    expect(host.querySelector('#costdetail tr.sum')).toBeNull();
-    expect(host.querySelector('#costtypesum tr.sum')).toBeNull();
+    expect(host.querySelector('#costoverviewmeta')?.textContent).toContain('预算项 0 项');
+    expect(summaryText(host)).toContain('¥0');
     const last = events.at(-1)!;
     expect(last.cost_day_no).toBe(emptyDay);
     expect(last.category).toBe(emptyCategory);
@@ -167,6 +165,6 @@ describe('费用筛选联动（日期 / 类型）', () => {
     fireEvent.click(host.querySelector('#tab-trip')!);
     fireEvent.click(host.querySelector('#tab-cost')!);
     expect(host.querySelector(`#costdaybar button[data-cday="${day2}"]`)?.classList.contains('on')).toBe(true);
-    expect(dataRows(host).every((row) => row.querySelector('td')?.textContent === `D${day2}`)).toBe(true);
+    expect([...host.querySelectorAll('#costdetail .costday')].map((el) => el.getAttribute('data-day'))).toEqual([String(day2)]);
   });
 });

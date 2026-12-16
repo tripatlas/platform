@@ -17,10 +17,10 @@
  */
 
 /** 当前数据契约版本。 */
-export const CONTRACT_VERSION = '1.0';
+export const CONTRACT_VERSION = '2.0';
 
 /** 当前渲染器版本。 */
-export const RENDERER_VERSION = '1.2';
+export const RENDERER_VERSION = '1.3';
 
-/** 本包能够直接解析（无需迁移）的契约版本。 */
-export const SUPPORTED_CONTRACT_VERSIONS: readonly string[] = [CONTRACT_VERSION];
+/** 本包能够直接解析的契约版本（旧版本经 `upgradeTripData` 升级后使用）。 */
+export const SUPPORTED_CONTRACT_VERSIONS: readonly string[] = [CONTRACT_VERSION, '1.0'];

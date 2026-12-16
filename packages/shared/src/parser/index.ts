@@ -18,6 +18,7 @@ import { parseFreeHtml } from './heuristics.js';
 import { validateTripData, type ValidateOptions } from './validate.js';
 import { buildDegradationReport } from './degradation.js';
 import { applyAutoFixes } from './autofix.js';
+import { upgradeTripData } from '../migrate/upgrade.js';
 import { buildSandboxPreview } from './sandbox.js';
 import { ISSUE_CODES, locate, makeIssue } from './issues.js';
 import type { ImportIssue, ParseResult, TripPayload } from './types.js';
@@ -215,9 +216,11 @@ function finish(
       ? applyAutoFixes(trip, issues, options.applyFixes)
       : trip;
 
-  const phases = derivePhasesForTrip(fixed);
+  // 入口统一升级到当前契约版本（补预算项 id、对齐版本号），后续渲染与关联直接消费。
+  const upgraded = upgradeTripData(fixed as unknown as Record<string, unknown>) as unknown as TripData;
+  const phases = derivePhasesForTrip(upgraded);
   const level = grade(issues);
-  const payload: TripPayload = { trip: fixed, phases };
+  const payload: TripPayload = { trip: upgraded, phases };
 
   const result: ParseResult = {
     channel: detectChannel(html).channel,
@@ -225,7 +228,7 @@ function finish(
     recognizable: true,
     payload,
     issues,
-    summary: buildSummary(fixed, phases),
+    summary: buildSummary(upgraded, phases),
   };
 
   if (level === 'L1') {

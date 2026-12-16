@@ -9,8 +9,10 @@
 
 import type {
   BudgetCategory,
+  CostCategory,
   CountBasis,
   DaySlotKey,
+  ExpenseCategory,
   MealSlot,
   PlaceType,
   SegmentMode,
@@ -84,7 +86,19 @@ export const REMINDER_CATEGORIES = ['订票时机', '避寒', '穿衣', '关键�
 
 /* ── 预算与口径 ──────────────────────────────────────────── */
 
-/** 预算估算类别（预算估算项 BudgetItem）。 */
+/** 费用类别（预算估算与记账账单共用的唯一枚举；前 5 项是预算类别）。 */
+export const COST_CATEGORIES = [
+  '机票',
+  '住宿',
+  '当地交通',
+  '门票',
+  '餐饮',
+  '购物',
+  '娱乐',
+  '其他',
+] as const;
+
+/** 预算估算类别（预算估算项 BudgetItem，`COST_CATEGORIES` 的前 5 项）。 */
 export const BUDGET_CATEGORIES = ['机票', '住宿', '当地交通', '门票', '餐饮'] as const;
 
 /**
@@ -117,8 +131,8 @@ export const DEFAULT_COUNT_BASIS: Readonly<Record<BudgetCategory, CountBasis>> =
 
 /* ── 记账域枚举 ──────────────────────────────────────────── */
 
-/** 费用类别（账单 Expense）。 */
-export const EXPENSE_CATEGORIES = ['住宿', '交通', '门票', '餐饮', '购物', '娱乐', '其他'] as const;
+/** 费用类别（账单 Expense，与预算共用 `COST_CATEGORIES`）。 */
+export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = COST_CATEGORIES;
 
 /**
  * 支付方式（账单 Expense）。
@@ -167,6 +181,19 @@ export const isMealSlot = makeGuard<MealSlot>(MEAL_SLOTS);
 export const isVerdict = makeGuard<Verdict>(VERDICTS);
 /** 预算类别合法性判定。 */
 export const isBudgetCategory = makeGuard<BudgetCategory>(BUDGET_CATEGORIES);
+/** 费用类别合法性判定。 */
+export const isCostCategory = makeGuard<CostCategory>(COST_CATEGORIES);
+
+/**
+ * 把任意值归一化为合法费用类别。
+ *
+ * 旧账单里的 `交通` 映射为 `当地交通`（预算口径的交通类只有机票与当地交通）；
+ * 其余未知值退化为 `其他`。
+ */
+export function normalizeCostCategory(value: unknown): CostCategory {
+  if (value === '交通') return '当地交通';
+  return isCostCategory(value) ? value : '其他';
+}
 
 /**
  * 求"最近的合法枚举值"建议（AI 产出质量不可控时的容错与校验策略：枚举非法 → L2，给出最近的合法值建议）。

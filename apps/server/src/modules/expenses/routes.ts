@@ -54,6 +54,8 @@ const createExpenseSchema = z
     ratios: z.record(z.number().positive()).optional(),
     note: z.string().max(2000).nullish(),
     related_expense_id: z.string().nullish(),
+    budget_item_id: z.string().trim().min(1).max(64).nullish(),
+    node_key: z.string().trim().min(1).max(160).nullish(),
     client_mutation_id: z.string().trim().min(1).max(128).optional(),
   })
   .strict();
@@ -78,6 +80,8 @@ const updateExpenseSchema = z
     shares: z.record(z.number().int()).optional(),
     note: z.string().max(2000).nullish(),
     related_expense_id: z.string().nullish(),
+    budget_item_id: z.string().trim().min(1).max(64).nullish(),
+    node_key: z.string().trim().min(1).max(160).nullish(),
     revision: z.number().int().min(0).optional(),
   })
   .strict();

@@ -191,30 +191,38 @@ describe('生产构建（压缩）后的运行时脚本', () => {
     expect(events).toEqual([]);
   });
 
-  it('宿主注入实际记账列 → 表头 / 列组 / 明细 / 分类汇总同步切换；撤掉后恢复 7 列', () => {
+  it('宿主注入实际记账区块 → 概览 / 明细 / 分类汇总 / 实际区块同步切换；撤掉后恢复纯预算', () => {
     const page = boot(mod.renderTripHtml(trip, { layout: 'embedded' }));
     const win = page.window;
     const doc = win.document;
-    const root = doc.body;
+    const item = trip.budget_items.find((row) => row.day_no === 1 && row.category === '餐饮');
     const actuals = {
       header: '实际记账',
-      note: '实际记账 = 已记账单金额（元），与上方预算估算并列展示、不可相加。',
-      categories: ['餐饮'],
-      by_day: { '1': 12345 },
-      by_day_category: { '1|餐饮': 12345 },
+      note: '实际记账 = 已记账单金额，与预算估算分开统计、不相加。',
+      entries: [
+        {
+          day_no: 1,
+          category: '餐饮',
+          amount: 12345,
+          note: '午饭',
+          ...(item?.id ? { budget_item_id: item.id } : {}),
+        },
+        { category: '购物', amount: 500, note: '买纪念品' },
+      ],
     };
     win.eval(`window.__tripRendererSetActuals(${JSON.stringify(actuals)}, document.body)`);
-    expect(doc.getElementById('costhead')?.textContent).toContain('实际记账');
-    expect(doc.querySelectorAll('#costcols col').length).toBe(8);
+    expect(doc.getElementById('costsum')?.textContent).toContain('实际记账');
+    expect(doc.getElementById('costactual')?.textContent).toContain('实际记账');
+    expect(doc.getElementById('costactual')?.textContent).toContain('买纪念品');
+    expect(doc.getElementById('costactual')?.textContent).toContain('未关联');
     expect(doc.getElementById('costdetail')?.textContent).toContain('¥123.45');
-    expect(doc.getElementById('costdetail')?.textContent).toContain('当天实际 ¥123.45');
-    expect(doc.getElementById('costtypehead')?.textContent).toContain('实际记账');
-    expect(doc.getElementById('costactualnote')?.textContent).toContain('不可相加');
+    expect(doc.getElementById('costdetail')?.textContent).toContain('已记 ¥123.45');
+    expect(doc.getElementById('costtypesum')?.textContent).toContain('实 ¥123.45');
 
     win.eval(`window.__tripRendererSetActuals(null, document.body)`);
-    expect(doc.getElementById('costhead')?.textContent).not.toContain('实际记账');
-    expect(doc.querySelectorAll('#costcols col').length).toBe(7);
-    expect(doc.getElementById('costactualnote')?.textContent).toBe('');
+    expect(doc.getElementById('costsum')?.textContent).not.toContain('实际记账');
+    expect(doc.getElementById('costactual')?.innerHTML).toBe('');
+    expect(doc.getElementById('costdetail')?.textContent).not.toContain('已记');
     page.window.close();
   });
 });
