@@ -18,7 +18,7 @@
 |---|---|
 | 构建 | Vite 5 |
 | 框架 | React 18 + TypeScript 5（`strict` + `noUncheckedIndexedAccess`） |
-| 组件库 | MUI 5（Emotion） |
+| 组件库 | MUI 5（Emotion）+ MUI X Date Pickers 7（dayjs） |
 | 原子化样式 | Tailwind 3（**关闭 preflight**，见下方「样式」） |
 | 数据来源 | 服务端 REST（`VITE_API_BASE_URL`，留空即同源 `window.location.origin`） |
 | 会话存储 | `localStorage`（仅存登录令牌与用户，不含业务数据）。另有设备本地行程 UI 状态（`tripatlas.live.<planId>`：定位 / 出行方式 / 跳过 / 其他说明），同样不含业务数据 |
@@ -66,6 +66,7 @@ apps/web/
 │   │   ├── SandboxPreview.tsx      沙箱只读预览
 │   │   ├── SketchMap.tsx           自带示意地图（MapView 的降级视图；与导出页同一份瓦片/投影实现）
 │   │   ├── Icon.tsx                图标集
+│   │   ├── PlatformDatePicker.tsx  平台统一日期字段（MUI X DatePicker + 中文日历；补充计划资料 / 记账表单共用）
 │   │   ├── EmptyState.tsx          空状态（每个空态都有主行动）
 │   │   ├── AiConfigFields.tsx      AI 服务商预设 / 协议 / Base URL / 模型 / Key（个人与平台共用）
 │   │   ├── PlatformAiGeneratePanel.tsx 平台内生成面板（来源选择、轮询、取消、刷新后接回任务）
