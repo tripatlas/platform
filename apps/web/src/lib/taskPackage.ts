@@ -33,6 +33,8 @@ export interface TaskPackageInput {
   dayNo?: number;
   /** 场景卡。 */
   scenario: ScenarioId;
+  /** 用户补充的修改要求（会附在任务包开场白里）。 */
+  requirement?: string;
   /** 带走清单里的预算勾选项。 */
   includeBudget: boolean;
   /** 成员姓名（默认不带，需显式勾选）。 */
@@ -248,11 +250,19 @@ function openingScopeText(scope: TaskScope, dayNo: number | undefined): string {
  * 【界面红线】不得出现：`MCP` / `连接器` / `Action` / `L0–L3` / `//` /
  * `JSON Patch` / `ops` / `契约包`。
  */
-function buildOpening(trip: TripData, scope: TaskScope, dayNo: number | undefined, scenario: ScenarioId): string {
+function buildOpening(
+  trip: TripData,
+  scope: TaskScope,
+  dayNo: number | undefined,
+  scenario: ScenarioId,
+  requirement?: string,
+): string {
   const title = (trip.title ?? '').trim() || '我的行程';
   const scopeText = openingScopeText(scope, dayNo);
   const guide = SCENARIO_GUIDE[scenario];
-  return `这是我${title}的行程文件，请重点看${scopeText}：${guide}。改完把完整文件回给我，我再导入确认。`;
+  const base = `这是我${title}的行程文件，请重点看${scopeText}：${guide}。改完把完整文件回给我，我再导入确认。`;
+  const extra = (requirement ?? '').trim();
+  return extra ? `${base}\n我的补充要求：${extra}` : base;
 }
 
 /**
@@ -287,14 +297,14 @@ export function buildChecklist(
  * @returns 任务包（`html` 由同源渲染器产出）
  */
 export function buildTaskPackage(input: TaskPackageInput): TaskPackage {
-  const { trip, scope, dayNo, scenario, includeBudget, includeMembers, compact = false } = input;
+  const { trip, scope, dayNo, scenario, requirement, includeBudget, includeMembers, compact = false } = input;
 
   const clipped = clipTripForScope(trip, scope, dayNo, includeBudget);
   const html = compact
     ? exportContractPackage(clipped, { compact: true })
     : renderTripHtml(clipped);
   const fileName = buildFileName(trip, scope, dayNo);
-  const opening = buildOpening(trip, scope, dayNo, scenario);
+  const opening = buildOpening(trip, scope, dayNo, scenario, requirement);
   const checklist = buildChecklist(scope, includeBudget, includeMembers);
 
   return { fileName, html, opening, checklist };

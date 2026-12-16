@@ -15,7 +15,7 @@
  * - 读取（GET）→ `200` + `status: 'expired'` / `expired: true`；
  * - 写入（adopt / reject）→ `410 DRAFT_EXPIRED`「草稿已过期（保留 30 天）」。
  */
-import { createEmptyTrip } from '@tripatlas/shared/contract';
+import { diffTrips, type TripDiff } from '@tripatlas/shared/edit';
 
 import { AppError } from '../../lib/errors.js';
 import { addDaysIso, newId, nowIso } from '../../lib/ids.js';
@@ -68,26 +68,6 @@ export interface DraftConflict {
   current_version_no: number;
 }
 
-/** 单日影响摘要。 */
-export interface DraftImpactDay {
-  /** 第几天（1 起）。 */
-  day_no: number;
-  /** 这一天是否有改动。 */
-  changed: boolean;
-  /** 改动项的中文说明（如 `['时段改', '新增地点 2 个']`）。 */
-  changes: string[];
-}
-
-/** 整份影响摘要（**整份采纳**：不做逐天采纳）。 */
-export interface DraftImpact {
-  /** 一句话总结（如「第3天 时段改；新增 2 个地点」）。 */
-  summary: string;
-  /** 逐日改动（**含未改动日** —— 前端评审卡按天渲染，用 `changed` 区分）。 */
-  days: DraftImpactDay[];
-  /** 预算项是否有调整。 */
-  budget_changed: boolean;
-}
-
 /** 草稿摘要（列表项）。 */
 export interface DraftSummary {
   id: string;
@@ -115,8 +95,13 @@ export interface DraftView extends DraftSummary {
   created_by: string | null;
   /** 基准版本落后于当前版本时的冲突信息。 */
   conflict: DraftConflict | null;
-  /** 与基准版本的差异摘要；基准版本已不存在时为 `null`。 */
-  impact: DraftImpact | null;
+  /**
+   * 与基准版本的结构化差异；首版草稿（base_version_no = 0）或基准版本已不存在时为 `null`。
+   * 首版没有“改前”，评审页不展示任何对比。
+   */
+  diff: TripDiff | null;
+  /** 基准落后于当前版本时，当前版本与草稿的差异（用户真正会覆盖的内容）；无冲突时为 `null`。 */
+  conflict_diff: TripDiff | null;
 }
 
 /** 创建草稿的响应（`POST /api/plans/:planId/drafts`）。 */
@@ -220,134 +205,6 @@ function buildConflict(baseVersionNo: number, currentVersionNo: number): DraftCo
   return null;
 }
 
-// ── 影响范围摘要（纯函数，不依赖数据库）────────────────────────────────────
-
-/** 三段时段键（与 `@tripatlas/shared` 的 `DaySlotKey` 对齐）。 */
-const SLOT_KEYS = ['morning', 'afternoon', 'evening'] as const;
-
-/** 单日快照（只保留参与比较的四个口径：标题 / 时段文本 / 地点集合 / 交通方式）。 */
-interface DaySnapshot {
-  dayNo: number;
-  title: string;
-  slots: Record<string, string>;
-  placeKeys: string[];
-  modes: string[];
-}
-
-/** 把任意值收窄为对象。 */
-function toRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-/** 把任意值收窄为数组。 */
-function toArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-/** 读一个数字（非法值降级）。 */
-function readNumber(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-/** 读一个字符串（非法值降级为空串）。 */
-function readString(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
-
-/** 收集逐日 / 逐段的比较快照。 */
-function collectDays(payload: Record<string, unknown> | null | undefined): Map<number, DaySnapshot> {
-  const days = new Map<number, DaySnapshot>();
-  toArray(payload?.['days']).forEach((raw, index) => {
-    const day = toRecord(raw);
-    const dayNo = readNumber(day['day_no'], index + 1);
-    const slots = toRecord(day['slots']);
-    days.set(dayNo, {
-      dayNo,
-      title: readString(day['title']),
-      slots: {
-        morning: readString(slots['morning']),
-        afternoon: readString(slots['afternoon']),
-        evening: readString(slots['evening']),
-      },
-      placeKeys: toArray(day['place_keys']).filter((key): key is string => typeof key === 'string'),
-      modes: [],
-    });
-  });
-
-  // 交通方式按天归集（只看「这一天有哪些方式」，不比时刻与路段顺序）。
-  for (const raw of toArray(payload?.['segments'])) {
-    const segment = toRecord(raw);
-    const snapshot = days.get(readNumber(segment['day_no'], 0));
-    if (snapshot && typeof segment['mode'] === 'string') snapshot.modes.push(segment['mode']);
-  }
-  for (const snapshot of days.values()) {
-    snapshot.modes = [...new Set(snapshot.modes)].sort();
-  }
-  return days;
-}
-
-/** 预算口径（只比条数与内容，够用即可）。 */
-function budgetSignature(payload: Record<string, unknown> | null | undefined): string {
-  return JSON.stringify(toArray(payload?.['budget_items']));
-}
-
-/**
- * 生成整份影响摘要（**纯函数**：入参是两份 `TripData`，不碰数据库）。
- *
- * 比较口径只要「够用」：天标题 / 按时段正文 / 地点集合 / 当天交通方式 / 预算条数。
- * 不做逐字符 diff —— 评审卡要的是「改了什么」，不是补丁。
- *
- * @param before 基准版本载荷（不存在时返回 `null`：没法算差异）。
- * @param after 草稿载荷。
- * @returns 影响摘要，或 `null`。
- */
-export function summarizeDraftImpact(
-  before: Record<string, unknown> | null | undefined,
-  after: Record<string, unknown> | null | undefined,
-): DraftImpact | null {
-  if (before === null || before === undefined) return null;
-
-  const beforeDays = collectDays(before);
-  const afterDays = collectDays(after);
-  const dayNos = [...new Set([...beforeDays.keys(), ...afterDays.keys()])].sort((a, b) => a - b);
-
-  const days: DraftImpactDay[] = [];
-  for (const dayNo of dayNos) {
-    const prev = beforeDays.get(dayNo);
-    const next = afterDays.get(dayNo);
-    const changes: string[] = [];
-
-    if (prev && !next) {
-      changes.push('删除这一天');
-    } else if (!prev && next) {
-      changes.push('新增这一天');
-    } else if (prev && next) {
-      if (prev.title !== next.title) changes.push('标题改');
-      if (SLOT_KEYS.some((key) => prev.slots[key] !== next.slots[key])) changes.push('时段改');
-      const added = next.placeKeys.filter((key) => !prev.placeKeys.includes(key));
-      const removed = prev.placeKeys.filter((key) => !next.placeKeys.includes(key));
-      if (added.length > 0) changes.push(`新增地点 ${added.length} 个`);
-      if (removed.length > 0) changes.push(`移除地点 ${removed.length} 个`);
-      if (prev.modes.join('|') !== next.modes.join('|')) changes.push('交通方式改');
-    }
-
-    days.push({ day_no: dayNo, changed: changes.length > 0, changes });
-  }
-
-  const changedDays = days.filter((day) => day.changed);
-  const budgetChanged = budgetSignature(before) !== budgetSignature(after);
-
-  const parts: string[] = [];
-  for (const day of changedDays.slice(0, 3)) {
-    parts.push(`第${day.day_no}天 ${day.changes.join('、')}`);
-  }
-  if (changedDays.length > 3) parts.push(`另有 ${changedDays.length - 3} 天有改动`);
-  if (parts.length === 0) parts.push('逐日内容无变化');
-  if (budgetChanged) parts.push('预算有调整');
-
-  return { summary: parts.join('；'), days, budget_changed: budgetChanged };
-}
-
 // ── 构造响应 ───────────────────────────────────────────────────────────
 
 /** 行 → 摘要。 */
@@ -373,7 +230,9 @@ function findBaseVersion(versions: readonly ItineraryVersionRow[], baseVersionNo
 }
 
 /**
- * 行 → 详情（含 `conflict` 与 `impact`）。
+ * 行 → 详情（含 `conflict` / `diff` / `conflict_diff`）。
+ *
+ * 首版草稿（base_version_no = 0）没有“改前”，差异恒为 `null`，绝不拿空行程伪造对比。
  *
  * @param deps 依赖。
  * @param row 草稿行。
@@ -382,16 +241,15 @@ async function toView(deps: DraftServiceDeps, row: DraftRow): Promise<DraftView>
   const at = nowIso();
   const summary = toSummary(row, at);
   const versions = await deps.itinerary.listByPlan(row.plan_id);
-  const currentVersionNo = Number(versions[0]?.version_no ?? 0);
-  const baseRow = findBaseVersion(versions, summary.base_version_no);
+  const currentRow = versions[0];
+  const currentVersionNo = Number(currentRow?.version_no ?? 0);
   const payload = parseJson<Record<string, unknown>>(row.payload, {});
-  // 首版草稿以空行程为对照基线（base_version_no = 0），差异预览与后续版本同口径。
-  const baseline =
-    baseRow
-      ? parseJson<Record<string, unknown> | null>(baseRow.data_json, null)
-      : summary.base_version_no === 0
-        ? (createEmptyTrip() as unknown as Record<string, unknown>)
-        : null;
+  const conflict = buildConflict(summary.base_version_no, currentVersionNo);
+
+  const baseline = summary.base_version_no > 0 ? findBaseVersion(versions, summary.base_version_no) : undefined;
+  const baselineData = baseline ? parseJson<Record<string, unknown> | null>(baseline.data_json, null) : null;
+  const currentData =
+    conflict && currentRow ? parseJson<Record<string, unknown> | null>(currentRow.data_json, null) : null;
 
   return {
     ...summary,
@@ -399,8 +257,9 @@ async function toView(deps: DraftServiceDeps, row: DraftRow): Promise<DraftView>
     issues: parseIssues(row.issues),
     reply: row.reply ?? null,
     created_by: row.created_by ?? null,
-    conflict: buildConflict(summary.base_version_no, currentVersionNo),
-    impact: baseline ? summarizeDraftImpact(baseline, payload) : null,
+    conflict,
+    diff: baselineData ? diffTrips(baselineData, payload) : null,
+    conflict_diff: currentData ? diffTrips(currentData, payload) : null,
   };
 }
 

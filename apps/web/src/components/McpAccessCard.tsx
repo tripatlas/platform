@@ -2,7 +2,7 @@
  * 个人管理 · MCP 连接令牌卡片。
  * 令牌只属于当前用户，可生成 / 重置 / 吊销并复制配置；不会暴露给其他账号。
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -25,6 +25,7 @@ export function McpAccessCard(): JSX.Element {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -41,6 +42,12 @@ export function McpAccessCard(): JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 其他页面通过 `/account#mcp` 跳转过来时定位到本卡片。
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.location.hash !== '#mcp') return;
+    cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   const handleRotate = async (): Promise<void> => {
     setBusy(true);
@@ -79,7 +86,13 @@ export function McpAccessCard(): JSX.Element {
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 2, mt: 2 }} data-testid="my-mcp-card">
+    <Paper
+      id="mcp"
+      ref={cardRef}
+      variant="outlined"
+      sx={{ p: 2, mt: 2, scrollMarginTop: 12 }}
+      data-testid="my-mcp-card"
+    >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
         <div style={{ fontWeight: 700 }}>MCP 接入</div>
         <span className="ta-muted ta-small">

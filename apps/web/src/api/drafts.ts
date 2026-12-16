@@ -9,6 +9,7 @@
 
 import { request } from './client';
 import type { ItineraryVersion } from '../data/types';
+import type { TripDiff } from '@tripatlas/shared/edit';
 import type { TripData } from '@tripatlas/shared/types';
 
 /** 界面可见的三档（与服务端 `tier` 无关，这里只用于文案）。 */
@@ -28,13 +29,6 @@ export interface DraftIssue {
 export interface DraftConflict {
   base_version_no: number;
   current_version_no: number;
-}
-
-/** 影响范围摘要（按天分组，整份采纳）。 */
-export interface DraftImpact {
-  summary: string;
-  days: Array<{ day_no: number; changed: boolean; changes: string[] }>;
-  budget_changed: boolean;
 }
 
 /** 草稿摘要。 */
@@ -58,7 +52,10 @@ export interface DraftView extends DraftSummary {
   reply: string | null;
   created_by: string | null;
   conflict: DraftConflict | null;
-  impact: DraftImpact | null;
+  /** 与基准版本的结构化差异；首版草稿（base_version_no = 0）或基准缺失时为 null。 */
+  diff: TripDiff | null;
+  /** 基准版本落后当前版本时，当前版本与草稿的差异；无冲突时为 null。 */
+  conflict_diff: TripDiff | null;
 }
 
 /** 新建草稿入参。 */
@@ -74,7 +71,7 @@ export interface CreateDraftInput {
 export const draftsApi = {
   /** 新建草稿（**不落版本**）。 */
   create: (planId: string, body: CreateDraftInput) =>
-    request<Omit<DraftView, 'payload' | 'issues' | 'reply' | 'created_by' | 'impact'>>(
+    request<Omit<DraftView, 'payload' | 'issues' | 'reply' | 'created_by' | 'diff' | 'conflict_diff'>>(
       `/api/plans/${encodeURIComponent(planId)}/drafts`,
       { method: 'POST', body },
     ),

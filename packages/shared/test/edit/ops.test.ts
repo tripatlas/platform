@@ -11,7 +11,7 @@ import {
   addPlaceToDay,
   applyTextEdit,
   dayOf,
-  diffTripDays,
+  diffTrips,
   movePlace,
   movePlaceToDay,
   nextPlaceKey,
@@ -352,52 +352,44 @@ describe('M3 · updateRating（口碑条目）', () => {
   });
 });
 
-describe('M3 · diffTripDays（撤销 / 影响范围摘要）', () => {
-  it('只改一处正文 → 只有那一天、那个部位有变化', () => {
+describe('M3 · diffTrips（撤销 / 改动清单）', () => {
+  it('只改一处正文 → 只有那一天有时段变化，其余天不变', () => {
     const before = buildTrip();
     const after = applyTextEdit(before, 'day:1:slot:afternoon', '先睡一觉');
-    const diff = diffTripDays(before, after);
+    const diff = diffTrips(before, after);
 
-    expect(diff.changed).toBe(true);
-    expect(diff.changes).toBe(1);
-    expect(diff.days).toEqual([
-      { day_no: 1, changed: true, changes: 1, fields: ['slots'] },
-      { day_no: 2, changed: false, changes: 0, fields: [] },
-      { day_no: 3, changed: false, changes: 0, fields: [] },
-    ]);
+    expect(diff.has_changes).toBe(true);
+    expect(diff.changed_day_nos).toEqual([1]);
+    const day1 = diff.days.find((day) => day.day_no === 1)!;
+    expect(day1.changed).toBe(true);
+    expect(day1.lines).toEqual([{ kind: 'value', label: '下午', before: '入住', after: '先睡一觉' }]);
+    expect(diff.days.find((day) => day.day_no === 2)!.changed).toBe(false);
+    expect(diff.days.find((day) => day.day_no === 3)!.changed).toBe(false);
   });
 
-  it('跨天移动 → 两天各报「地点集合」变化', () => {
+  it('跨天移动 → 两天各报地点变化', () => {
     const before = buildTrip();
     const after = movePlaceToDay(before, 1, 'p_a', 3);
-    const diff = diffTripDays(before, after);
+    const diff = diffTrips(before, after);
 
-    expect(diff.changes).toBe(2);
-    expect(diff.days.find((day) => day.day_no === 1)).toEqual({
-      day_no: 1,
-      changed: true,
-      changes: 1,
-      fields: ['places'],
-    });
-    expect(diff.days.find((day) => day.day_no === 3)).toEqual({
-      day_no: 3,
-      changed: true,
-      changes: 1,
-      fields: ['places'],
-    });
+    expect(diff.changed_day_nos).toEqual([1, 3]);
+    expect(diff.days.find((day) => day.day_no === 1)!.lines[0]).toMatchObject({ kind: 'removed', label: '移除地点' });
+    expect(diff.days.find((day) => day.day_no === 3)!.lines[0]).toMatchObject({ kind: 'added', label: '新增地点' });
     expect(diff.days.find((day) => day.day_no === 2)!.changed).toBe(false);
   });
 
-  it('只改交通方式 → 只报「交通」；未改数据 → 无变化；新增天 → exists', () => {
+  it('只改交通方式 → 只报交通方式；未改数据 → 无变化；新增天 → 新增一天', () => {
     const before = buildTrip();
 
-    const modeOnly = diffTripDays(before, setSegmentMode(before, 's1', 'road'));
-    expect(modeOnly.changes).toBe(1);
-    expect(modeOnly.days.find((day) => day.day_no === 1)!.fields).toEqual(['segments']);
+    const modeOnly = diffTrips(before, setSegmentMode(before, 's1', 'road'));
+    expect(modeOnly.changed_day_nos).toEqual([1]);
+    expect(modeOnly.days.find((day) => day.day_no === 1)!.lines).toEqual([
+      { kind: 'value', label: '交通 · 方式', before: '航班', after: '城际公路' },
+    ]);
 
-    const same = diffTripDays(before, buildTrip());
-    expect(same.changed).toBe(false);
-    expect(same.changes).toBe(0);
+    const same = diffTrips(before, buildTrip());
+    expect(same.has_changes).toBe(false);
+    expect(same.changed_day_nos).toEqual([]);
 
     const extraDay: TripData = {
       ...before,
@@ -406,30 +398,25 @@ describe('M3 · diffTripDays（撤销 / 影响范围摘要）', () => {
         { day_no: 4, title: 'D4 加一天', place_keys: [], slots: { morning: '', afternoon: '', evening: '' } },
       ],
     };
-    const added = diffTripDays(before, extraDay);
-    expect(added.days.find((day) => day.day_no === 4)).toEqual({
-      day_no: 4,
-      changed: true,
-      changes: 1,
-      fields: ['exists'],
-    });
+    const added = diffTrips(before, extraDay);
+    const addedDay = added.days.find((day) => day.day_no === 4)!;
+    expect(addedDay.added).toBe(true);
+    expect(addedDay.lines[0]).toEqual({ kind: 'added', label: '新增一天', after: 'D4 加一天' });
   });
 
-  it('餐食 / 备注 / 标题各自单独计入', () => {
+  it('餐食 / 备注 / 标题各自单独成行', () => {
     const before = buildTrip();
     const meals = applyTextEdit(before, 'day:2:meal:dinner', '火锅');
-    expect(diffTripDays(before, meals).days.find((day) => day.day_no === 2)!.fields).toEqual([
-      'meals',
+    expect(diffTrips(before, meals).days.find((day) => day.day_no === 2)!.lines).toEqual([
+      { kind: 'value', label: '晚餐', before: '烤鱼', after: '火锅' },
     ]);
 
     const note = applyTextEdit(before, 'day:1:note', '');
-    expect(diffTripDays(before, note).days.find((day) => day.day_no === 1)!.fields).toEqual([
-      'note',
-    ]);
+    expect(diffTrips(before, note).days.find((day) => day.day_no === 1)!.lines[0]?.label).toBe('备注');
 
     const title = applyTextEdit(before, 'day:2:title', 'D2 环洱海');
-    expect(diffTripDays(before, title).days.find((day) => day.day_no === 2)!.fields).toEqual([
-      'title',
+    expect(diffTrips(before, title).days.find((day) => day.day_no === 2)!.lines).toEqual([
+      { kind: 'value', label: '标题', before: 'D2 环湖', after: 'D2 环洱海' },
     ]);
   });
 });

@@ -8,11 +8,11 @@
  * - 基准版本落后 → 允许采纳但响应带 `conflict`；基准版本超前 → 409；
  * - 打回保留草稿（可再采纳）；过期草稿读取 200 + `expired: true`，写操作 410；
  * - 记账域字段一律剥离并记入 `issues`（账单永不被行程草稿影响）；
- * - `summarizeDraftImpact` 是纯函数：改正文 / 换交通方式 / 增地点三种都能识别。
+ * - 草稿详情返回结构化 `diff`（改前 → 改后）；首版草稿没有“改前”，`diff` 恒为 null；
+ * - 基准落后当前版本时，`conflict_diff` 给出当前版本与草稿的差异（看会覆盖什么）。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { summarizeDraftImpact } from '../src/modules/drafts/service.js';
 import { createHarness, createPlan, registerUser, type Harness } from './helpers/harness.js';
 
 /** 最小可用的 TripData 载荷（两天 + 一段航班 + 一条预算）。 */
@@ -202,6 +202,8 @@ function activeIdOf(view: Record<string, unknown>): unknown {
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(detail.status).toBe(200);
     expect(detail.body['conflict']).toEqual({ base_version_no: 1, current_version_no: 2 });
+    expect(detail.body['diff']).not.toBeNull();
+    expect(detail.body['conflict_diff']).not.toBeNull();
 
     const adopted = await harness
       .request()
@@ -363,7 +365,7 @@ function activeIdOf(view: Record<string, unknown>): unknown {
     expect(version.body['data']['amount']).toBeUndefined();
   });
 
-  it('影响范围摘要：impact 按天给出改动（整份采纳用）', async () => {
+  it('改动对比：diff 按天给出「原值 → 新值」', async () => {
     const { planId } = await planWithVersion();
     const payload = clone(buildTrip());
     dayOf(payload, 2)['slots'] = { morning: '上山', afternoon: '古城深度', evening: '夜游' };
@@ -373,15 +375,44 @@ function activeIdOf(view: Record<string, unknown>): unknown {
       .request()
       .get(`/api/drafts/${String(draft['id'])}`)
       .set('Authorization', `Bearer ${ownerToken}`);
-    const impact = detail.body['impact'] as Record<string, unknown>;
-    expect(impact).not.toBeNull();
-    const days = impact['days'] as Array<Record<string, unknown>>;
+    expect(detail.status).toBe(200);
+    expect(detail.body['conflict']).toBeNull();
+    expect(detail.body['conflict_diff']).toBeNull();
+    const diff = detail.body['diff'] as Record<string, unknown>;
+    expect(diff).not.toBeNull();
+    expect(diff['changed_day_nos']).toEqual([2]);
+    const days = diff['days'] as Array<Record<string, unknown>>;
     expect(days.map((day) => day['day_no'])).toEqual([1, 2]);
     expect(days[0]?.['changed']).toBe(false);
     expect(days[1]?.['changed']).toBe(true);
-    expect(days[1]?.['changes']).toContain('时段改');
-    expect(String(impact['summary'])).toContain('第2天');
-    expect(impact['budget_changed']).toBe(false);
+    expect(days[1]?.['lines']).toContainEqual({
+      kind: 'value',
+      label: '下午',
+      before: '古村',
+      after: '古城深度',
+    });
+  });
+
+  it('首版草稿（base_version_no = 0）：diff 为 null，不伪造空行程对比', async () => {
+    const plan = await createPlan(harness, ownerToken, '首版草稿');
+    const draft = await createDraft(plan.planId);
+
+    const detail = await harness
+      .request()
+      .get(`/api/drafts/${String(draft['id'])}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(detail.status).toBe(200);
+    expect(Number(detail.body['base_version_no'])).toBe(0);
+    expect(detail.body['diff']).toBeNull();
+    expect(detail.body['conflict_diff']).toBeNull();
+
+    const adopted = await harness
+      .request()
+      .post(`/api/drafts/${String(draft['id'])}/adopt`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(adopted.status).toBe(201);
+    expect(adopted.body['version']['version_no']).toBe(1);
+    expect(String(adopted.body['version']['note'])).toContain('首版');
   });
 
   it('participant 不能建草稿 / 不能采纳 → 403（itinerary:write）', async () => {
@@ -419,53 +450,5 @@ function activeIdOf(view: Record<string, unknown>): unknown {
       .set('Authorization', `Bearer ${participantToken}`)
       .send({});
     expect(reject.status).toBe(403);
-  });
-});
-
-describe('summarizeDraftImpact（纯函数）', () => {
-  it('改正文：命中该天并标出「时段改」', () => {
-    const before = buildTrip();
-    const after = clone(buildTrip());
-    dayOf(after, 1)['slots'] = { morning: '机场集合', afternoon: '改签直飞', evening: '入住' };
-
-    const impact = summarizeDraftImpact(before, after);
-    expect(impact?.days.find((day) => day.day_no === 1)).toEqual({
-      day_no: 1,
-      changed: true,
-      changes: ['时段改'],
-    });
-    expect(impact?.days.find((day) => day.day_no === 2)?.changed).toBe(false);
-    expect(impact?.summary).toContain('第1天');
-    expect(impact?.budget_changed).toBe(false);
-  });
-
-  it('换交通方式：识别「交通方式改」，预算不变', () => {
-    const before = buildTrip();
-    const after = clone(buildTrip());
-    after['segments'] = [{ id: 's1', day_no: 1, mode: 'rail', from_key: 'p1', to_key: 'p2', name: '高铁' }];
-
-    const impact = summarizeDraftImpact(before, after);
-    expect(impact?.days.find((day) => day.day_no === 1)?.changes).toEqual(['交通方式改']);
-    expect(impact?.budget_changed).toBe(false);
-  });
-
-  it('增地点 + 改预算：识别「新增地点 N 个」与 budget_changed', () => {
-    const before = buildTrip();
-    const after = clone(buildTrip());
-    dayOf(after, 2)['place_keys'] = ['p2', 'p3', 'p4', 'p5'];
-    after['budget_items'] = [
-      { day_no: 1, category: '机票', item: '往返', low: 1000, high: 2400 },
-      { day_no: 2, category: '门票', item: '古城', low: 80, high: 120 },
-    ];
-
-    const impact = summarizeDraftImpact(before, after);
-    expect(impact?.days.find((day) => day.day_no === 2)?.changes).toEqual(['新增地点 2 个']);
-    expect(impact?.budget_changed).toBe(true);
-    expect(impact?.summary).toContain('新增地点 2 个');
-    expect(impact?.summary).toContain('预算有调整');
-  });
-
-  it('基准版本缺失（before = null）→ null（没法算差异）', () => {
-    expect(summarizeDraftImpact(null, buildTrip())).toBeNull();
   });
 });

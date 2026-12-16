@@ -412,8 +412,9 @@ describe('平台内 AI', () => {
     expect(draftRes.body['status']).toBe('pending');
     expect(Number(draftRes.body['base_version_no'])).toBe(0);
     expect(draftRes.body['source_channel']).toBe('platform_ai');
-    expect(draftRes.body['impact']).not.toBeNull();
-    expect((draftRes.body['impact'] as { days: unknown[] }).days).toHaveLength(2);
+    // 首版草稿没有改前版本，不生成对比。
+    expect(draftRes.body['diff']).toBeNull();
+    expect(draftRes.body['conflict_diff']).toBeNull();
 
     const adopted = await harness
       .request()
@@ -684,7 +685,13 @@ describe('平台内 AI', () => {
     expect(draft.status).toBe(200);
     expect(Number(draft.body['base_version_no'])).toBe(1);
     expect(draft.body['source_channel']).toBe('platform_ai');
-    expect(draft.body['impact']['days'][1]['changes']).toContain('时段改');
+    expect(draft.body['diff']['changed_day_nos']).toEqual([2]);
+    expect(draft.body['diff']['days'][1]['lines']).toContainEqual({
+      kind: 'value',
+      label: '下午',
+      before: '游览',
+      after: '洱海骑行',
+    });
 
     const stale = await harness
       .request()

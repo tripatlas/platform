@@ -11,6 +11,7 @@
  */
 
 import { createEmptyTrip } from '@tripatlas/shared/contract';
+import { diffTrips } from '@tripatlas/shared/edit';
 import { avgOf } from '@tripatlas/shared/money';
 
 /* ── 状态类型（服务端行 / 视图） ───────────────────────────────── */
@@ -510,8 +511,18 @@ function expenseView(e: FakeExpense): Record<string, unknown> {
  return { ...e };
 }
 
-/** 草稿视图。 */
+/** 草稿视图（与服务端一致：首版 diff 为 null；冲突时给出 conflict_diff）。 */
 function draftView(d: FakeDraft): Record<string, unknown> {
+ const versions = state.versions.filter((v) => v.plan_id === d.plan_id);
+ const currentVersionNo = versions.reduce((max, v) => Math.max(max, v.version_no), 0);
+ const conflict =
+   d.base_version_no > 0 && d.base_version_no < currentVersionNo
+     ? { base_version_no: d.base_version_no, current_version_no: currentVersionNo }
+     : null;
+ const baseRow = d.base_version_no > 0
+   ? versions.find((v) => v.version_no === d.base_version_no)
+   : undefined;
+ const currentRow = conflict ? versions.find((v) => v.version_no === currentVersionNo) : undefined;
  return {
  id: d.id,
  plan_id: d.plan_id,
@@ -526,19 +537,9 @@ function draftView(d: FakeDraft): Record<string, unknown> {
  issues: d.issues,
  reply: d.reply,
  created_by: d.created_by,
- conflict: null,
- impact:
- d.base_version_no === 0 && Array.isArray(d.payload?.['days'])
- ? {
- summary: '新增首版行程',
- days: (d.payload['days'] as unknown[]).map((_day, index) => ({
- day_no: index + 1,
- changed: true,
- changes: ['新增这一天'],
- })),
- budget_changed: Array.isArray(d.payload?.['budget_items']) && d.payload['budget_items'].length > 0,
- }
- : { summary: '', days: [], budget_changed: false },
+ conflict,
+ diff: baseRow ? diffTrips(baseRow.data, d.payload) : null,
+ conflict_diff: currentRow ? diffTrips(currentRow.data, d.payload) : null,
  };
 }
 

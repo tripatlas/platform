@@ -129,6 +129,17 @@ export function buildPlatformGenerationPrompt(input: PlatformPromptInput): strin
   lines.push('');
   lines.push('【输出格式】');
   lines.push('只输出一个 JSON 对象：{"trip": { ...TripData... }}。不要用代码围栏，不要写任何额外说明。');
+  lines.push(buildTripDataGuide());
+  return lines.join('\n');
+}
+
+/**
+ * TripData 的数据格式与字段口径说明（平台 AI 与外部 MCP 共用）。
+ *
+ * 只描述数据结构与口径，不规定输出形态（平台 AI 直接回 JSON、MCP 走 create_draft）。
+ */
+export function buildTripDataGuide(): string {
+  const lines: string[] = [];
   lines.push(`contract_version 写 "${CONTRACT_VERSION}"，renderer_version 写 "${RENDERER_VERSION}"。`);
   lines.push('TripData 顶层字段必须齐全：contract_version、renderer_version、title、subtitle、meta、overview、stays、reminders、days、places、place_infos、ratings、meals、segments、transit_details、budget_items。');
   lines.push('不要包含任何账单、费用流水、结算、成员名单或账目字段；预算只放 budget_items（行程估算）。');

@@ -1322,6 +1322,474 @@ p {
   }
 }
 
+/* ══════════ 外部 AI 接入（MCP 面板 / 渠道选择） ══════════ */
+
+.ta-external-channels {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ta-channel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 12px);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.ta-channel-card span {
+  font-size: 11.5px;
+  color: var(--muted, var(--ink));
+}
+
+.ta-channel-card--on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+
+.ta-channel-card--on b {
+  color: var(--accent);
+}
+
+.ta-template-mcp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.ta-mcp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.ta-mcp-panel--disabled {
+  background: var(--card);
+}
+
+.ta-mcp-panel__label {
+  color: var(--muted, var(--ink));
+}
+
+.ta-mcp-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ta-mcp-panel__link {
+  white-space: nowrap;
+}
+
+.ta-mcp-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ta-mcp-prompt__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ta-mcp-prompt__pre {
+  margin: 0;
+  padding: 10px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  line-height: 1.65;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 768px) {
+  .ta-template-mcp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ══════════ 草稿评审工作台 ══════════ */
+
+.ta-review-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 12px 24px;
+}
+
+.ta-review-page--center {
+  display: flex;
+  justify-content: center;
+  padding: 40px;
+}
+
+.ta-review-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ta-review-back {
+  font-size: 12.5px;
+  width: fit-content;
+}
+
+.ta-review-title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.ta-review-subtitle {
+  margin-top: 2px;
+}
+
+.ta-review-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ta-review-summary__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ta-review-summary__title {
+  font-size: 15px;
+}
+
+.ta-review-summary__verdict {
+  font-size: 13px;
+}
+
+.ta-review-issues {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 12.5px;
+}
+
+.ta-review-issues__title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.ta-review-issues ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ta-review-conflict {
+  margin-top: 8px;
+}
+
+.ta-review-conflict__switch {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.ta-review-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.ta-review-layout--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ta-review-side {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+  position: sticky;
+  top: 8px;
+}
+
+.ta-review-side__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ta-change-group {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.ta-change-group--active {
+  border-top-color: var(--accent);
+}
+
+.ta-change-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ta-change-group__head--static {
+  cursor: default;
+}
+
+.ta-change-group__head:hover {
+  color: var(--accent);
+}
+
+.ta-change-lines {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ta-change-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.ta-change-line__label {
+  color: var(--muted, var(--ink));
+  font-size: 11.5px;
+}
+
+.ta-change-line__value {
+  white-space: pre-wrap;
+}
+
+.ta-change-line__before {
+  color: var(--muted, var(--ink));
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted, #888) 70%, transparent);
+}
+
+.ta-change-line__arrow {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ta-change-line__after {
+  font-weight: 600;
+}
+
+.ta-change-line--added {
+  border-left: 3px solid var(--accent);
+}
+
+.ta-change-line--removed {
+  border-left: 3px solid var(--city);
+}
+
+.ta-change-line--removed .ta-change-line__value {
+  color: var(--muted, var(--ink));
+  text-decoration: line-through;
+}
+
+.ta-preview-pane {
+  min-width: 0;
+}
+
+.ta-preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.ta-preview-toolbar__views {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ta-preview-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.ta-change-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.ta-preview-body {
+  height: min(70vh, 680px);
+}
+
+/* 点击改动天后持续高亮对应行程日，不改变布局。 */
+.trip-render-host .ta-draft-changed,
+.ta-draft-changed {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: var(--radius-sm, 10px);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.ta-review-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  margin-top: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 12px);
+  box-shadow: var(--shadow-lg, 0 -4px 18px rgba(0, 0, 0, 0.08));
+}
+
+.ta-review-actions__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+
+.ta-review-actions__summary {
+  min-width: 0;
+}
+
+.ta-review-actions__buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ta-review-reject {
+  border-top: 1px solid var(--line);
+  padding: 12px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.ta-review-reject__quick {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ta-review-reject__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.ta-review-reject__btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.ta-review-reject__hint {
+  margin-top: 8px;
+}
+
+@media (max-width: 768px) {
+  .ta-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ta-review-side {
+    position: static;
+    max-height: none;
+  }
+
+  .ta-preview-body {
+    height: min(62vh, 520px);
+  }
+
+  .ta-review-reject__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 420px) {
+  .ta-review-page {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .ta-review-actions__inner {
+    align-items: stretch;
+  }
+
+  .ta-review-actions__buttons {
+    justify-content: flex-end;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

@@ -27,18 +27,18 @@ import {
   type AiChannels,
   type AiGenerationOptionsView,
   type AiGenerationSource,
-  type McpAccessView,
 } from '../api/ai';
 import {
   createShareLink,
   getAiGeneration,
   getAiGenerationOptions,
-  getMcpAccess,
-  rotateMcpToken,
   startAiGeneration,
 } from '../data/repository';
+import { useMcpAccess } from '../hooks/useMcpAccess';
+import { McpConnectionPanel } from './McpConnectionPanel';
+import { McpPromptBlock } from './McpPromptBlock';
 import { copyText, downloadText } from '../lib/clipboard';
-import { buildMcpConfigText, buildMcpPrompt, buildReadonlyLink } from '../lib/aiAccess';
+import { buildMcpPrompt, buildReadonlyLink } from '../lib/aiAccess';
 import { newId } from '../lib/format';
 import {
   buildTaskPackage,
@@ -113,9 +113,10 @@ export function AiDrawer({
   const [includeMembers, setIncludeMembers] = useState(false);
   const [compact, setCompact] = useState(true);
   const [channels, setChannels] = useState<AiChannels>(DEFAULT_CHANNELS);
-  const [mcpAccess, setMcpAccess] = useState<McpAccessView | null>(null);
-  const [mcpBusy, setMcpBusy] = useState(false);
-  const [mcpError, setMcpError] = useState<string | null>(null);
+  const [externalChannel, setExternalChannel] = useState<'mcp' | 'package'>('package');
+  const [channelPicked, setChannelPicked] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const mcp = useMcpAccess(open);
   const [options, setOptions] = useState<AiGenerationOptionsView | null>(null);
   const [source, setSource] = useState<AiGenerationSource | ''>('');
   const [scenarioRequirement, setScenarioRequirement] = useState('');
@@ -145,13 +146,6 @@ export function AiDrawer({
       })
       .catch(() => {
         if (alive) setChannels(DEFAULT_CHANNELS);
-      });
-    void getMcpAccess()
-      .then((value) => {
-        if (alive) setMcpAccess(value);
-      })
-      .catch(() => {
-        if (alive) setMcpAccess(null);
       });
     void getAiGenerationOptions(planId)
       .then((value) => {
@@ -258,24 +252,6 @@ export function AiDrawer({
     }
   }, [baseVersionNo, planId, platformBusy, requirement, scenario, scenarioRequirement, source]);
 
-  const handleCreateMcpToken = useCallback(async (): Promise<void> => {
-    setMcpBusy(true);
-    setMcpError(null);
-    try {
-      const access = await rotateMcpToken();
-      setMcpAccess(access);
-      setChannels((prev) => ({
-        ...prev,
-        mcp: { ...prev.mcp, token_ready: true, endpoint: access.endpoint },
-      }));
-      setToast('MCP 连接令牌已生成，可复制配置或使用提示词');
-    } catch (cause) {
-      setMcpError(cause instanceof Error ? cause.message : '生成连接令牌失败');
-    } finally {
-      setMcpBusy(false);
-    }
-  }, []);
-
   const handleGenerate = useCallback(async (): Promise<void> => {
     setBusy(true);
     try {
@@ -283,6 +259,7 @@ export function AiDrawer({
         trip,
         scope: 'all',
         scenario,
+        requirement: requirement.trim(),
         includeBudget,
         includeMembers,
         compact,
@@ -296,7 +273,7 @@ export function AiDrawer({
     } finally {
       setBusy(false);
     }
-  }, [compact, includeBudget, includeMembers, scenario, trip]);
+  }, [compact, includeBudget, includeMembers, requirement, scenario, trip]);
 
   const handleReadonly = useCallback(async (): Promise<void> => {
     setBusy(true);
@@ -333,9 +310,36 @@ export function AiDrawer({
     }
   }, [planId]);
 
+  const mcpAccess = mcp.access;
   const mcpEndpoint = mcpAccess?.endpoint ?? channels.mcp.endpoint;
-  const mcpEnabled = channels.mcp.enabled || Boolean(mcpAccess?.enabled);
-  const mcpToken = mcpAccess?.token ?? null;
+  const mcpEnabled = Boolean(channels.mcp.enabled || mcpAccess?.enabled);
+  const mcpReady = Boolean(mcpEnabled && mcpAccess?.has_token && mcpAccess?.token);
+  const mcpRequirement = useMemo(
+    () => [SCENARIO_GUIDE[scenario], requirement.trim()].filter(Boolean).join('\n'),
+    [scenario, requirement],
+  );
+  const mcpPrompt = useMemo(
+    () =>
+      buildMcpPrompt({
+        mode: 'edit',
+        planId,
+        planTitle,
+        endpoint: mcpEndpoint,
+        requirement: mcpRequirement,
+      }),
+    [mcpEndpoint, mcpRequirement, planId, planTitle],
+  );
+
+  useEffect(() => {
+    if (mode !== 'external') return;
+    if (channelPicked) return;
+    setExternalChannel(mcpEnabled ? 'mcp' : 'package');
+  }, [mode, channelPicked, mcpEnabled]);
+
+  useEffect(() => {
+    setPromptCopied(false);
+  }, [mcpPrompt]);
+
   const platformAvailable = Boolean(
     options?.can_generate && canWrite && source && (source === 'personal' ? options.personal_configured : options.platform_available),
   );
@@ -434,6 +438,18 @@ export function AiDrawer({
           </Box>
         </Box>
 
+        <TextField
+          label="修改要求（可选）"
+          value={requirement}
+          onChange={(event) => setRequirement(event.target.value)}
+          multiline
+          minRows={2}
+          size="small"
+          fullWidth
+          inputProps={{ 'data-testid': 'ai-edit-requirement', maxLength: 2000 } as InputHTMLAttributes<HTMLInputElement>}
+          placeholder="例如：第二天下午改去喜洱骑行，整体节奏放慢一点"
+        />
+
         {mode === 'platform' ? (
           <>
             <Box>
@@ -477,18 +493,6 @@ export function AiDrawer({
               </Box>
             </Box>
 
-            <TextField
-              label="修改要求（可选）"
-              value={requirement}
-              onChange={(event) => setRequirement(event.target.value)}
-              multiline
-              minRows={2}
-              size="small"
-              fullWidth
-              inputProps={{ 'data-testid': 'ai-edit-requirement', maxLength: 2000 } as InputHTMLAttributes<HTMLInputElement>}
-              placeholder="例如：第二天下午改去喜洱骑行，整体节奏放慢一点"
-            />
-
             <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.7 }}>
               会基于当前行程（v{baseVersionNo ?? '—'}）整份改写并生成待审草稿；计划名称、日期、人数与账单不受影响，采纳前可在评审页查看改动，旧版本保留可恢复。
             </Typography>
@@ -526,242 +530,243 @@ export function AiDrawer({
           </>
         ) : (
           <>
-            {/* MCP 直接连接 */}
-            <Box data-testid="ai-mcp-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, justifyContent: 'space-between' }}>
-                <Typography sx={{ fontSize: 13, fontWeight: 700 }}>MCP 直接连接</Typography>
-                <Typography sx={{ fontSize: 11.5, color: mcpEnabled ? 'success.main' : 'text.secondary' }}>
-                  {mcpEnabled ? '已开启' : '未开启'}
-                </Typography>
-              </Box>
-              {mcpEnabled ? (
-                <>
-                  <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
-                    在支持 MCP 的 AI 客户端中填入下面配置，或复制使用提示词让 AI 读取并提交草稿。
-                  </Typography>
-                  <TextField
-                    size="small"
-                    fullWidth
-                    value={mcpEndpoint}
-                    InputProps={{ readOnly: true }}
-                    inputProps={{ 'data-testid': 'ai-mcp-endpoint' } as InputHTMLAttributes<HTMLInputElement>}
-                    sx={{ mt: 1 }}
-                  />
-                  {mcpToken ? (
-                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        data-testid="ai-mcp-copy-config"
-                        onClick={() =>
-                          void handleCopy(
-                            buildMcpConfigText({ endpoint: mcpEndpoint, token: mcpToken }),
-                            'MCP 配置已复制',
-                          )
-                        }
-                      >
-                        复制 MCP 配置
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        data-testid="ai-mcp-copy-prompt"
-                        onClick={() =>
-                          void handleCopy(
-                            buildMcpPrompt({ planId, planTitle, endpoint: mcpEndpoint }),
-                            '使用提示词已复制',
-                          )
-                        }
-                      >
-                        复制使用提示词
-                      </Button>
-                    </Box>
-                  ) : (
-                    <Box sx={{ mt: 1 }}>
-                      <Typography sx={{ fontSize: 12, color: 'text.secondary', mb: 1 }}>
-                        还没有生成个人连接令牌，生成后即可复制配置和提示词（也可在个人管理中重置或吊销）。
-                      </Typography>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        data-testid="ai-mcp-create-token"
-                        disabled={mcpBusy}
-                        onClick={() => void handleCreateMcpToken()}
-                      >
-                        {mcpBusy ? '生成中…' : '生成连接令牌'}
-                      </Button>
-                    </Box>
-                  )}
-                  {mcpAccess?.last_used_at ? (
-                    <Typography sx={{ mt: 0.75, fontSize: 11.5, color: 'text.secondary' }}>
-                      最近使用：{mcpAccess.last_used_at}
-                    </Typography>
-                  ) : null}
-                  {mcpError ? (
-                    <Typography sx={{ mt: 0.75, fontSize: 12, color: 'error.main' }} data-testid="ai-mcp-error">
-                      {mcpError}
-                    </Typography>
-                  ) : null}
-                </>
-              ) : (
-                <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
-                  管理员尚未在平台管理中开启 MCP 接入；可先使用下方 HTML 任务包或只读文本。
-                </Typography>
-              )}
-            </Box>
-
-            {/* 单文件 HTML 任务包 */}
-            <Box data-testid="ai-html-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 700 }}>单文件 HTML 任务包</Typography>
-              <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
-                下载后交给外部 AI 修改，改完回到平台导入并评审。
-              </Typography>
-              <FormControlLabel
-                sx={{ mt: 0.5, alignItems: 'flex-start' }}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={compact}
-                    inputProps={{ 'data-testid': 'ai-compact' } as InputHTMLAttributes<HTMLInputElement>}
-                    onChange={(event) => setCompact(event.target.checked)}
-                  />
-                }
-                label={
-                  <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                    精简材料（给 AI 省上下文）
-                    <span style={{ display: 'block', fontSize: 11.5, color: 'text.secondary' }}>
-                      压缩数据区、去掉地图坐标与附录，数据内容不变；导入后仍按整份生成新版本
-                    </span>
-                  </span>
-                }
-              />
-              <Button
-                variant="contained"
-                fullWidth
-                data-testid="ai-generate"
-                disabled={!canRead || busy}
-                onClick={() => void handleGenerate()}
-                sx={{ mt: 1 }}
-              >
-                下载任务包
-              </Button>
-            </Box>
-
-            {/* 带走清单 */}
-            <Box>
-              <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.25 }}>带走清单</Typography>
-              <FormControlLabel
-                control={<Checkbox size="small" checked disabled data-testid="ai-check-itinerary" />}
-                label={<span style={{ fontSize: 13 }}>行程内容（固定带走）</span>}
-              />
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={includeBudget}
-                    inputProps={{ 'data-testid': 'ai-check-budget' } as InputHTMLAttributes<HTMLInputElement>}
-                    onChange={(event) => setIncludeBudget(event.target.checked)}
-                  />
-                }
-                label={<span style={{ fontSize: 13 }}>预算估算</span>}
-              />
-              <FormControlLabel
-                control={<Checkbox size="small" checked disabled data-testid="ai-check-coords" />}
-                label={<span style={{ fontSize: 13 }}>地点坐标</span>}
-              />
-              <FormControlLabel
-                control={<Checkbox size="small" checked disabled data-testid="ai-check-style" />}
-                label={<span style={{ fontSize: 13 }}>样式</span>}
-              />
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={includeMembers}
-                    inputProps={{ 'data-testid': 'ai-check-members' } as InputHTMLAttributes<HTMLInputElement>}
-                    onChange={(event) => setIncludeMembers(event.target.checked)}
-                  />
-                }
-                label={<span style={{ fontSize: 13 }}>成员姓名（默认不带）</span>}
-              />
-            </Box>
-
-            {/* 只读材料与链接 */}
-            <Box data-testid="ai-readonly-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
-              <Typography sx={{ fontSize: 13, fontWeight: 700 }}>只读文本 / 只读链接</Typography>
-              <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
-                纯文本视图，适合给外部 AI 参考阅读，不是可导回的完整数据。
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  data-testid="ai-readonly"
-                  disabled={!canRead || busy}
-                  onClick={() => void handleReadonly()}
-                >
-                  下载只读文本
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  data-testid="ai-readonly-link"
-                  disabled={!canShare || readonlyBusy}
-                  onClick={() => void handleCreateReadonlyLink()}
-                >
-                  {readonlyBusy ? '生成中…' : '生成只读链接'}
-                </Button>
-              </Box>
-              {!canShare ? (
-                <Typography sx={{ mt: 0.75, fontSize: 11.5, color: 'text.secondary' }}>
-                  生成只读链接需要分享管理权限。
-                </Typography>
-              ) : null}
-              {readonlyUrl ? (
-                <Box sx={{ mt: 1 }}>
-                  <TextField
-                    size="small"
-                    fullWidth
-                    value={readonlyUrl}
-                    InputProps={{ readOnly: true }}
-                    inputProps={{ 'data-testid': 'ai-readonly-url' } as InputHTMLAttributes<HTMLInputElement>}
-                  />
-                  <Button
-                    size="small"
-                    sx={{ mt: 0.75 }}
-                    data-testid="ai-copy-readonly-link"
-                    onClick={() => void handleCopy(readonlyUrl, '只读链接已复制')}
+            {mcpEnabled ? (
+              <Box>
+                <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>用哪种方式交给外部 AI</Typography>
+                <Box sx={{ display: 'flex', gap: 1 }}>
+                  <Box
+                    role="button"
+                    data-testid="ai-channel-mcp"
+                    aria-pressed={externalChannel === 'mcp'}
+                    onClick={() => {
+                      setChannelPicked(true);
+                      setExternalChannel('mcp');
+                    }}
+                    sx={{ ...selectedBoxSx(externalChannel === 'mcp'), flex: 1 }}
                   >
-                    复制链接
-                  </Button>
-                </Box>
-              ) : null}
-            </Box>
-
-            {/* 最终清单 */}
-            {result ? (
-              <Box data-testid="ai-final-checklist">
-                <Typography sx={{ fontSize: 12.5, fontWeight: 600, mb: 0.5 }}>
-                  这次会带走什么
-                </Typography>
-                <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-                  {result.checklist.map((item) => (
-                    <li
-                      key={item.key}
-                      data-testid={`ai-check-item-${item.key}`}
-                      data-included={item.included ? 'true' : 'false'}
-                      style={{
-                        fontSize: 12.5,
-                        color: item.included ? 'inherit' : 'rgba(0,0,0,0.45)',
-                      }}
-                    >
-                      {item.included ? '✓ ' : '— '}
-                      {item.label}
-                    </li>
-                  ))}
+                    MCP 直连
+                    <span style={{ display: 'block', fontSize: 11, fontWeight: 400 }}>推荐 · 直接提交待审草稿</span>
+                  </Box>
+                  <Box
+                    role="button"
+                    data-testid="ai-channel-package"
+                    aria-pressed={externalChannel === 'package'}
+                    onClick={() => {
+                      setChannelPicked(true);
+                      setExternalChannel('package');
+                    }}
+                    sx={{ ...selectedBoxSx(externalChannel === 'package'), flex: 1 }}
+                  >
+                    材料包
+                    <span style={{ display: 'block', fontSize: 11, fontWeight: 400 }}>无需配置 · 手动导回</span>
+                  </Box>
                 </Box>
               </Box>
             ) : null}
+
+            {mcpEnabled && externalChannel === 'mcp' ? (
+              <>
+                <Box data-testid="ai-mcp-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
+                  <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 0.75 }}>① 连接 MCP</Typography>
+                  <McpConnectionPanel
+                    access={mcpAccess}
+                    loading={mcp.loading}
+                    error={mcp.error}
+                    busy={mcp.busy}
+                    isSuperAdmin={permissions.isSuperAdmin}
+                    onGenerateToken={async () => {
+                      const next = await mcp.generateToken();
+                      if (next?.enabled) {
+                        setChannels((prev) => ({
+                          ...prev,
+                          mcp: { ...prev.mcp, token_ready: true, endpoint: next.endpoint },
+                        }));
+                      }
+                      return next;
+                    }}
+                    onCopy={(text, okMessage) => void handleCopy(text, okMessage)}
+                  />
+                </Box>
+                <McpPromptBlock
+                  prefix="ai-mcp"
+                  prompt={mcpPrompt}
+                  copied={promptCopied}
+                  onCopy={() => {
+                    void handleCopy(mcpPrompt, '使用提示词已复制').then(() => setPromptCopied(true));
+                  }}
+                  disabledHint={!mcpReady ? '先完成上面的连接配置，再复制使用提示词。' : null}
+                />
+              </>
+            ) : (
+              <>
+                {!mcpEnabled ? (
+                  <Box data-testid="ai-mcp-card">
+                    <McpConnectionPanel
+                      access={mcpAccess}
+                      loading={mcp.loading}
+                      error={mcp.error}
+                      busy={mcp.busy}
+                      isSuperAdmin={permissions.isSuperAdmin}
+                      onGenerateToken={async () => null}
+                      onCopy={(text, okMessage) => void handleCopy(text, okMessage)}
+                    />
+                  </Box>
+                ) : null}
+
+                {/* 单文件 HTML 任务包 */}
+                <Box data-testid="ai-html-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
+                  <Typography sx={{ fontSize: 13, fontWeight: 700 }}>单文件 HTML 任务包</Typography>
+                  <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
+                    下载后交给外部 AI 修改，改完回到平台导入并评审。
+                  </Typography>
+                  <FormControlLabel
+                    sx={{ mt: 0.5, alignItems: 'flex-start' }}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={compact}
+                        inputProps={{ 'data-testid': 'ai-compact' } as InputHTMLAttributes<HTMLInputElement>}
+                        onChange={(event) => setCompact(event.target.checked)}
+                      />
+                    }
+                    label={
+                      <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                        精简材料（给 AI 省上下文）
+                        <span style={{ display: 'block', fontSize: 11.5, color: 'text.secondary' }}>
+                          压缩数据区、去掉地图坐标与附录，数据内容不变；导入后仍按整份生成新版本
+                        </span>
+                      </span>
+                    }
+                  />
+                  <Button
+                    variant="contained"
+                    fullWidth
+                    data-testid="ai-generate"
+                    disabled={!canRead || busy}
+                    onClick={() => void handleGenerate()}
+                    sx={{ mt: 1 }}
+                  >
+                    下载任务包
+                  </Button>
+                </Box>
+
+                {/* 带走清单 */}
+                <Box>
+                  <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.25 }}>带走清单</Typography>
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked disabled data-testid="ai-check-itinerary" />}
+                    label={<span style={{ fontSize: 13 }}>行程内容（固定带走）</span>}
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={includeBudget}
+                        inputProps={{ 'data-testid': 'ai-check-budget' } as InputHTMLAttributes<HTMLInputElement>}
+                        onChange={(event) => setIncludeBudget(event.target.checked)}
+                      />
+                    }
+                    label={<span style={{ fontSize: 13 }}>预算估算</span>}
+                  />
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked disabled data-testid="ai-check-coords" />}
+                    label={<span style={{ fontSize: 13 }}>地点坐标</span>}
+                  />
+                  <FormControlLabel
+                    control={<Checkbox size="small" checked disabled data-testid="ai-check-style" />}
+                    label={<span style={{ fontSize: 13 }}>样式</span>}
+                  />
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={includeMembers}
+                        inputProps={{ 'data-testid': 'ai-check-members' } as InputHTMLAttributes<HTMLInputElement>}
+                        onChange={(event) => setIncludeMembers(event.target.checked)}
+                      />
+                    }
+                    label={<span style={{ fontSize: 13 }}>成员姓名（默认不带）</span>}
+                  />
+                </Box>
+
+                {/* 只读材料与链接 */}
+                <Box data-testid="ai-readonly-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
+                  <Typography sx={{ fontSize: 13, fontWeight: 700 }}>只读文本 / 只读链接</Typography>
+                  <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
+                    纯文本视图，适合给外部 AI 参考阅读，不是可导回的完整数据。
+                  </Typography>
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      data-testid="ai-readonly"
+                      disabled={!canRead || busy}
+                      onClick={() => void handleReadonly()}
+                    >
+                      下载只读文本
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      data-testid="ai-readonly-link"
+                      disabled={!canShare || readonlyBusy}
+                      onClick={() => void handleCreateReadonlyLink()}
+                    >
+                      {readonlyBusy ? '生成中…' : '生成只读链接'}
+                    </Button>
+                  </Box>
+                  {!canShare ? (
+                    <Typography sx={{ mt: 0.75, fontSize: 11.5, color: 'text.secondary' }}>
+                      生成只读链接需要分享管理权限。
+                    </Typography>
+                  ) : null}
+                  {readonlyUrl ? (
+                    <Box sx={{ mt: 1 }}>
+                      <TextField
+                        size="small"
+                        fullWidth
+                        value={readonlyUrl}
+                        InputProps={{ readOnly: true }}
+                        inputProps={{ 'data-testid': 'ai-readonly-url' } as InputHTMLAttributes<HTMLInputElement>}
+                      />
+                      <Button
+                        size="small"
+                        sx={{ mt: 0.75 }}
+                        data-testid="ai-copy-readonly-link"
+                        onClick={() => void handleCopy(readonlyUrl, '只读链接已复制')}
+                      >
+                        复制链接
+                      </Button>
+                    </Box>
+                  ) : null}
+                </Box>
+
+                {/* 最终清单 */}
+                {result ? (
+                  <Box data-testid="ai-final-checklist">
+                    <Typography sx={{ fontSize: 12.5, fontWeight: 600, mb: 0.5 }}>
+                      这次会带走什么
+                    </Typography>
+                    <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                      {result.checklist.map((item) => (
+                        <li
+                          key={item.key}
+                          data-testid={`ai-check-item-${item.key}`}
+                          data-included={item.included ? 'true' : 'false'}
+                          style={{
+                            fontSize: 12.5,
+                            color: item.included ? 'inherit' : 'rgba(0,0,0,0.45)',
+                          }}
+                        >
+                          {item.included ? '✓ ' : '— '}
+                          {item.label}
+                        </li>
+                      ))}
+                    </Box>
+                  </Box>
+                ) : null}
+              </>
+            )}
           </>
         )}
 

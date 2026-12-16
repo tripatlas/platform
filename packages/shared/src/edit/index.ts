@@ -35,7 +35,15 @@ export {
   type PlaceAttrsPatch,
   type RatingPatch,
 } from './attrs.js';
-export { diffTripDays, type DayDiff, type DayDiffField, type TripDaysDiff } from './diff.js';
+export {
+  diffTrips,
+  summarizeTripDiff,
+  type DayDiff,
+  type DiffLine,
+  type DiffLineKind,
+  type TripDiff,
+  type TripDiffSection,
+} from './diff.js';
 
 /**
  * 取某一天的编辑视图（结构级）—— 只读、无副作用。

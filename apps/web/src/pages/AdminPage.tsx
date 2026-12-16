@@ -10,7 +10,7 @@
  */
 
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
@@ -49,9 +49,15 @@ type ReasonAction = 'ban' | 'grant' | 'revoke';
 type AdminTab = 'plans' | 'users' | 'audit' | 'ai' | 'mcp';
 
 /** 平台管理页。 */
+const ADMIN_TABS: readonly AdminTab[] = ['plans', 'users', 'audit', 'ai', 'mcp'];
+
 export function AdminPage(): JSX.Element {
   const { session } = useSession();
-  const [tab, setTab] = useState<AdminTab>('plans');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const [tab, setTab] = useState<AdminTab>(
+    initialTab && (ADMIN_TABS as readonly string[]).includes(initialTab) ? (initialTab as AdminTab) : 'plans',
+  );
   const [page, setPage] = useState(1);
   const [reasonAction, setReasonAction] = useState<ReasonAction | null>(null);
   const [reasonTarget, setReasonTarget] = useState<AdminUserListItem | null>(null);
@@ -134,6 +140,15 @@ export function AdminPage(): JSX.Element {
         onChange={(_e, next: AdminTab) => {
           setTab(next);
           setPage(1);
+          setSearchParams(
+            (prev) => {
+              const params = new URLSearchParams(prev);
+              if (next === 'plans') params.delete('tab');
+              else params.set('tab', next);
+              return params;
+            },
+            { replace: true },
+          );
         }}
         sx={{ mb: 2 }}
       >

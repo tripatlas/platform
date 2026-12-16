@@ -77,7 +77,9 @@ export function PendingDrafts({ planId, refreshKey = '' }: PendingDraftsProps): 
           }}
         >
           {SOURCE_LABELS[draft.source_channel] ?? draft.source_channel}
-          <span className="ta-muted">基于 v{draft.base_version_no}</span>
+          <span className="ta-muted">
+            {draft.base_version_no === 0 ? '首版' : `基于 v${draft.base_version_no}`}
+          </span>
           <span className="ta-muted">{formatDateTime(draft.created_at)}</span>
         </Link>
       ))}

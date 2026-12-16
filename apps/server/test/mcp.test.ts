@@ -338,7 +338,15 @@ describe('公开 MCP 端点', () => {
     expect(created['status']).toBe('pending');
     expect(created['base_version_no']).toBe(1);
     expect(created['review_path']).toBe(`/plans/${planA}/drafts/${String(created['draft_id'])}`);
-    expect(created['impact_summary']).toBeTruthy();
+    expect(created['diff_summary']).toBeTruthy();
+    const diff = created['diff'] as Record<string, unknown>;
+    expect(diff['changed_day_nos']).toEqual([1]);
+    expect((diff['days'] as Array<Record<string, unknown>>)[0]?.['lines']).toContainEqual({
+      kind: 'value',
+      label: '下午',
+      before: '飞抵大理',
+      after: '改去喜洲古镇',
+    });
 
     // 幂等键重复提交返回同一草稿。
     const again = await callTool(ownerMcpToken, 'create_draft', {
@@ -381,7 +389,49 @@ describe('公开 MCP 端点', () => {
     expect(String(forbidden.body['result']['content'][0]['text'])).toContain('权限');
   });
 
-  it('check_draft 返回版本冲突、影响摘要和评审地址，且禁止跨账号查看', async () => {
+  it('空计划从零生成：get_trip 返回计划资料 / 写作规范 / 空骨架，create_draft 提交首版草稿', async () => {
+    const brief = await callTool(ownerMcpToken, 'get_trip', { plan_id: planB });
+    expect(brief.body['result']['isError']).toBe(false);
+    const info = brief.body['result']['structuredContent'] as Record<string, unknown>;
+    expect(info['plan_id']).toBe(planB);
+    expect(info['has_active_trip']).toBe(false);
+    expect(info['version_no']).toBe(0);
+    expect(info['data']).toBeNull();
+    const plan = info['plan'] as Record<string, unknown>;
+    expect(plan['title']).toBe('云南行程 B');
+    expect(plan['days']).toBe(2);
+    expect(plan['destinations']).toEqual(['大理']);
+    expect((info['skeleton'] as Record<string, unknown>)['days']).toEqual([]);
+    expect(String(info['guide'])).toContain('TripData 顶层字段必须齐全');
+    expect(String(info['guide'])).not.toContain('只输出一个 JSON');
+
+    const generated = buildTrip('从零生成的行程');
+    const created = await callTool(ownerMcpToken, 'create_draft', {
+      plan_id: planB,
+      payload: generated,
+      base_version_no: 0,
+    });
+    expect(created.body['result']['isError']).toBe(false);
+    const draft = created.body['result']['structuredContent'] as Record<string, unknown>;
+    expect(draft['base_version_no']).toBe(0);
+    expect(draft['diff']).toBeNull();
+    expect(String(draft['diff_summary'])).toContain('没有可对比的旧版本');
+
+    // 首版草稿同样校验天数必须与计划一致。
+    const partial = clone(generated);
+    partial['days'] = [(partial['days'] as Record<string, unknown>[])[0]];
+    const wrongDays = await callTool(ownerMcpToken, 'create_draft', { plan_id: planB, payload: partial });
+    expect(wrongDays.body['result']['isError']).toBe(true);
+    expect(String(wrongDays.body['result']['content'][0]['text'])).toContain('要求的 2 天');
+
+    // 已有生效版本后，get_trip 回到读取当前版本。
+    const after = await callTool(ownerMcpToken, 'get_trip', { plan_id: planA });
+    const afterInfo = after.body['result']['structuredContent'] as Record<string, unknown>;
+    expect(afterInfo['has_active_trip']).toBe(true);
+    expect((afterInfo['data'] as Record<string, unknown>)['title']).toBe('AI 合成行程');
+  });
+
+  it('check_draft 返回版本冲突、改动摘要和评审地址，且禁止跨账号查看', async () => {
     const created = await callTool(ownerMcpToken, 'create_draft', {
       plan_id: planA,
       payload: buildTrip(),
@@ -393,7 +443,9 @@ describe('公开 MCP 端点', () => {
     expect(payload['draft_id']).toBe(draftId);
     expect(payload['status']).toBe('pending');
     expect(payload['review_path']).toBe(`/plans/${planA}/drafts/${draftId}`);
-    expect(payload['impact']).toBeTruthy();
+    expect(payload['diff']).not.toBeNull();
+    expect(payload['conflict_diff']).toBeNull();
+    expect(payload['diff_summary']).toBeTruthy();
 
     const foreign = await callTool(otherMcpToken, 'check_draft', { draft_id: draftId });
     expect(foreign.body['result']['isError']).toBe(true);

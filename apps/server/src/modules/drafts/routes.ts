@@ -5,7 +5,7 @@
  * |---|---|---|---|
  * | POST | `/api/plans/:planId/drafts` | itinerary:write | 创建草稿（幂等键 `client_mutation_id`） |
  * | GET | `/api/plans/:planId/drafts` | itinerary:write | 列出草稿（默认 `pending`，`?status=` 可指定） |
- * | GET | `/api/drafts/:draftId` | itinerary:write | 草稿详情（含 `payload` / `impact` / `conflict`） |
+ * | GET | `/api/drafts/:draftId` | itinerary:write | 草稿详情（含 `payload` / `diff` / `conflict` / `conflict_diff`） |
  * | POST | `/api/drafts/:draftId/adopt` | itinerary:write | 整份采纳 → 落一个新版本 |
  * | POST | `/api/drafts/:draftId/reject` | itinerary:write | 打回（草稿保留，可再采纳） |
  *

@@ -319,7 +319,7 @@ describe('外部 AI 接入', () => {
     expect(await screen.findByText(/开场白已复制/)).toBeTruthy();
   });
 
-  it('MCP 开启且有令牌时可复制配置与使用提示词', async () => {
+  it('MCP 开启且有令牌时默认选中 MCP，可复制配置与带场景/修改要求的提示词', async () => {
     aiMock.channels = {
       mcp: { enabled: true, endpoint: 'https://tripatlas.example.test/api/mcp', token_ready: true },
       html: true,
@@ -334,16 +334,27 @@ describe('外部 AI 接入', () => {
     };
     renderDrawer();
     fireEvent.click(screen.getByTestId('ai-mode-external'));
-    expect(await screen.findByTestId('ai-mcp-copy-config')).toBeTruthy();
-    expect((screen.getByTestId('ai-mcp-endpoint') as HTMLInputElement).value).toBe(
+    // 修改要求在外部 AI 模式下同样可见、可用。
+    fireEvent.click(screen.getByTestId('ai-scenario-tired'));
+    fireEvent.change(screen.getByTestId('ai-edit-requirement'), {
+      target: { value: '第二天下午改成洱海骑行' },
+    });
+    expect(await screen.findByTestId('ai-channel-mcp')).toBeTruthy();
+    expect(screen.getByTestId('ai-channel-mcp').getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByTestId('mcp-copy-config')).toBeTruthy();
+    expect((screen.getByTestId('mcp-endpoint') as HTMLInputElement).value).toBe(
       'https://tripatlas.example.test/api/mcp',
     );
 
-    fireEvent.click(screen.getByTestId('ai-mcp-copy-config'));
+    fireEvent.click(screen.getByTestId('mcp-copy-config'));
     await waitFor(() => expect(writeTextMock).toHaveBeenCalledTimes(1));
     const configText = String(writeTextMock.mock.calls[0]![0]);
     expect(configText).toContain('https://tripatlas.example.test/api/mcp');
     expect(configText).toContain('Bearer tmcp_secret');
+
+    const preview = screen.getByTestId('ai-mcp-prompt-preview').textContent ?? '';
+    expect(preview).toContain('太赶');
+    expect(preview).toContain('第二天下午改成洱海骑行');
 
     fireEvent.click(screen.getByTestId('ai-mcp-copy-prompt'));
     await waitFor(() => expect(writeTextMock).toHaveBeenCalledTimes(2));
@@ -351,9 +362,18 @@ describe('外部 AI 接入', () => {
     expect(promptText).toContain('plan_edit');
     expect(promptText).toContain('get_trip');
     expect(promptText).toContain('create_draft');
+    expect(promptText).toContain('第二天下午改成洱海骑行');
+    expect(promptText).toContain('必须调用上述 TripAtlas MCP 工具');
+    expect(promptText).not.toContain('tmcp_secret');
+
+    // 可切回材料包，任务包开场白也带上修改要求。
+    fireEvent.click(screen.getByTestId('ai-channel-package'));
+    fireEvent.click(await screen.findByTestId('ai-generate'));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalled());
+    expect(String(writeTextMock.mock.calls.at(-1)![0])).toContain('我的补充要求：第二天下午改成洱海骑行');
   });
 
-  it('MCP 已开启但没有令牌时可在抽屉内生成', async () => {
+  it('MCP 已开启但没有令牌时默认展示连接引导，一键生成并复制配置', async () => {
     aiMock.channels = {
       mcp: { enabled: true, endpoint: 'https://tripatlas.example.test/api/mcp', token_ready: false },
       html: true,
@@ -362,9 +382,12 @@ describe('外部 AI 接入', () => {
     repoMock.mcp = { ...repoMock.mcp, enabled: true };
     renderDrawer();
     fireEvent.click(screen.getByTestId('ai-mode-external'));
-    fireEvent.click(await screen.findByTestId('ai-mcp-create-token'));
+    fireEvent.click(await screen.findByTestId('mcp-create-token'));
     await waitFor(() => expect(repoMock.rotateCalls).toBe(1));
-    expect(await screen.findByTestId('ai-mcp-copy-config')).toBeTruthy();
+    expect(await screen.findByTestId('mcp-copy-config')).toBeTruthy();
+    const copied = String(writeTextMock.mock.calls.at(-1)![0]);
+    expect(copied).toContain('Bearer tmcp_new_token');
+    expect((screen.getByTestId('ai-mcp-copy-prompt') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('有分享权限时可生成并复制只读链接，下载只读文本', async () => {

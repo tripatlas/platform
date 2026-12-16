@@ -7,6 +7,9 @@
  */
 import { Router, type Request, type Response } from 'express';
 
+import { buildTripDataGuide } from '@tripatlas/shared/ai';
+import { createEmptyTrip } from '@tripatlas/shared/contract';
+import { summarizeTripDiff } from '@tripatlas/shared/edit';
 import { parseImport } from '@tripatlas/shared/parser';
 
 import { writeAudit } from '../../lib/audit.js';
@@ -16,6 +19,7 @@ import { extractBearer } from '../../middleware/auth.js';
 import { loadMembership } from '../../middleware/rbac.js';
 import { createDraft, getDraft, type DraftActor, type DraftSourceChannel, type DraftView } from '../drafts/service.js';
 import { getItinerary } from '../itinerary/service.js';
+import { buildPlanSnapshot } from './generationService.js';
 import type { AiDeps } from './routes.js';
 import {
   isMcpEnabled,
@@ -39,9 +43,10 @@ const MCP_PROTOCOL_VERSION = '2025-03-26';
 const MCP_INSTRUCTIONS = [
   'TripAtlas 行程助手：只读写行程数据，不读取或修改账单、结算与成员隐私。',
   '推荐流程：先调用 list_trips 找到目标旅行，再用 get_trip 读取当前生效版本；',
-  '根据用户要求修改完整 TripData，然后调用 create_draft 提交草稿（带上 base_version_no），',
+  '若计划还没有行程，get_trip 会返回计划资料、TripData 写作规范与空骨架，请按规范从零生成完整行程；',
+  '按用户要求生成或修改完整 TripData，然后调用 create_draft 提交草稿（base_version_no 填 get_trip 返回的 version_no，首版为 0），',
   '最后把返回的 review_path 告诉用户，请用户在 TripAtlas 平台上确认采纳。',
-  '不要声称草稿已经生效；只有用户在平台上采纳后才会成为新版本。',
+  '不要只输出 HTML 或整段 JSON 而不调用工具；不要声称草稿已经生效，只有用户在平台上采纳后才会成为新版本。',
 ].join('');
 
 /** 工具清单。 */
@@ -60,8 +65,9 @@ export const MCP_TOOLS = [
   },
   {
     name: 'get_trip',
-    title: '读取当前行程',
-    description: '读取指定旅行当前生效版本的完整行程数据与版本号；只有一个可访问旅行时可省略 plan_id。',
+    title: '读取行程或生成资料',
+    description:
+      '读取指定旅行当前生效版本的完整行程数据与版本号；若计划还没有行程，返回计划基础信息（plan）、TripData 写作规范（guide）与空骨架（skeleton），供从零生成后提交草稿。只有一个可访问旅行时可省略 plan_id。',
     inputSchema: {
       type: 'object',
       properties: { plan_id: { type: 'string', description: '旅行 id（可省略，仅在只有一个可访问旅行时生效）' } },
@@ -72,13 +78,14 @@ export const MCP_TOOLS = [
   {
     name: 'create_draft',
     title: '提交行程草稿',
-    description: '提交一份与当前版本同结构的完整行程草稿供用户在平台确认；不会直接修改正式行程。',
+    description:
+      '提交一份完整行程草稿供用户在平台确认（计划尚无行程时即首版草稿，base_version_no 传 get_trip 返回的 version_no，首版为 0）；不会直接修改正式行程。',
     inputSchema: {
       type: 'object',
       properties: {
         plan_id: { type: 'string', description: '旅行 id（只有一个可访问旅行时可省略）' },
-        payload: { type: 'object', description: '完整 TripData（与 get_trip 返回的 data 同构，包含全部行程日）' },
-        base_version_no: { type: 'number', description: '草稿基于的版本号（建议使用 get_trip 返回的 version_no）' },
+        payload: { type: 'object', description: '完整 TripData（与 get_trip 返回的 data 同构；空计划按 guide / skeleton 生成，包含全部行程日）' },
+        base_version_no: { type: 'number', description: '草稿基于的版本号（使用 get_trip 返回的 version_no；首版为 0）' },
         source_channel: { type: 'string', description: '来源标记，默认 ai_mcp' },
         client_mutation_id: { type: 'string', description: '幂等键，重复提交同一键返回同一草稿' },
       },
@@ -90,7 +97,7 @@ export const MCP_TOOLS = [
   {
     name: 'check_draft',
     title: '查看草稿状态',
-    description: '查看草稿状态、版本冲突与影响范围摘要，返回供用户打开的评审地址。',
+    description: '查看草稿状态、版本冲突与改动摘要，返回供用户打开的评审地址。',
     inputSchema: {
       type: 'object',
       properties: { draft_id: { type: 'string', description: '草稿 id' } },
@@ -232,14 +239,30 @@ async function toolGetTrip(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const planId = await resolvePlanId(deps, user, args['plan_id'], 'itinerary:read');
-  const view = await getItinerary(deps, planId);
-  if (!view.active || !view.data) throw new ToolFault('该旅行还没有可读取的行程版本');
   const plan = await deps.plans.findById(planId);
+  if (!plan) throw new ToolFault('旅行不存在，或你不是该旅行的成员');
+  const view = await getItinerary(deps, planId);
+  if (view.active && view.data) {
+    return {
+      plan_id: planId,
+      title: plan.name,
+      has_active_trip: true,
+      version_no: view.active.version_no,
+      data: view.data,
+    };
+  }
+  // 空计划：返回计划资料、写作规范与空骨架，让外部 AI 能从零生成首版草稿。
+  // 计划资料不全时 buildPlanSnapshot 抛出带中文提示的 AppError（由 callTool 转成工具错误）。
+  const planSnapshot = buildPlanSnapshot(plan);
   return {
     plan_id: planId,
-    title: plan?.name ?? '',
-    version_no: view.active.version_no,
-    data: view.data,
+    title: plan.name,
+    has_active_trip: false,
+    version_no: 0,
+    data: null,
+    plan: planSnapshot,
+    skeleton: createEmptyTrip(planSnapshot.title),
+    guide: buildTripDataGuide(),
   };
 }
 
@@ -259,7 +282,7 @@ function validateDraftPayload(
   if (days.length === 0) throw new ToolFault('行程数据缺少行程日，未创建草稿');
   if (currentDayCount !== null && days.length !== currentDayCount) {
     throw new ToolFault(
-      `行程天数为 ${days.length} 天，与当前版本的 ${currentDayCount} 天不一致；请返回完整行程`,
+      `行程天数为 ${days.length} 天，与要求的 ${currentDayCount} 天不一致；请返回完整行程`,
     );
   }
   const issues = parsed.issues.map((issue) => ({
@@ -281,7 +304,7 @@ async function toolCreateDraft(
   if (!rawPayload) throw new ToolFault('草稿载荷不能为空');
 
   const current = await deps.itinerary.findActive(planId);
-  const currentDayCount = current
+  let expectedDayCount: number | null = current
     ? (() => {
         try {
           const parsed = JSON.parse(current.data_json) as { days?: unknown };
@@ -291,7 +314,18 @@ async function toolCreateDraft(
         }
       })()
     : null;
-  const validated = validateDraftPayload(rawPayload, currentDayCount);
+  if (!current) {
+    // 首版草稿：天数与计划资料保持一致；计划资料不完整时不在这里拦截，交给草稿校验。
+    const plan = await deps.plans.findById(planId);
+    if (plan) {
+      try {
+        expectedDayCount = buildPlanSnapshot(plan).days;
+      } catch {
+        expectedDayCount = null;
+      }
+    }
+  }
+  const validated = validateDraftPayload(rawPayload, expectedDayCount);
 
   const sourceChannel: DraftSourceChannel = 'ai_mcp';
   const input = {
@@ -319,7 +353,8 @@ async function toolCreateDraft(
     status: created.status,
     review_path: reviewPath(planId, created.id),
     conflict: created.conflict,
-    impact_summary: view.impact?.summary ?? null,
+    diff_summary: summarizeTripDiff(view.diff),
+    diff: view.diff,
   };
 }
 
@@ -340,8 +375,9 @@ async function toolCheckDraft(
     base_version_no: draft.base_version_no,
     expires_at: draft.expires_at,
     conflict: draft.conflict,
-    impact_summary: draft.impact?.summary ?? null,
-    impact: draft.impact,
+    diff_summary: summarizeTripDiff(draft.diff),
+    diff: draft.diff,
+    conflict_diff: draft.conflict_diff,
     review_path: reviewPath(draft.plan_id, draft.id),
   };
 }
