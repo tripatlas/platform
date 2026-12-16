@@ -13,6 +13,7 @@ const members: Member[] = [
     user_id: 'u1',
     display_name: '我',
     role: 'owner',
+    contact: 'none',
     status: 'active',
     joined_at: '2031-05-01T00:00:00.000Z',
   },
