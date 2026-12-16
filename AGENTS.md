@@ -96,7 +96,7 @@ npm run dev && npm test && npm run build
   做 wire ↔ DTO 映射）：页面不得绕开仓储直接调 `api/*`，也不得在组件里另写业务算法；
   读走 REST、写 `await` 且失败冒泡，**没有本地库、没有离线队列、没有本地模式**。
 - 平台内 AI：`/account`（`AccountPage`）配个人服务与连通测试，`AdminPage` 的「AI 配置」Tab 配平台全局，
-  `/templates`（`TemplatePage`）默认「平台内生成」、另一页签保留外部模板三件套；生成面板是
+  `/templates`（`TemplatePage`）默认「平台内生成」、另一页签保留外部 HTML 模板包（提示词 / 模板 / 导回行程）；生成面板是
   `PlatformAiGeneratePanel`，个人 / 平台字段共用 `AiConfigFields`，任务成功后进入既有草稿评审页。
 - 响应式约定：全站断点只有 `900px` / `420px` 两档（375px 硬指标）；页面不写内联固定
   `gridTemplateColumns`，表格统一包 `.ta-tablewrap`；结构机检见
