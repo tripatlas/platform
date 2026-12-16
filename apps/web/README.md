@@ -244,10 +244,13 @@ npx vitest run test/app-e2e.test.tsx test/server-unreachable.test.tsx
 「记一笔」叠加层（`useLiveRecord` + `RecordOverlay`）不重画行程内容，只在渲染器产出的
 `[data-live-node]` 上注入按钮与小计，写的是与「记账」Tab 同一份 `Expense`（`node_key` 关联节点、
 `budget_item_id` 关联预算项，旧账单仍按备注前缀 `[nodeKey]` 解析），本地 UI 态兼容旧键
-`tripatlas.live.<planId>`。实际记账区块的数据由 `lib/expenseActuals.ts` 在宿主侧准备（逐笔、整数分），
-经 `TripSurface.actuals` 注入渲染器；导出 / 分享不注入 → 产物里不出现该区块与说明。
-「编辑行程」入口通过 Portal 挂到渲染器行程子 Tab 吸顶头部的 `#trip-actions` 槽位（切到费用 / 总览自动隐藏），
-「和 AI 改」在 `PlanDetailPage` 页头「导入」旁。
+`tripatlas.live.<planId>`。节点小计与当天小计按有效归属（有预算项看预算项类别 + 绑定节点，否则看账单
+`node_key` + 类别；节点小计还要求类别等于节点默认类别），面板默认带出节点分类与绑定预算项、切换分类时
+联动预算项、提交后保留所选分类，并可查看 / 改分类 / 删除节点或当天已记账单；当天视角默认不自动关联预算项；按钮与小计不占用卡片正文宽度。
+逐笔账单由 `lib/expenseActuals.ts` 在宿主侧准备（整数分），经 `TripSurface.actuals` 注入渲染器并内嵌进
+预算明细行（未关联预算的进「当天其他记账」，日期不命中行程的进「其他日期记账」）；导出 / 分享不注入 → 产物里不出现实际账单内容。
+「编辑行程」入口通过 Portal 挂到行程面板顶部独立一行 `#trip-actions` 槽位（随行程面板隐藏，不占 Tab 行与日期筛选行；
+重建 DOM 时保留槽位节点，完成编辑一次点击生效），「和 AI 改」在 `PlanDetailPage` 页头「导入」旁。
 
 响应式约定：全站只用 `900px` / `420px` 两档断点；页面栅格走 `.ta-grid2` / `.ta-pair` /
 `.ta-grid-auto`（不写内联固定 `gridTemplateColumns`），表格统一包 `.ta-tablewrap`；

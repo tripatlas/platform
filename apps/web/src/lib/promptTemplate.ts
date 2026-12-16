@@ -111,7 +111,7 @@ export function buildPrompt(plan: PromptPlanInput, extra = ''): string {
   lines.push('5. 交通段 segments[]：day_no / mode / from_key / to_key / name / how / duration / cost_text / alert');
   lines.push('6. 公交/班线明细 transit_details{}：ref（形如 `3|from_key>to_key`）/ line / first_last / ticket_channel');
   lines.push('7. 口碑 ratings{}：place_key / score / platform / ticket / duration / verdict（必去·值得去·可跳过）/ evidence / risk_flag');
-  lines.push('8. 预算估算 budget_items[]：day_no / category（机票·住宿·当地交通·门票·餐饮）/ item / low / high / note / count_basis');
+  lines.push('8. 预算估算 budget_items[]：day_no / category（城际交通·住宿·当地交通·门票·餐饮）/ item / low / high / note / count_basis');
   lines.push('另有总览 overview（kpis / route / decisions）、住宿分站 stays[]、特别提醒 reminders[]。');
   lines.push('');
 

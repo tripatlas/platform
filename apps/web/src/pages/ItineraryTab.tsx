@@ -176,6 +176,15 @@ export function ItineraryTab({
   const editingRef = useRef(editing);
   editingRef.current = editing;
 
+  useEffect(() => {
+    const host = shell.hostRef.current;
+    if (!host) return undefined;
+    host.setAttribute('data-ta-editing', enabled ? '1' : '0');
+    return () => {
+      host.removeAttribute('data-ta-editing');
+    };
+  }, [enabled, shell.hostRef]);
+
   // 挂载后把就地编辑交互叠到渲染器画出来的真实 DOM 上。
   useEffect(() => {
     if (!enabled) return undefined;
@@ -299,6 +308,12 @@ export function ItineraryTab({
 
   const handleToggleEdit = (): void => {
     if (editMode) {
+      // 先把正在编辑的行内输入框提交掉（失焦会触发文字提交），再统一 flush 落库：
+      // 否则点击「完成编辑」的 mousedown 先失焦重画行程，按钮节点被替换，click 会丢。
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      if (active instanceof HTMLElement && active.closest('[data-testid="ti-edit-text-input"]')) {
+        active.blur();
+      }
       void editingRef.current.flush().finally(() => setEditMode(false));
       return;
     }
@@ -306,8 +321,8 @@ export function ItineraryTab({
   };
 
   /**
-   * 行程子 Tab 内的编辑入口（挂在渲染器吸顶头部的 `#trip-actions` 槽位）：
-   * 只在「行程」子 Tab 可见，切到「费用 / 总览与提醒」自动隐藏；
+   * 行程子 Tab 内的编辑入口（挂在行程面板顶部的 `#trip-actions` 槽位）：
+   * 只属于行程面板，切到「费用 / 总览与提醒」随面板一起隐藏；
    * 导出 / 分享没有该槽位内容，不出现任何编辑字样。
    */
   const editControls =
@@ -321,8 +336,9 @@ export function ItineraryTab({
               data-testid="itinerary-edit-toggle"
               aria-pressed={editMode}
               onClick={handleToggleEdit}
+              onMouseDown={(event) => event.preventDefault()}
               disabled={editing.saving}
-              sx={{ minHeight: 27, py: 0.125, px: 1, fontSize: 12 }}
+              sx={{ minHeight: 27, minWidth: 88, py: 0.125, px: 1, fontSize: 12, justifyContent: 'center' }}
             >
               {editMode ? '完成编辑' : '编辑行程'}
             </Button>
@@ -403,6 +419,10 @@ export function ItineraryTab({
           spendOfNode={live.spendOfNode}
           spendOfDay={live.spendOfDay}
           spendOfGroup={live.spendOfGroup}
+          billsOfNode={live.billsOfNode}
+          billsOfDay={live.billsOfDay}
+          onUpdateBill={live.updateBill}
+          onDeleteBill={live.deleteBill}
           openKey={openRecordKey}
           onOpenChange={setOpenRecordKey}
           onRecord={live.record}
