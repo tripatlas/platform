@@ -7,34 +7,13 @@
  * 8 个内容维度与 7 个校验维度是导入校验的固定口径。
  */
 
-/** 目标 AI 平台。 */
-export type AiPlatform = 'claude' | 'cursor' | 'chatgpt';
-
-/** 平台展示名。 */
-export const AI_PLATFORM_LABELS: Readonly<Record<AiPlatform, string>> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  chatgpt: 'ChatGPT',
-};
-
-/** 分平台操作指引（3 步）。 */
-export const AI_PLATFORM_STEPS: Readonly<Record<AiPlatform, string[]>> = {
-  claude: [
-    '新建对话，粘贴「① 提示词」全文',
-    '上传「② 单文件 .html 模板」作为附件',
-    '让 AI 只修改 HTML 数据区（<!--TRIP-DATA:BEGIN--> 与 <!--TRIP-DATA:END--> 之间），其余部分一字不动',
-  ],
-  cursor: [
-    '把模板 .html 放进项目根目录',
-    '新建对话，粘贴「① 提示词」',
-    '让 AI 编辑数据区 JSON，然后打开 .html 检查效果',
-  ],
-  chatgpt: [
-    '新建对话，粘贴「① 提示词」全文',
-    '把模板 .html 内容贴在对话末尾（或用「上传文件」）',
-    '让 AI 返回完整的单文件 HTML，保存为 .html 后回到 App 导入',
-  ],
-};
+/** 使用步骤（不绑定具体外部 AI 产品）。 */
+export const TEMPLATE_USAGE_STEPS: readonly string[] = [
+  '打开任意可用的外部 AI 对话，粘贴「① 提示词」全文',
+  '上传「② HTML 模板」文件，或将模板内容粘贴到对话中',
+  '让 AI 只修改数据区（<!--TRIP-DATA:BEGIN--> 与 <!--TRIP-DATA:END--> 之间）的 JSON，骨架、样式与脚本保持不动',
+  '把 AI 返回的完整单文件 HTML（或 JSON）保存下来，回到「④ 导回行程」导入',
+];
 
 /**
  * 提示词需要的计划字段（`Plan` / `PlanSummary` 的公共子集）。

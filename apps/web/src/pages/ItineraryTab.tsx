@@ -272,33 +272,21 @@ export function ItineraryTab({
     return (
       <div className="ta-page" style={{ padding: 20, maxWidth: 720 }}>
         <div className="ta-notice ta-notice--info" style={{ marginBottom: 14 }}>
-          这个计划还没有行程。可以让平台内 AI 生成一版，也可以导入已有行程，或到「生成行程」页拿提示词与空白模板。
+          这个计划还没有行程，去「生成行程」页生成一版吧。
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {permissions.can('itinerary:write') ? (
-            <>
-              <Button
-                variant="contained"
-                component={Link}
-                to={`/templates?mode=platform&plan=${planId}`}
-                data-testid="empty-ai-generate-button"
-              >
-                平台内 AI 生成
-              </Button>
-              <Button
-                variant="outlined"
-                component={Link}
-                to={`/plans/${planId}/import`}
-                data-testid="empty-import-button"
-              >
-                导入行程
-              </Button>
-            </>
-          ) : null}
-          <Button variant="outlined" component={Link} to="/templates?mode=template">
-            模板生成
-          </Button>
-        </div>
+        <Button
+          variant="contained"
+          component={Link}
+          to={`/templates?mode=platform&plan=${planId}`}
+          data-testid="empty-generate-button"
+        >
+          去生成行程
+        </Button>
+        {permissions.can('itinerary:write') ? (
+          <p className="ta-small ta-muted" style={{ marginTop: 12 }} data-testid="empty-import-hint">
+            已有行程文件？<Link to={`/plans/${planId}/import`}>去导入</Link>
+          </p>
+        ) : null}
       </div>
     );
   }
