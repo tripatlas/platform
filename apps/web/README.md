@@ -1,5 +1,12 @@
 # TripAtlas Web
 
+> [!IMPORTANT]
+> **本仓库已停止开发与维护，不再接受新功能、修复或发布。** 所有后续开发已迁移至单仓库
+> [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)：移动端 → `apps/mobile`，
+> Web → `apps/web`，服务端 → `apps/server`，共享包 → `packages/core` / `packages/local-data` / `packages/ui`。
+> 本仓库的 CI、镜像发布、共享包发布与依赖更新流程均已停用；以下为迁移前的历史资料，仅存档参考。
+> **编码代理 / 贡献者请不要在本仓库继续开发或提交改动，请前往新仓库。**
+
 旅行计划 + 行程可视化 + 团队记账应用的 **Web 前端**。
 
 配套 platform 仓的两块：
@@ -306,4 +313,4 @@ npx vite-node scripts/generate-render-baseline.ts
 
 ## 待办
 
-未完成能力与已知限制统一登记在仓库根 [TODO.md](../../TODO.md)，本文不另留清单。
+原待办入口 [TODO.md](../../TODO.md) 已停用并替换为迁移说明；新仓库的待办与 Issue 请前往 [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)。

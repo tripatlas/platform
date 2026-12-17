@@ -1,5 +1,12 @@
 # TripAtlas 平台仓（tripatlas-platform）
 
+> [!IMPORTANT]
+> **本仓库已停止开发与维护，不再接受新功能、修复或发布。** 所有后续开发已迁移至单仓库
+> [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)：移动端 → `apps/mobile`，
+> Web → `apps/web`，服务端 → `apps/server`，共享包 → `packages/core` / `packages/local-data` / `packages/ui`。
+> 本仓库的 CI、镜像发布、共享包发布与依赖更新流程均已停用；以下内容为迁移前的历史资料，仅存档参考。
+> **编码代理 / 贡献者请不要在本仓库继续开发或提交改动，请前往新仓库。**
+
 > **旅行计划 + 行程可视化 + 团队记账** 应用的平台仓。
 >
 > 本仓由三部分组成，并附带**单机部署**底座：
@@ -22,9 +29,9 @@
 | 文档 | 内容 |
 |---|---|
 | [`AGENTS.md`](./AGENTS.md) | 贡献与编码约定：命令、代码地图、结构性不变量、渲染器机制、注释与死代码规范 |
-| [`TODO.md`](./TODO.md) | 唯一待办入口：只记录未完成事项，按功能归组 |
-| [`apps/web/README.md`](./apps/web/README.md) | Web 前端实现、数据层、渲染宿主、地图与响应式约定 |
-| [`packages/shared/README.md`](./packages/shared/README.md) | 共享包公开 API 面与硬约束 |
+| [`TODO.md`](./TODO.md) | 已停用：原待办全部废弃，文件保留迁移说明 |
+| [`apps/web/README.md`](./apps/web/README.md) | Web 前端实现、数据层、渲染宿主、地图与响应式约定（历史资料） |
+| [`packages/shared/README.md`](./packages/shared/README.md) | 共享包公开 API 面与硬约束（历史资料） |
 
 ---
 
@@ -41,10 +48,10 @@ tripatlas-platform/
 │   ├── entrypoint.sh            # 容器启动：wait-for-db → migrate → server
 │   ├── backup.sh                # 备份调度（VACUUM INTO 生成一致性副本）
 │   └── backup-sqlite.mjs        # SQLite 一致性备份实现
-├── .github/workflows/
-│   ├── ci.yml                   # CI：类型检查 / 测试 / 构建 / Docker（只构建不推送）
-│   ├── publish-image.yml        # 镜像发布（tag → ghcr.io）
-│   └── publish-shared.yml       # 共享包发布到 GitHub Packages
+├── .github/workflows/           # 历史 CI/发布配置（远端均已停用）
+│   ├── ci.yml                   # 原 CI：类型检查 / 测试 / 构建 / Docker（已停用）
+│   ├── publish-image.yml        # 原镜像发布（tag → ghcr.io，已停用）
+│   └── publish-shared.yml       # 原共享包发布到 GitHub Packages（已停用）
 ├── apps/
 │   ├── web/                     # Web 前端（Vite + React + TS）
 │   │   ├── src/api/             # 按领域拆分的 API 客户端
@@ -303,7 +310,10 @@ docker run -d --name tripatlas \
 > `PUID:PGID`，随后**立即降权**；等库、迁移、生成密钥、服务进程全部在目标非 root 用户下运行。
 > 显式 `PUID=0 PGID=0` 会让服务以 root 运行（启动日志会告警），一般不要这么做。
 
-#### 镜像从哪来、用哪个 tag
+#### 镜像从哪来、用哪个 tag（历史说明）
+
+> 以下发布与镜像流程已随本仓库停止维护而停用：不再从本仓库推送新镜像、共享包或客户端 Release；
+> 部署与发布请以新仓库 [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas) 为准。
 
 | 你看到的 tag | 什么时候产生 | 是否可变 |
 |---|---|---|
@@ -312,10 +322,10 @@ docker run -d --name tripatlas \
 | `X.Y.Z` / `X.Y` | 打 `vX.Y.Z` tag 时 | 不变（发布依据） |
 | `@sha256:...` | 任何 tag 的摘要 | 不变（最严） |
 
-发布由 `.github/workflows/publish-image.yml` 完成（`ci.yml` 只构建、不推送）。
+原发布由 `.github/workflows/publish-image.yml` 完成（`ci.yml` 只构建、不推送）；相关旧工作流均已停用。
 示例里用 `latest` 是为了「复制就能跑」；**生产请钉 `X.Y.Z` 或摘要** —— `latest` 会随 main 漂移。
 
-**tag 命名空间（三类发布互不串台）**：
+**历史 tag 命名空间（三类发布互不串台，均已停用）**：
 
 | tag 形如 | 仓库 | 触发 | 产物 |
 |---|---|---|---|
@@ -323,8 +333,8 @@ docker run -d --name tripatlas \
 | `shared-vX.Y.Z` | 本仓 | `publish-shared.yml` | `@tripatlas/shared@X.Y.Z`（npm 包） |
 | `vX.Y.Z` | `tripatlas/client` | `publish-release.yml` | 客户端 Release + APK |
 
-三者前缀互斥或分仓；每条发布链都会先校验 **tag 版本 == 对应 package.json 版本**，
-不一致直接失败，避免「打错 tag 发出错版本」。共享包发布用仓库 secret
+三者前缀互斥或分仓；原每条发布链都会先校验 **tag 版本 == 对应 package.json 版本**，
+不一致直接失败，避免「打错 tag 发出错版本」（以上旧发布链均已停用）。原共享包发布使用仓库 secret
 `NPM_PUBLISH_TOKEN`（需 `write:packages`）—— 本组织的 Actions `GITHUB_TOKEN` 写包会被拒。
 
 > **包是私有的**：直接 `docker pull` 会 `denied`。先登录一次：

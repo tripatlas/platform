@@ -1,5 +1,14 @@
 # AGENTS.md
 
+> [!IMPORTANT]
+> **本仓库已停止开发与维护，不再接受新功能、修复或发布。** 所有后续开发已迁移至单仓库
+> [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)：移动端 → `apps/mobile`，
+> Web → `apps/web`，服务端 → `apps/server`，共享包 → `packages/core` / `packages/local-data` / `packages/ui`。
+> 本仓库的 CI、镜像发布、共享包发布与依赖更新流程均已停用。
+> **编码代理与贡献者请不要在本仓库继续开发或提交改动，请前往新仓库并遵循其 `AGENTS.md`。**
+
+> 以下为迁移前的历史操作约定，仅存档参考；其中命令、CI 与发布流程可能已失效。
+
 给在本仓库改代码的编码代理与贡献者的操作约定。
 
 ## 0. 文档分工与代码即文档
@@ -8,7 +17,7 @@
 |---|---|
 | [`README.md`](./README.md) | 产品说明、环境变量、部署、核心口径、接口一览 |
 | [`apps/web/README.md`](./apps/web/README.md) / [`packages/shared/README.md`](./packages/shared/README.md) | 包级实现与用法 |
-| [`TODO.md`](./TODO.md) | 唯一待办入口：只记录未完成事项，按功能归组；完成或决定不做即删 |
+| [`TODO.md`](./TODO.md) | 已停用：原待办全部废弃，文件保留迁移说明 |
 | `AGENTS.md` | 贡献与编码约定（本文件） |
 
 - 可核对的文档只有仓库内的代码、类型、测试、注释与上述文档。
@@ -235,7 +244,7 @@ npm run dev && npm test && npm run build
   只看「键是否存在」会让撞键方的账静默丢失。
 - **乐观锁**：`revision = revision + 1` 写在 SET 子句里，写进 WHERE 会恒不成立。
 - **Web 没有本地模式**：Web 端数据访问直接读写服务端数据库（`src/data/repository.ts`），
-  不设本地库、离线队列或降级数据；离线库只属于客户端仓。
+  不设本地库、离线队列或降级数据；离线库只属于移动端（原客户端仓，现迁移至新仓库 `apps/mobile`）。
 - **渲染器**：改 `runtimeProgram.ts` 或它打包的函数必须按 §5 重新生成产物与基线；
   运行时以宿主根元素为界，多实例互不干扰。
 - **地图凭证**：构建期高德 / 腾讯二选一（`VITE_AMAP_KEY` + `VITE_AMAP_SECURITY_CODE`，
